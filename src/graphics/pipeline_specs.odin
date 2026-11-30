@@ -5,6 +5,7 @@ import "backend"
 PipelineKind :: enum u8 {
 	Shadow,
 	Shadow_Directional,
+	Shadow_Directional_Masked,
 	Mesh,
 	Mesh_Transparent,
 	Mesh_Double_Sided,
@@ -28,6 +29,7 @@ PipelineKind :: enum u8 {
 
 PipelineStage :: enum u8 {
 	Graphics,
+	Depth_Only,
 	Compute,
 }
 
@@ -58,6 +60,14 @@ PIPELINE_SPECS := [PipelineKind]PipelineSpec {
 	},
 	.Shadow_Directional = {
 		shader = "shadow",
+		stage = .Depth_Only,
+		targets = .Shadow,
+		cull = .None,
+		depth = {test = true, write = true, bias = true, clamp = true, compare = .LessOrEqual},
+	},
+	.Shadow_Directional_Masked = {
+		shader = "shadow",
+		fragment = FRAGMENT_MASKED,
 		targets = .Shadow,
 		cull = .None,
 		depth = {test = true, write = true, bias = true, clamp = true, compare = .LessOrEqual},

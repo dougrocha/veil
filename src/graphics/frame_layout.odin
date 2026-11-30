@@ -77,8 +77,8 @@ layout_builder_make :: proc(budget := FRAME_BUDGET_DEFAULT) -> LayoutBuilder {
 	}
 }
 
-// Packs the runs' ids and sorts their draws into groups. group_kind overrides each run's kind; shadow
-// passes use it to draw one fixed kind. A full id list drops the remaining runs in this call and reports it.
+// Packs the runs' ids and sorts their draws into groups. group_kind overrides each run's kind; point and
+// spot shadow views use it to draw one fixed kind. A full id list drops the remaining runs in this call and reports it.
 layout_push_runs :: proc(
 	b: ^LayoutBuilder,
 	runs: []DrawRun,

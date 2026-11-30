@@ -28,18 +28,24 @@ VSOutput vertex_main(uint vertex_index : SV_VertexID, uint start_vertex_location
 
 [[vk_push_constant]] ShadowPushConstants pc;
 
-[shader("fragment")]
-float fragment_main(VSOutput input) : SV_Depth {
+void alpha_test(VSOutput input) {
     let mat = pc.material_buffer[input.material_index];
     if (mat.alpha_mode == ALPHA_MODE_MASK) {
         float alpha = mat.base_color_texture.get().Sample(gpu_sampler(SAMPLER_LINEAR_REPEAT), input.uv).a * mat.base_color.a;
         if (alpha < mat.alpha_cutoff) discard;
     }
+}
 
-    if (pc.light_type == LIGHT_TYPE_DIRECTIONAL) {
-        // Depth-clamped (pancaked) casters in front of the near plane arrive with pos.z < 0.
-        return saturate(input.pos.z);
-    }
+// Directional masked casters. Opaque directional casters have no fragment stage; depth clamp pancakes both.
+[shader("fragment")]
+void fragment_masked(VSOutput input) {
+    alpha_test(input);
+}
+
+// Point and spot casters store linear distance over range.
+[shader("fragment")]
+float fragment_main(VSOutput input) : SV_Depth {
+    alpha_test(input);
 
     float3 light_pos = pc.light_type == LIGHT_TYPE_SPOT ? pc.scene_data.spot_lights[pc.light_index].position_range.xyz : pc.scene_data.point_lights[pc.light_index].position_range.xyz;
     float range = pc.light_type == LIGHT_TYPE_SPOT ? pc.scene_data.spot_lights[pc.light_index].position_range.w : pc.scene_data.point_lights[pc.light_index].position_range.w;

@@ -20,6 +20,8 @@ pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
 		case .Graphics:
 			add_entry(&entries, {VERTEX_ENTRY, .Vertex})
 			add_entry(&entries, {spec_fragment_entry(spec), .Fragment})
+		case .Depth_Only:
+			add_entry(&entries, {VERTEX_ENTRY, .Vertex})
 		case .Compute:
 			add_entry(&entries, {COMPUTE_MAIN, .Compute})
 		}
@@ -56,6 +58,10 @@ pipeline_build :: proc(engine: ^Engine, kind: PipelineKind) -> backend.Pipeline 
 		}
 		desc := graphics_pipeline_desc(&engine.vk_ctx, spec)
 		return backend.pipeline_create(&engine.vk_ctx, desc, stages[:])
+	case .Depth_Only:
+		stages := [1]backend.ShaderStageDesc{{shader = shader, entry = VERTEX_ENTRY}}
+		desc := graphics_pipeline_desc(&engine.vk_ctx, spec)
+		return backend.pipeline_create(&engine.vk_ctx, desc, stages[:])
 	case .Compute:
 		return backend.pipeline_create_compute(&engine.vk_ctx, {shader = shader, entry = COMPUTE_MAIN})
 	}
@@ -72,7 +78,7 @@ pipelines_rebuild_for_shader :: proc(engine: ^Engine, shader: backend.Shader) ->
 		if reg.shaders[kind] != shader do continue
 		backend.pipeline_destroy(&engine.vk_ctx, reg.pipelines[kind])
 		reg.pipelines[kind] = pipeline_build(engine, kind)
-		if kind == .Shadow || kind == .Shadow_Directional do shadow_rebuilt = true
+		if kind == .Shadow || kind == .Shadow_Directional || kind == .Shadow_Directional_Masked do shadow_rebuilt = true
 		log.infof("Rebuilt pipeline: %v", kind)
 	}
 	return

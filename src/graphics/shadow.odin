@@ -210,7 +210,7 @@ shadow_passes_build :: proc(
 			if view.atlas != kind do continue
 			frustum := frustum_from_view_proj(view.view_proj)
 			skip_near := view.light_type == .Directional
-			pipeline := PipelineKind.Shadow_Directional if view.light_type == .Directional else PipelineKind.Shadow
+			pipeline: Maybe(PipelineKind) = nil if view.light_type == .Directional else PipelineKind.Shadow
 			draws: ViewDraws
 			if cull != nil {
 				first := cull_push_casters(cull, input.casters)

@@ -31,7 +31,11 @@ shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: [
 	for record, id in view.draws {
 		if !record.casts_shadow do continue
 		model := pool_get(view.models, record.model)
-		for &mesh in model.meshes do append(&items, DrawItem{mesh = &mesh, id = u32(id)})
+		for &mesh in model.meshes {
+			material := pool_get(view.materials, mesh.material)
+			kind := PipelineKind.Shadow_Directional_Masked if material.alpha_mode == .Mask else .Shadow_Directional
+			append(&items, DrawItem{mesh = &mesh, id = u32(id), kind = kind})
+		}
 	}
 	slice.sort_by(items[:], draw_item_less)
 
@@ -42,7 +46,7 @@ shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: [
 	start := 0
 	for i in 1 ..= len(items) {
 		if i < len(items) && items[i].mesh == items[start].mesh do continue
-		append(&casters.runs, DrawRun{mesh = items[start].mesh, ids = casters.ids[start:i]})
+		append(&casters.runs, DrawRun{mesh = items[start].mesh, kind = items[start].kind, ids = casters.ids[start:i]})
 		start = i
 	}
 	shadow_casters_update_bounds(casters, view.draws)
@@ -65,7 +69,7 @@ shadow_casters_filter :: proc(casters: ^ShadowCasters, frustums: []Frustum, skip
 				break
 			}
 		}
-		if count > start do append(&runs, DrawRun{mesh = run.mesh, ids = ids[start:count]})
+		if count > start do append(&runs, DrawRun{mesh = run.mesh, kind = run.kind, ids = ids[start:count]})
 	}
 	return runs[:]
 }
