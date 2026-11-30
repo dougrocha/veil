@@ -98,8 +98,7 @@ load_sponza :: proc(engine: ^gfx.Engine, world: ^World) {
 		gfx.DirectionalLight {
 			direction = linalg.normalize(gfx.Vec3{0.2, -1.0, 0.35}),
 			color = {1.0, 0.92, 0.8},
-			diffuse_intensity = 1.2,
-			specular_intensity = 0.3,
+			intensity = 1.2,
 			shadow_maximum_distance = 32.0,
 		},
 	)
@@ -108,17 +107,7 @@ load_sponza :: proc(engine: ^gfx.Engine, world: ^World) {
 	for pos in torches {
 		light_spawn_point(
 			&world.lights,
-			gfx.PointLight {
-				pos = pos,
-				range = 8.0,
-				shadow_near = 0.1,
-				color = {1.0, 0.6, 0.3},
-				constant = 1,
-				linear = 0.275,
-				quadratic = 0.31,
-				diffuse_intensity = 1.5,
-				specular_intensity = 0.5,
-			},
+			gfx.PointLight{pos = pos, range = 8.0, shadow_near = 0.1, color = {1.0, 0.6, 0.3}, intensity = 2},
 		)
 	}
 }
@@ -141,8 +130,7 @@ load_emissive_test :: proc(engine: ^gfx.Engine, world: ^World) {
 		gfx.DirectionalLight {
 			direction = linalg.normalize(gfx.Vec3{0.4, -1.0, 0.3}),
 			color = {1, 1, 1},
-			diffuse_intensity = 0.4,
-			specular_intensity = 0.3,
+			intensity = 0.4,
 			shadow_maximum_distance = 10.0,
 		},
 	)
@@ -188,8 +176,7 @@ load_brdf_grid :: proc(engine: ^gfx.Engine, world: ^World) {
 		gfx.DirectionalLight {
 			direction = linalg.normalize(gfx.Vec3{-0.5, -0.6, -1.0}),
 			color = {1, 1, 1},
-			diffuse_intensity = 1.0,
-			specular_intensity = 1.0,
+			intensity = 1.0,
 			shadow_maximum_distance = 10.0,
 		},
 	)
@@ -232,17 +219,7 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 		if !neon.lit do continue
 		light := light_spawn_point(
 			&world.lights,
-			gfx.PointLight {
-				pos = pos,
-				range = 6.0,
-				shadow_near = 0.7,
-				color = neon.color,
-				constant = 1,
-				linear = 0.22,
-				quadratic = 0.2,
-				diffuse_intensity = 4.0,
-				specular_intensity = 1.0,
-			},
+			gfx.PointLight{pos = pos, range = 6.0, shadow_near = 0.7, color = neon.color, intensity = 10.4},
 		)
 		light_attach_point(world, light, shape)
 	}
@@ -319,8 +296,7 @@ load_transparency_test :: proc(engine: ^gfx.Engine, world: ^World) {
 		gfx.DirectionalLight {
 			direction = linalg.normalize(gfx.Vec3{-0.4, -1, -0.3}),
 			color = {1, 1, 1},
-			diffuse_intensity = 1.5,
-			specular_intensity = 1,
+			intensity = 1.5,
 			shadow_maximum_distance = 15,
 		},
 	)
@@ -356,17 +332,7 @@ load_shadow_test :: proc(engine: ^gfx.Engine, world: ^World) {
 
 	light_spawn_point(
 		&world.lights,
-		gfx.PointLight {
-			pos = {0, 0.5, 0},
-			range = 12,
-			shadow_near = 0.6,
-			color = {1, 1, 1},
-			constant = 1,
-			linear = 0.09,
-			quadratic = 0.032,
-			diffuse_intensity = 2,
-			specular_intensity = 0.5,
-		},
+		gfx.PointLight{pos = {0, 0.5, 0}, range = 12, shadow_near = 0.6, color = {1, 1, 1}, intensity = 6},
 	)
 
 	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, 4, 7}, yaw = -90, pitch = -30))
@@ -419,12 +385,8 @@ load_cornell_box :: proc(engine: ^gfx.Engine, world: ^World) {
 			shadow_near = 0.05,
 			inner_cutoff = linalg.cos(linalg.to_radians(f32(60))),
 			outer_cutoff = linalg.cos(linalg.to_radians(f32(75))),
-			constant = 1,
-			linear = 0.7,
-			quadratic = 1.8,
 			color = {1, 1, 1},
-			diffuse_intensity = 3,
-			specular_intensity = 0.5,
+			intensity = 1.11,
 		},
 	)
 
@@ -488,11 +450,7 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 				range = 10,
 				shadow_near = 0.1,
 				color = colors[i],
-				constant = 1,
-				linear = 0.14,
-				quadratic = 0.07,
-				diffuse_intensity = 3,
-				specular_intensity = 0.5,
+				intensity = 21.7,
 			},
 		)
 	}
@@ -507,12 +465,8 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 				shadow_near = 0.1,
 				inner_cutoff = linalg.cos(linalg.to_radians(f32(30))),
 				outer_cutoff = linalg.cos(linalg.to_radians(f32(40))),
-				constant = 1,
-				linear = 0.09,
-				quadratic = 0.032,
 				color = {1, 1, 1},
-				diffuse_intensity = 4,
-				specular_intensity = 0.5,
+				intensity = 44.4,
 			},
 		)
 	}
@@ -523,8 +477,7 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 			gfx.DirectionalLight {
 				direction = linalg.normalize(direction),
 				color = {1, 0.95, 0.85},
-				diffuse_intensity = 0.8 if i == 0 else 0.3,
-				specular_intensity = 0.3,
+				intensity = 0.8 if i == 0 else 0.3,
 				shadow_maximum_distance = 60,
 			},
 		)
@@ -592,8 +545,7 @@ load_cull_validation_lighting :: proc(world: ^World) {
 		gfx.DirectionalLight {
 			direction = linalg.normalize(gfx.Vec3{0.3, -1, 0.4}),
 			color = {1, 0.95, 0.85},
-			diffuse_intensity = 0.8,
-			specular_intensity = 0.3,
+			intensity = 0.8,
 			shadow_maximum_distance = 60,
 		},
 	)
@@ -630,11 +582,7 @@ load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 				range = 2.4,
 				shadow_near = 0.1,
 				color = colors[(x + z) % len(colors)],
-				constant = 1,
-				linear = 0.25,
-				quadratic = 0.15,
-				diffuse_intensity = 2,
-				specular_intensity = 0.2,
+				intensity = 1.9,
 			},
 		)
 	}
@@ -648,12 +596,8 @@ load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 				shadow_near = 0.1,
 				inner_cutoff = linalg.cos(linalg.to_radians(f32(25))),
 				outer_cutoff = linalg.cos(linalg.to_radians(f32(38))),
-				constant = 1,
-				linear = 0.12,
-				quadratic = 0.04,
 				color = colors[i],
-				diffuse_intensity = 2,
-				specular_intensity = 0.25,
+				intensity = 17.2,
 			},
 		)
 	}

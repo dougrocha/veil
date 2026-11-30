@@ -24,21 +24,11 @@ GpuTimeInfo :: struct #max_field_align(16) {
 }
 
 @(shader_shared)
-ShadingModel :: enum u32 {
-	Ggx,
-	Blinn_Phong,
-}
-
-@(shader_shared)
 GpuDebugSettings :: struct #max_field_align(16) {
 	show_cascades:      u32,
 	disable_shadows:    u32,
 	light_mask:         u32,
 	clustered_lighting: u32,
-	shading_model:      ShadingModel,
-	_pad0:              u32,
-	_pad1:              u32,
-	_pad2:              u32,
 }
 
 @(shader_shared)

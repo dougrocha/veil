@@ -25,17 +25,14 @@ GpuAmbientLight :: struct #max_field_align(16) {
 
 @(shader_shared)
 GpuPointLight :: struct #max_field_align(16) {
-	position_range:      Vec4,
-	color_shadow_near:   Vec4,
-	attenuation_diffuse: Vec4,
-	specular_reserved:   Vec4,
+	position_range:  Vec4,
+	color_intensity: Vec4,
 }
 
 @(shader_shared)
 GpuDirectionalLight :: struct #max_field_align(16) {
-	direction_diffuse:       Vec4,
-	color_specular:          Vec4,
-	shadow_maximum_reserved: Vec4,
+	direction_intensity:  Vec4,
+	color_shadow_maximum: Vec4,
 }
 
 @(shader_shared)
@@ -43,8 +40,7 @@ GpuSpotLight :: struct #max_field_align(16) {
 	position_range:  Vec4,
 	direction_inner: Vec4,
 	color_outer:     Vec4,
-	attenuation:     Vec4,
-	intensity:       Vec4,
+	intensity_pad:   Vec4,
 }
 
 LightData :: struct {
@@ -63,25 +59,26 @@ AmbientLight :: struct {
 	sky_intensity: f32, // > 0 lights the scene from the skybox (IBL) instead
 }
 
+// Light intensities are unitless. Radiance is color * intensity; point and spot lights fall off
+// with inverse-square distance, windowed to zero at range.
 PointLight :: struct {
-	pos:                                   Vec3,
-	range, shadow_near:                    f32,
-	color:                                 Vec3,
-	constant, linear, quadratic:           f32,
-	diffuse_intensity, specular_intensity: f32,
+	pos:                Vec3,
+	range, shadow_near: f32,
+	color:              Vec3,
+	intensity:          f32,
 }
 
 DirectionalLight :: struct {
-	direction:                                                      Vec3,
-	color:                                                          Vec3,
-	diffuse_intensity, specular_intensity, shadow_maximum_distance: f32,
+	direction:                          Vec3,
+	color:                              Vec3,
+	intensity, shadow_maximum_distance: f32,
 }
 
 SpotLight :: struct {
-	pos:                                       Vec3,
-	range, shadow_near, inner_cutoff:          f32,
-	direction:                                 Vec3,
-	outer_cutoff, constant, linear, quadratic: f32,
-	color:                                     Vec3,
-	diffuse_intensity, specular_intensity:     f32,
+	pos:                              Vec3,
+	range, shadow_near, inner_cutoff: f32,
+	direction:                        Vec3,
+	outer_cutoff:                     f32,
+	color:                            Vec3,
+	intensity:                        f32,
 }

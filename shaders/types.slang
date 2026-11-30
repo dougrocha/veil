@@ -32,9 +32,6 @@ static const uint DEBUG_VIEW_MODE_SHADOW_CUBE_FACE = 1;
 static const uint DEBUG_VIEW_MODE_SHADOW_2D = 2;
 static const uint DEBUG_VIEW_MODE_CLUSTER_HEATMAP = 3;
 
-static const uint SHADING_MODEL_GGX = 0;
-static const uint SHADING_MODEL_BLINN_PHONG = 1;
-
 static const uint LIGHT_TYPE_DIRECTIONAL = 0;
 static const uint LIGHT_TYPE_SPOT = 1;
 static const uint LIGHT_TYPE_POINT = 2;
@@ -75,17 +72,14 @@ struct TimeInfo {
 
 struct PointLight {
     float4 position_range;
-    float4 color_shadow_near;
-    float4 attenuation_diffuse;
-    float4 specular_reserved;
+    float4 color_intensity;
 };
 
 struct SpotLight {
     float4 position_range;
     float4 direction_inner;
     float4 color_outer;
-    float4 attenuation;
-    float4 intensity;
+    float4 intensity_pad;
 };
 
 struct ClusterHeader {
@@ -94,9 +88,8 @@ struct ClusterHeader {
 };
 
 struct DirectionalLight {
-    float4 direction_diffuse;
-    float4 color_specular;
-    float4 shadow_maximum_reserved;
+    float4 direction_intensity;
+    float4 color_shadow_maximum;
 };
 
 struct AmbientLight {
@@ -112,10 +105,6 @@ struct DebugSettings {
     uint disable_shadows;
     uint light_mask;
     uint clustered_lighting;
-    uint shading_model;
-    uint _pad0;
-    uint _pad1;
-    uint _pad2;
 };
 
 struct SceneData {

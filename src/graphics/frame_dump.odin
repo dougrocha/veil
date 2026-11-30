@@ -55,11 +55,6 @@ render_settings_from_env :: proc(settings: ^RenderSettings) {
 		log.infof("clustered lighting enabled via VEIL_CLUSTERED: %v", settings.clustered_lighting)
 	}
 
-	if value, found := os.lookup_env("VEIL_BLINN_PHONG", context.temp_allocator); found && value != "0" {
-		settings.shading_model = .Blinn_Phong
-		log.infof("shading model: Blinn_Phong via VEIL_BLINN_PHONG")
-	}
-
 	if value, found := os.lookup_env("VEIL_CLUSTER_HEATMAP", context.temp_allocator); found {
 		settings.cluster_heatmap = value != "0"
 		log.infof("cluster heatmap enabled: %v", settings.cluster_heatmap)

@@ -5,17 +5,14 @@ import "backend"
 gpu_point_light :: proc(light: PointLight) -> GpuPointLight {
 	return {
 		position_range = {light.pos.x, light.pos.y, light.pos.z, light.range},
-		color_shadow_near = {light.color.x, light.color.y, light.color.z, light.shadow_near},
-		attenuation_diffuse = {light.constant, light.linear, light.quadratic, light.diffuse_intensity},
-		specular_reserved = {light.specular_intensity, 0, 0, 0},
+		color_intensity = {light.color.x, light.color.y, light.color.z, light.intensity},
 	}
 }
 
 gpu_directional_light :: proc(light: DirectionalLight) -> GpuDirectionalLight {
 	return {
-		direction_diffuse = {light.direction.x, light.direction.y, light.direction.z, light.diffuse_intensity},
-		color_specular = {light.color.x, light.color.y, light.color.z, light.specular_intensity},
-		shadow_maximum_reserved = {light.shadow_maximum_distance, 0, 0, 0},
+		direction_intensity = {light.direction.x, light.direction.y, light.direction.z, light.intensity},
+		color_shadow_maximum = {light.color.x, light.color.y, light.color.z, light.shadow_maximum_distance},
 	}
 }
 
@@ -24,8 +21,7 @@ gpu_spot_light :: proc(light: SpotLight) -> GpuSpotLight {
 		position_range = {light.pos.x, light.pos.y, light.pos.z, light.range},
 		direction_inner = {light.direction.x, light.direction.y, light.direction.z, light.inner_cutoff},
 		color_outer = {light.color.x, light.color.y, light.color.z, light.outer_cutoff},
-		attenuation = {light.shadow_near, light.constant, light.linear, light.quadratic},
-		intensity = {light.diffuse_intensity, light.specular_intensity, 0, 0},
+		intensity_pad = {light.intensity, 0, 0, 0},
 	}
 }
 
@@ -88,7 +84,6 @@ scene_data_build :: proc(
 		disable_shadows    = u32(!packet.settings.shadows),
 		light_mask         = transmute(u32)packet.settings.lights,
 		clustered_lighting = u32(packet.settings.clustered_lighting),
-		shading_model      = packet.settings.shading_model,
 	}
 
 	if point_count > 0 {

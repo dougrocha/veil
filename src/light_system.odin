@@ -12,10 +12,6 @@ light_spawn_point :: proc(lights: ^LightSystem, light: gfx.PointLight) -> int {
 		return -1
 	}
 
-	if light.constant < 1.0 {
-		log.warnf("constant should be >= 1.0 to avoid division by zero, got %f", light.constant)
-	}
-
 	lights.point_lights[lights.point_light_count] = light
 	lights.point_light_count += 1
 	return int(lights.point_light_count) - 1
@@ -35,10 +31,6 @@ light_spawn_spot :: proc(lights: ^LightSystem, light: gfx.SpotLight) -> int {
 	if lights.spot_light_count >= len(lights.spot_lights) {
 		log.errorf("max spot lights reached (%d)", len(lights.spot_lights))
 		return -1
-	}
-
-	if light.constant < 1.0 {
-		log.warnf("constant should be >= 1.0 to avoid division by zero, got %f", light.constant)
 	}
 
 	lights.spot_lights[lights.spot_light_count] = light

@@ -59,8 +59,6 @@ VSOutput vertex_main(VSInput input) {
     return output;
 }
 
-static const float MAX_SHININESS = 256.0;
-
 struct MeshSurface {
     float4 tex_color;
     float3 normal;
@@ -70,22 +68,10 @@ struct MeshSurface {
     float3 emissive;
 };
 
-// Blinn-Phong reference, kept to A/B against GGX.
-float3 blinn_phong(MeshSurface s, float3 V, float3 L, float diffuse_int, float specular_int) {
-    float smoothness = 1.0 - s.roughness;
-    float shininess = max(MAX_SHININESS * smoothness * smoothness, 1.0);
-    float diffuse = max(dot(s.normal, L), 0.0);
-    float specular = pow(max(dot(s.normal, normalize(L + V)), 0.0), shininess);
-    return s.tex_color.rgb * (diffuse_int * diffuse + specular_int * smoothness * specular);
-}
-
-// Radiance from one light before attenuation and shadowing.
-float3 shade_light(MeshSurface s, float3 V, float3 L, float3 color, float diffuse_int, float specular_int) {
-    if (pc.scene_data.debug_settings.shading_model == SHADING_MODEL_BLINN_PHONG) {
-        return blinn_phong(s, V, L, diffuse_int, specular_int) * color;
-    }
-    // x PI: a white Lambert surface facing the light returns diffuse_int, as Blinn-Phong does.
-    return brdf_direct(s.tex_color.rgb, s.metallic, s.roughness, s.normal, V, L) * color * diffuse_int * PI;
+// Radiance from one light before attenuation and shadowing. Intensity is scaled by PI so it reads
+// as what a white diffuse surface facing the light reflects.
+float3 shade_light(MeshSurface s, float3 V, float3 L, float3 color, float intensity) {
+    return brdf_direct(s.tex_color.rgb, s.metallic, s.roughness, s.normal, V, L) * color * intensity * PI;
 }
 
 float3 sky_sample(float3 dir, float mip) {
@@ -94,9 +80,6 @@ float3 sky_sample(float3 dir, float mip) {
 
 // Image-based ambient from the skybox mip chain; flat ambient without a sky.
 float3 shade_ambient(MeshSurface s, float3 V, float3 ambient) {
-    if (pc.scene_data.debug_settings.shading_model == SHADING_MODEL_BLINN_PHONG) {
-        return ambient * s.ao * s.tex_color.rgb;
-    }
     float3 albedo = s.tex_color.rgb;
     float3 f0 = pbr_f0(albedo, s.metallic);
     uint mips = pc.scene_data.ambient_light.sky_mip_count;
@@ -110,34 +93,31 @@ float3 shade_ambient(MeshSurface s, float3 V, float3 ambient) {
     return (diffuse + specular) * pc.scene_data.ambient_light.sky_intensity * s.ao;
 }
 
-float calc_attenuation(float distance, float constant, float linear, float quadratic) {
-    return 1.0 / (constant + linear * distance + quadratic * (distance * distance));
-}
-
-float calc_range_attenuation(float distance, float range) {
-    return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+// Inverse-square falloff, windowed to reach zero at range. The 1 cm floor keeps it finite at the light.
+float distance_attenuation(float distance, float range) {
+    float ratio = distance / range;
+    float window = saturate(1.0 - ratio * ratio * ratio * ratio);
+    return window * window / max(distance * distance, 1e-4);
 }
 
 float3 calc_dir_light(DirectionalLight light, MeshSurface s, float3 view_dir) {
-    float3 to_light = normalize(-light.direction_diffuse.xyz);
-    return shade_light(s, view_dir, to_light, light.color_specular.xyz, light.direction_diffuse.w, light.color_specular.w);
+    float3 to_light = normalize(-light.direction_intensity.xyz);
+    return shade_light(s, view_dir, to_light, light.color_shadow_maximum.xyz, light.direction_intensity.w);
 }
 
 float3 calc_point_light(PointLight light, MeshSurface s, float3 view_dir, float3 frag_pos) {
     float3 to_light = normalize(light.position_range.xyz - frag_pos);
-    float distance = length(light.position_range.xyz - frag_pos);
-    float attenuation = calc_attenuation(distance, light.attenuation_diffuse.x, light.attenuation_diffuse.y, light.attenuation_diffuse.z) * calc_range_attenuation(distance, light.position_range.w);
-    return shade_light(s, view_dir, to_light, light.color_shadow_near.xyz, light.attenuation_diffuse.w, light.specular_reserved.x) * attenuation;
+    float attenuation = distance_attenuation(length(light.position_range.xyz - frag_pos), light.position_range.w);
+    return shade_light(s, view_dir, to_light, light.color_intensity.xyz, light.color_intensity.w) * attenuation;
 }
 
 float3 calc_spot_light(SpotLight light, MeshSurface s, float3 view_dir, float3 frag_pos) {
     float3 to_light = normalize(light.position_range.xyz - frag_pos);
     float theta = dot(to_light, normalize(-light.direction_inner.xyz));
     float epsilon = light.direction_inner.w - light.color_outer.w;
-    float intensity = clamp((theta - light.color_outer.w) / epsilon, 0.0, 1.0);
-    float distance = length(light.position_range.xyz - frag_pos);
-    float attenuation = calc_attenuation(distance, light.attenuation.y, light.attenuation.z, light.attenuation.w) * calc_range_attenuation(distance, light.position_range.w);
-    return shade_light(s, view_dir, to_light, light.color_outer.xyz, light.intensity.x, light.intensity.y) * intensity * attenuation;
+    float cone = clamp((theta - light.color_outer.w) / epsilon, 0.0, 1.0);
+    float attenuation = distance_attenuation(length(light.position_range.xyz - frag_pos), light.position_range.w);
+    return shade_light(s, view_dir, to_light, light.color_outer.xyz, light.intensity_pad.x) * cone * attenuation;
 }
 
 [[vk_push_constant]] MeshPushConstants pc;
@@ -326,7 +306,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     uint light_mask = pc.scene_data.debug_settings.light_mask;
 
     for (uint i = 0; i < ((light_mask & (1u << LIGHT_TYPE_DIRECTIONAL)) != 0 ? pc.scene_data.directional_light_count : 0); i++) {
-        float3 to_light = normalize(-pc.scene_data.directional_lights[i].direction_diffuse.xyz);
+        float3 to_light = normalize(-pc.scene_data.directional_lights[i].direction_intensity.xyz);
         uint cascade = SHADOW_MAP_CASCADE_COUNT;
         float shadow = shadows_disabled ? 1.0 : calc_dir_shadow_factor(vert.frag_pos, normal, to_light, i, cascade);
         total_light += calc_dir_light(pc.scene_data.directional_lights[i], surf, view_dir) * shadow;
