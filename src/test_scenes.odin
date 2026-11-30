@@ -1,7 +1,9 @@
 package main
 
 import "core:fmt"
+import "core:log"
 import "core:math/linalg"
+import "core:os"
 
 import gfx "veil:graphics"
 
@@ -588,5 +590,35 @@ load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 	world.lights.ambient_light = gfx.AmbientLight {
 		color      = {1, 1, 1, 1},
 		brightness = 0.08,
+	}
+}
+
+// VEIL_SCENE picks a test scene by name; the default is max_instances.
+load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
+	name := os.get_env("VEIL_SCENE", context.temp_allocator)
+	switch name {
+	case "pbr":
+		load_pbr_showcase(engine, world)
+	case "sponza":
+		load_sponza(engine, world)
+	case "bloom":
+		load_bloom_test(engine, world)
+	case "transparency":
+		load_transparency_test(engine, world)
+	case "shadow":
+		load_shadow_test(engine, world)
+	case "cornell":
+		load_cornell_box(engine, world)
+	case "cull_32k":
+		load_cull_32k_single_run(engine, world)
+	case "cull_batch_boundary":
+		load_cull_batch_boundary(engine, world)
+	case "many_lights":
+		load_many_lights(engine, world)
+	case "", "max_instances":
+		load_max_instances(engine, world)
+	case:
+		log.warnf("VEIL_SCENE: unknown scene %q, using max_instances", name)
+		load_max_instances(engine, world)
 	}
 }

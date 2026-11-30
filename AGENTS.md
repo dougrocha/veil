@@ -10,6 +10,7 @@ Vulkan 1.4 renderer in Odin with SDL3 and Slang. macOS runs through MoltenVK.
   - `just run`, `just debug` and `just release` build their binary, then run it.
   - `just build-release` builds with `-o:speed` and validation layers off (`-define:VEIL_VALIDATION=false`).
 - `just vet` fails on unused imports and variables. `just frame-checks` runs the CPU-side checks in `tools/frame_checks` (no window, no GPU device). Check your work by building, running `just frame-checks`, and running the app when behavior changes. New pure logic gets a check there.
+- Measure performance with the release build: `VEIL_SCENE=<name> VEIL_BENCH=600 VEIL_PRESENT_MODE=immediate just release`. It logs CPU and per-pass GPU averages after a warmup, then quits. Scene names are in `load_scene_from_env` (`src/test_scenes.odin`).
 - On first build, Linux compiles VMA in `shared/odin-vma`. This needs `premake5` and `make`.
 - On first build, `just` downloads `libslang-glslang` (spirv-opt) into `shared/odin-slang/slang/lib`, from the Slang release that matches the vendored `libslang`. The `odin-slang` submodule does not ship it.
 

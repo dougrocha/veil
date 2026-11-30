@@ -66,7 +66,7 @@ main :: proc() {
 
 	last_frame_time := time.now()
 
-	load_max_instances(&engine, &world)
+	load_scene_from_env(&engine, &world)
 	if !entity_alive(&world, world.active_camera) {
 		world.active_camera = entity_spawn_camera(&world, gfx.camera_create())
 	}

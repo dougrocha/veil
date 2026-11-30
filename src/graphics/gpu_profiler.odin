@@ -47,6 +47,7 @@ gpu_profiler_collect_slot :: proc(engine: ^Engine, slot: int) {
 		if !scope.ok || int(scope.end) >= count do continue
 		ms := stamps[scope.end] - stamps[scope.begin]
 		stats_add_gpu(engine, scope.name, ms)
+		bench_add_gpu(&engine.bench, scope.name, ms)
 		if scope.name == "frame" && p.on_frame != nil do p.on_frame(p.frame_ids[slot], ms, p.user_context)
 	}
 }

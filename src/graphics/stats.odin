@@ -31,11 +31,14 @@ GpuVisible :: struct {
 	triangles: u64,
 }
 
+// record covers build and upload.
 CpuTimings :: struct {
 	frame:  f64,
 	wait:   f64,
 	record: f64,
 	submit: f64,
+	build:  f64,
+	upload: f64,
 }
 
 GpuScopeStat :: struct {
@@ -117,6 +120,8 @@ stats_add_timings :: proc(engine: ^Engine, t: CpuTimings) {
 	s.sum.wait += t.wait
 	s.sum.record += t.record
 	s.sum.submit += t.submit
+	s.sum.build += t.build
+	s.sum.upload += t.upload
 	s.window_min = min(s.window_min, t.frame)
 	s.window_max = max(s.window_max, t.frame)
 	s.window_count += 1
@@ -124,7 +129,14 @@ stats_add_timings :: proc(engine: ^Engine, t: CpuTimings) {
 
 	if s.window_time < STATS_WINDOW_SECONDS do return
 	n := f64(s.window_count)
-	s.avg = {s.sum.frame / n, s.sum.wait / n, s.sum.record / n, s.sum.submit / n}
+	s.avg = {
+		frame  = s.sum.frame / n,
+		wait   = s.sum.wait / n,
+		record = s.sum.record / n,
+		submit = s.sum.submit / n,
+		build  = s.sum.build / n,
+		upload = s.sum.upload / n,
+	}
 	s.frame_min = s.window_min
 	s.frame_max = s.window_max
 	s.fps = n / s.window_time

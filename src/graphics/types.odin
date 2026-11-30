@@ -26,6 +26,7 @@ Engine :: struct {
 	shadows:                  Shadows,
 	gpu_profiler:             GpuProfiler,
 	frame_dump:               FrameDump,
+	bench:                    Bench,
 	line_renderer:            LineRenderer,
 	ui_renderer:              UIRenderer,
 	model_system:             ModelSystem,

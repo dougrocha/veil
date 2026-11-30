@@ -29,6 +29,7 @@ engine_create :: proc(
 	}
 	engine.config = config
 	frame_dump_init(engine)
+	bench_init(engine)
 	debug_env_init(engine)
 
 	device_create(engine, window) or_return
@@ -129,6 +130,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	record_start := time.tick_now()
 
 	shader_poll_hotreload(engine)
+	build_start := time.tick_now()
 	shadow_casters_sync(&engine.shadows.casters, draw_input(engine), engine.prev_draws.changes[:])
 	passes, uploads, shadow_plan := frame_build(frame_input(engine, packet))
 	counters := passes_counters(passes, &shadow_plan, &uploads.layout)
@@ -136,8 +138,11 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 		if !engine.instance_overflow_warned do log.errorf("instance id list full (%d); dropping draws", MAX_INSTANCE_IDS)
 		engine.instance_overflow_warned = true
 	}
+	build_ms := tick_ms(build_start)
+	upload_start := time.tick_now()
 	recorder := recorder_make(engine, cmd)
 	frame_upload(&recorder, &uploads, passes, &engine.line_renderer, &engine.ui_renderer)
+	upload_ms := tick_ms(upload_start)
 	frame_record(&recorder, passes, counters, engine.frame_count)
 	record_ms := tick_ms(record_start)
 	submit_start := time.tick_now()
@@ -148,7 +153,22 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 		cluster_debug_report_overflow(engine, frame_slot)
 	}
 	frame_commit(engine, packet, recorder.slot, passes, &shadow_plan, counters)
-	stats_add_timings(engine, {frame = frame_ms, wait = wait_ms, record = record_ms, submit = tick_ms(submit_start)})
+	timings := CpuTimings {
+		frame  = frame_ms,
+		wait   = wait_ms,
+		record = record_ms,
+		build  = build_ms,
+		upload = upload_ms,
+		submit = tick_ms(submit_start),
+	}
+	stats_add_timings(engine, timings)
+	if bench_add_frame(&engine.bench, timings) {
+		log.info(bench_report(&engine.bench, context.temp_allocator))
+		quit := sdl.Event {
+			type = .QUIT,
+		}
+		_ = sdl.PushEvent(&quit)
+	}
 
 	if engine.frame_dump.enabled {
 		backend.device_wait_idle(&engine.vk_ctx)
