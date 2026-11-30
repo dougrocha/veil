@@ -430,19 +430,28 @@ generate_mipmaps :: proc(ctx: ^Context, img: Image) {
 	}
 
 	mip_levels := slot.desc.mip_levels
+	layers := slot.desc.array_layers
 
 	{
 		cmd := immediate_submit(ctx)
 
 		mip_width, mip_height := slot.desc.extent.width, slot.desc.extent.height
 		for i in 1 ..< mip_levels {
-			image_barrier(cmd, img, .Transfer_Src, ImageAspectFlags{.Color}, level_count = 1, base_mip_level = i - 1)
+			image_barrier(
+				cmd,
+				img,
+				.Transfer_Src,
+				ImageAspectFlags{.Color},
+				level_count = 1,
+				base_mip_level = i - 1,
+				layer_count = layers,
+			)
 
 			blit := vk.ImageBlit2 {
 				sType = .IMAGE_BLIT_2,
-				srcSubresource = {aspectMask = {.COLOR}, mipLevel = i - 1, layerCount = 1},
+				srcSubresource = {aspectMask = {.COLOR}, mipLevel = i - 1, layerCount = layers},
 				srcOffsets = {{0, 0, 0}, {i32(mip_width), i32(mip_height), 1}},
-				dstSubresource = {aspectMask = {.COLOR}, mipLevel = i, layerCount = 1},
+				dstSubresource = {aspectMask = {.COLOR}, mipLevel = i, layerCount = layers},
 				dstOffsets = {{0, 0, 0}, {i32(max(mip_width / 2, 1)), i32(max(mip_height / 2, 1)), 1}},
 			}
 			blit_info := vk.BlitImageInfo2 {
@@ -457,7 +466,15 @@ generate_mipmaps :: proc(ctx: ^Context, img: Image) {
 			}
 			vk.CmdBlitImage2(cmd.handle, &blit_info)
 
-			image_barrier(cmd, img, .Shader_Read, ImageAspectFlags{.Color}, level_count = 1, base_mip_level = i - 1)
+			image_barrier(
+				cmd,
+				img,
+				.Shader_Read,
+				ImageAspectFlags{.Color},
+				level_count = 1,
+				base_mip_level = i - 1,
+				layer_count = layers,
+			)
 
 			if mip_width > 1 do mip_width /= 2
 			if mip_height > 1 do mip_height /= 2
@@ -470,6 +487,7 @@ generate_mipmaps :: proc(ctx: ^Context, img: Image) {
 			ImageAspectFlags{.Color},
 			level_count = 1,
 			base_mip_level = mip_levels - 1,
+			layer_count = layers,
 		)
 	}
 }

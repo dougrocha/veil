@@ -25,6 +25,16 @@ float3 pbr_f0(float3 albedo, float metallic) {
     return lerp(float3(0.04), albedo, metallic);
 }
 
+// Karis' analytic fit of the split-sum environment BRDF (scale, bias) applied to f0.
+float3 env_brdf_approx(float3 f0, float perceptual_roughness, float NoV) {
+    const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
+    const float4 c1 = float4(1.0, 0.0425, 1.04, -0.04);
+    float4 r = perceptual_roughness * c0 + c1;
+    float a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+    float2 ab = float2(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
 // Outgoing radiance per unit light irradiance, NoL included.
 float3 brdf_direct(float3 albedo, float metallic, float perceptual_roughness, float3 N, float3 V, float3 L) {
     float3 H = normalize(V + L);

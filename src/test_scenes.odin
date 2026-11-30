@@ -132,8 +132,9 @@ load_emissive_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, 0, 3}, yaw = -90, pitch = 0))
 
 	world.lights.ambient_light = gfx.AmbientLight {
-		color      = {1, 1, 1, 1},
-		brightness = 0.05,
+		color         = {1, 1, 1, 1},
+		brightness    = 0.05,
+		sky_intensity = 1.0,
 	}
 	light_spawn_directional(
 		&world.lights,
@@ -178,8 +179,9 @@ load_brdf_grid :: proc(engine: ^gfx.Engine, world: ^World) {
 	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, -0.4, 7.5}, yaw = -90, pitch = 0))
 
 	world.lights.ambient_light = gfx.AmbientLight {
-		color      = {1, 1, 1, 1},
-		brightness = 0.03,
+		color         = {1, 1, 1, 1},
+		brightness    = 0.03,
+		sky_intensity = 1.0,
 	}
 	light_spawn_directional(
 		&world.lights,

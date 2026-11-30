@@ -24,6 +24,7 @@ FrameInput :: struct {
 	models:           ^Pool(Model),
 	materials:        ^Pool(Material),
 	sky:              CubeIndex,
+	sky_mips:         u32,
 	targets:          TargetInfo,
 	addresses:        UploadAddresses,
 	slot:             int,

@@ -80,6 +80,8 @@ scene_data_build :: proc(
 			packet.lights.ambient_light.color.z,
 			packet.lights.ambient_light.brightness,
 		},
+		sky_mip_count    = input.sky_mips if packet.lights.ambient_light.sky_intensity > 0 else 0,
+		sky_intensity    = packet.lights.ambient_light.sky_intensity,
 	}
 	scene.debug_settings = {
 		show_cascades      = u32(packet.settings.cascade_colors),

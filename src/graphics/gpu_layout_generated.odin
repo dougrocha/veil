@@ -104,8 +104,8 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(offset_of(SceneData, skybox_cube) == 5916)
 #assert(offset_of(SceneData, directional_lights) == 5920)
 #assert(offset_of(SceneData, ambient_light) == 6016)
-#assert(offset_of(SceneData, debug_settings) == 6032)
-#assert(size_of(SceneData) == 6064)
+#assert(offset_of(SceneData, debug_settings) == 6048)
+#assert(size_of(SceneData) == 6080)
 
 #assert(offset_of(DrawIndexedIndirectCommand, index_count) == 0)
 #assert(offset_of(DrawIndexedIndirectCommand, instance_count) == 4)
@@ -142,7 +142,11 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(size_of(GpuCullPushConstants) == 56)
 
 #assert(offset_of(GpuAmbientLight, color_brightness) == 0)
-#assert(size_of(GpuAmbientLight) == 16)
+#assert(offset_of(GpuAmbientLight, sky_mip_count) == 16)
+#assert(offset_of(GpuAmbientLight, sky_intensity) == 20)
+#assert(offset_of(GpuAmbientLight, _pad1) == 24)
+#assert(offset_of(GpuAmbientLight, _pad2) == 28)
+#assert(size_of(GpuAmbientLight) == 32)
 
 #assert(offset_of(GpuPointLight, position_range) == 0)
 #assert(offset_of(GpuPointLight, color_shadow_near) == 16)

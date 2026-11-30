@@ -88,12 +88,26 @@ float3 shade_light(MeshSurface s, float3 V, float3 L, float3 color, float diffus
     return brdf_direct(s.tex_color.rgb, s.metallic, s.roughness, s.normal, V, L) * color * diffuse_int * PI;
 }
 
-float3 shade_ambient(MeshSurface s, float3 ambient) {
+float3 sky_sample(float3 dir, float mip) {
+    return pc.scene_data.skybox_cube.get().SampleLevel(gpu_sampler(SAMPLER_LINEAR_REPEAT), dir, mip).rgb;
+}
+
+// Image-based ambient from the skybox mip chain; flat ambient without a sky.
+float3 shade_ambient(MeshSurface s, float3 V, float3 ambient) {
     if (pc.scene_data.debug_settings.shading_model == SHADING_MODEL_BLINN_PHONG) {
         return ambient * s.ao * s.tex_color.rgb;
     }
     float3 albedo = s.tex_color.rgb;
-    return ambient * s.ao * (albedo * (1.0 - s.metallic) + pbr_f0(albedo, s.metallic));
+    float3 f0 = pbr_f0(albedo, s.metallic);
+    uint mips = pc.scene_data.ambient_light.sky_mip_count;
+    if (mips == 0) {
+        return ambient * s.ao * (albedo * (1.0 - s.metallic) + f0);
+    }
+    float last_mip = float(mips - 1);
+    float NoV = max(dot(s.normal, V), 1e-4);
+    float3 diffuse = albedo * (1.0 - s.metallic) * sky_sample(s.normal, last_mip);
+    float3 specular = sky_sample(reflect(-V, s.normal), s.roughness * last_mip) * env_brdf_approx(f0, s.roughness, NoV);
+    return (diffuse + specular) * pc.scene_data.ambient_light.sky_intensity * s.ao;
 }
 
 float calc_attenuation(float distance, float constant, float linear, float quadratic) {
@@ -298,7 +312,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     float3 view_dir = normalize(pc.scene_data.cam_pos_shadow_map_size.xyz - vert.frag_pos);
 
     let ambient = pc.scene_data.ambient_light.color_brightness;
-    float3 total_light = shade_ambient(surf, ambient.rgb * ambient.w);
+    float3 total_light = shade_ambient(surf, view_dir, ambient.rgb * ambient.w);
 
     static const float3 CASCADE_DEBUG_COLORS[5] = {
         float3(1.0, 0.0, 0.0),

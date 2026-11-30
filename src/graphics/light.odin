@@ -17,6 +17,10 @@ LightType :: enum u32 {
 @(shader_shared)
 GpuAmbientLight :: struct #max_field_align(16) {
 	color_brightness: Vec4,
+	sky_mip_count:    u32, // 0: no sky IBL, flat ambient
+	sky_intensity:    f32,
+	_pad1:            u32,
+	_pad2:            u32,
 }
 
 @(shader_shared)
@@ -54,8 +58,9 @@ LightData :: struct {
 }
 
 AmbientLight :: struct {
-	color:      Vec4,
-	brightness: f32,
+	color:         Vec4,
+	brightness:    f32, // flat ambient, used when the sky doesn't light the scene
+	sky_intensity: f32, // > 0 lights the scene from the skybox (IBL) instead
 }
 
 PointLight :: struct {

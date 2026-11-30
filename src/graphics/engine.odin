@@ -219,7 +219,11 @@ frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 	buffers := &engine.frame_data[slot]
 	bloom := backend.image_desc(&engine.vk_ctx, engine.render_targets.bloom)
 	sky := engine.texture_system.defaults[.Black_Cube]
-	if cube, ok := packet.background.(TextureHandle); ok do sky = cube
+	sky_mips: u32
+	if cube, ok := packet.background.(TextureHandle); ok {
+		sky = cube
+		sky_mips = backend.image_desc(&engine.vk_ctx, pool_get(&engine.texture_system.textures, cube).image).mip_levels
+	}
 	return {
 		packet = packet,
 		history = &engine.prev_draws,
@@ -228,6 +232,7 @@ frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 		models = &engine.model_system.models,
 		materials = &engine.material_system.materials,
 		sky = texture_cube_slot(engine, sky),
+		sky_mips = sky_mips,
 		targets = {
 			extent = render_extent(engine),
 			bloom_extent = {bloom.extent.width, bloom.extent.height},

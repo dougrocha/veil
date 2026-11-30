@@ -101,6 +101,10 @@ struct DirectionalLight {
 
 struct AmbientLight {
     float4 color_brightness;
+    uint sky_mip_count;
+    float sky_intensity;
+    uint _pad1;
+    uint _pad2;
 };
 
 struct DebugSettings {

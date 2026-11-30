@@ -494,18 +494,31 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 cubemap_upload :: proc(ctx: ^backend.Context, staging: backend.Buffer($T), size: u32) -> Texture {
 	face_size := size * size * 4
 
-	desc := backend.image_desc_default(backend.extent3d(size, size, 1), .Rgba8_Unorm_Srgb, {.TransferDst, .Sampled})
+	desc := backend.image_desc_default(
+		backend.extent3d(size, size, 1),
+		.Rgba8_Unorm_Srgb,
+		{.TransferSrc, .TransferDst, .Sampled},
+	)
 	desc.array_layers = 6
 	desc.cube = true
+	// Full chain: rough reflections and diffuse IBL sample the blurry mips.
+	desc.mip_levels = u32(math.floor(math.log2(f32(size)))) + 1
 	img := backend.image_create(ctx, desc)
 
 	{
 		cmd := backend.immediate_submit(ctx)
 
-		backend.image_barrier(cmd, img, .Transfer_Dst, backend.ImageAspectFlags{.Color}, layer_count = 6)
+		backend.image_barrier(
+			cmd,
+			img,
+			.Transfer_Dst,
+			backend.ImageAspectFlags{.Color},
+			level_count = desc.mip_levels,
+			layer_count = 6,
+		)
 		backend.copy_buffer_to_cubemap(cmd, staging, img, size, size, face_size)
-		backend.image_barrier(cmd, img, .Shader_Read, backend.ImageAspectFlags{.Color}, layer_count = 6)
 	}
+	backend.generate_mipmaps(ctx, img)
 
 	return Texture{image = img, extent = desc.extent, channel_count = 4}
 }
