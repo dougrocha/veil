@@ -24,9 +24,10 @@ main :: proc() {
 	check_pool_nil()
 	check_history_sync()
 	check_pick_ray()
+	check_runs_front_to_back()
 	check_gpu_cull_compare()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs",
 	)
 }
 
@@ -858,6 +859,38 @@ check_pick_ray :: proc() {
 	assert(hit && id == 2)
 	_, hit = gfx.pick_ray(draws, &models, {0, 0, 0}, {0, 0, 1})
 	assert(!hit)
+}
+
+check_runs_front_to_back :: proc() {
+	meshes := [4]gfx.Mesh {
+		{sort_key = 3, first_index = 0, bounds = {extents = 1}},
+		{sort_key = 1, first_index = 30, bounds = {extents = 1}},
+		{sort_key = 4, first_index = 30, bounds = {extents = 1}},
+		{sort_key = 2, first_index = 60, bounds = {extents = 1}},
+	}
+	kinds := [4]gfx.PipelineKind{.Mesh, .Mesh_Masked, .Mesh, .Mesh}
+	draws := make([]gfx.DrawRecord, 40, context.temp_allocator)
+	items := make([dynamic]gfx.DrawItem, context.temp_allocator)
+	for &draw, id in draws {
+		draw.world = linalg.matrix4_translate_f32({0, 0, -f32((id * 7) % 40)})
+		for m in 0 ..< 4 do if (id + m) % 3 != 0 do append(&items, gfx.DrawItem{&meshes[m], u32(id), kinds[m]})
+	}
+	runs := gfx.draw_runs_front_to_back(items[:], draws, {})
+	assert(len(runs) == 4)
+	for run, i in runs {
+		if i > 0 {
+			prev := runs[i - 1]
+			assert(prev.kind < run.kind || (prev.kind == run.kind && prev.mesh.sort_key != run.mesh.sort_key))
+		}
+		mesh_of_key := [5]int{-1, 1, 3, 0, 2}
+		m := mesh_of_key[run.mesh.sort_key]
+		assert(run.kind == kinds[m])
+		expected := 0
+		for id in 0 ..< len(draws) do if (id + m) % 3 != 0 do expected += 1
+		assert(len(run.ids) == expected)
+		for j in 1 ..< len(run.ids) do assert(run.ids[j - 1] < run.ids[j], "ids stay ascending within a run")
+	}
+	assert(runs[len(runs) - 1].kind == .Mesh_Masked)
 }
 
 check_gpu_cull_compare :: proc() {

@@ -111,8 +111,9 @@ mesh_camera_dist2 :: proc(world: Mat4x4, bounds: AABB, camera_pos: Vec3) -> f32 
 	return linalg.length2(center.xyz - camera_pos)
 }
 
+// items must be in ascending id order, as build_draw_list appends them.
 draw_runs_front_to_back :: proc(items: []DrawItem, draws: []DrawRecord, camera_pos: Vec3) -> []DrawRun {
-	slice.sort_by(items, draw_item_less)
+	items := items_group_by_mesh(items)
 
 	ids := make([]u32, len(items), context.temp_allocator)
 	for item, i in items do ids[i] = item.id
@@ -151,4 +152,31 @@ draw_runs_front_to_back :: proc(items: []DrawItem, draws: []DrawRecord, camera_p
 		}
 	}
 	return runs
+}
+
+// Stable counting sort on the mesh sort_key, which is unique per mesh and dense from 1, so each mesh's
+// items stay contiguous and keep their id order. Falls back to a comparison sort when the key range is sparse.
+@(private = "file")
+items_group_by_mesh :: proc(items: []DrawItem) -> []DrawItem {
+	if len(items) < 2 do return items
+	lo, hi := items[0].mesh.sort_key, items[0].mesh.sort_key
+	for item in items {
+		lo = min(lo, item.mesh.sort_key)
+		hi = max(hi, item.mesh.sort_key)
+	}
+	span := hi - lo + 1
+	if span > u64(4 * len(items) + 1024) {
+		slice.sort_by(items, draw_item_less)
+		return items
+	}
+	offsets := make([]u32, span + 1, context.temp_allocator)
+	for item in items do offsets[item.mesh.sort_key - lo + 1] += 1
+	for i in 1 ..< len(offsets) do offsets[i] += offsets[i - 1]
+	sorted := make([]DrawItem, len(items), context.temp_allocator)
+	for item in items {
+		slot := &offsets[item.mesh.sort_key - lo]
+		sorted[slot^] = item
+		slot^ += 1
+	}
+	return sorted
 }
