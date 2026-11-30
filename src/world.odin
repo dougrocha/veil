@@ -52,7 +52,6 @@ world_update :: proc(w: ^World, dt: f32) {
 	lights_follow(w)
 }
 
-@(private = "file")
 entity_propagate :: proc(w: ^World, e: ^Entity, parent_global: gfx.Mat4x4) {
 	e.global_transform = parent_global * gfx.transform_to_matrix(e.local_transform)
 	for c := e.first_child; c != INVALID_ENTITY; {

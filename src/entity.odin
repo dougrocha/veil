@@ -121,4 +121,9 @@ entity_set_world_transform :: proc(w: ^World, h: EntityHandle, world: gfx.Transf
 		e.local_transform = gfx.transform_from_matrix(linalg.inverse(parent_global) * world_matrix)
 	}
 	e.global_transform = world_matrix
+	for c := e.first_child; c != INVALID_ENTITY; {
+		child := entity_get(w, c)
+		entity_propagate(w, child, e.global_transform)
+		c = child.next_sibling
+	}
 }
