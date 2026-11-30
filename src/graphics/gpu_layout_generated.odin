@@ -75,7 +75,11 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(offset_of(GpuDebugSettings, disable_shadows) == 4)
 #assert(offset_of(GpuDebugSettings, light_mask) == 8)
 #assert(offset_of(GpuDebugSettings, clustered_lighting) == 12)
-#assert(size_of(GpuDebugSettings) == 16)
+#assert(offset_of(GpuDebugSettings, shading_model) == 16)
+#assert(offset_of(GpuDebugSettings, _pad0) == 20)
+#assert(offset_of(GpuDebugSettings, _pad1) == 24)
+#assert(offset_of(GpuDebugSettings, _pad2) == 28)
+#assert(size_of(GpuDebugSettings) == 32)
 
 #assert(offset_of(GpuTransform, model) == 0)
 #assert(offset_of(GpuTransform, normal_matrix) == 64)
@@ -101,7 +105,7 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(offset_of(SceneData, directional_lights) == 5920)
 #assert(offset_of(SceneData, ambient_light) == 6016)
 #assert(offset_of(SceneData, debug_settings) == 6032)
-#assert(size_of(SceneData) == 6048)
+#assert(size_of(SceneData) == 6064)
 
 #assert(offset_of(DrawIndexedIndirectCommand, index_count) == 0)
 #assert(offset_of(DrawIndexedIndirectCommand, instance_count) == 4)

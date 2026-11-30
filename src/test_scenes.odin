@@ -147,6 +147,52 @@ load_emissive_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	)
 }
 
+// Roughness rises left to right, metallic rises bottom to top.
+load_brdf_grid :: proc(engine: ^gfx.Engine, world: ^World) {
+	world.background = gfx.texture_load_cubemap(engine, "assets/textures/StandardCubeMap.png")
+
+	GRID :: 5
+	SPACING :: 1.1
+	sphere := gfx.primitive_sphere(engine, radius = 0.45)
+	for row in 0 ..< GRID {
+		for col in 0 ..< GRID {
+			roughness := f32(col) / (GRID - 1)
+			metallic := f32(row) / (GRID - 1)
+			name := fmt.tprintf("brdf_r%d_m%d", col, row)
+			mat := gfx.material_create(
+				engine,
+				name,
+				base_color = {0.9, 0.55, 0.2, 1},
+				perceptual_roughness = roughness,
+				metallic = metallic,
+			)
+			pos := gfx.Vec3{(f32(col) - (GRID - 1) / 2.0) * SPACING, (f32(row) - (GRID - 1) / 2.0) * SPACING, 0}
+			entity_spawn_model(
+				world,
+				gfx.model_with_material(engine, sphere, mat),
+				gfx.transform_create(translation = pos),
+			)
+		}
+	}
+
+	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, -0.4, 7.5}, yaw = -90, pitch = 0))
+
+	world.lights.ambient_light = gfx.AmbientLight {
+		color      = {1, 1, 1, 1},
+		brightness = 0.03,
+	}
+	light_spawn_directional(
+		&world.lights,
+		gfx.DirectionalLight {
+			direction = linalg.normalize(gfx.Vec3{-0.5, -0.6, -1.0}),
+			color = {1, 1, 1},
+			diffuse_intensity = 1.0,
+			specular_intensity = 1.0,
+			shadow_maximum_distance = 10.0,
+		},
+	)
+}
+
 load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	NeonShape :: enum {
 		Sphere,
@@ -627,6 +673,8 @@ load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
 		load_sponza(engine, world)
 	case "bloom":
 		load_bloom_test(engine, world)
+	case "brdf":
+		load_brdf_grid(engine, world)
 	case "", "emissive":
 		load_emissive_test(engine, world)
 	case "transparency":

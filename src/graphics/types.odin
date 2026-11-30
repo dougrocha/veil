@@ -62,6 +62,7 @@ RenderSettings :: struct {
 	gpu_cull:           bool,
 	clustered_lighting: bool,
 	cluster_heatmap:    bool,
+	shading_model:      ShadingModel,
 }
 
 RENDER_SETTINGS_DEFAULT :: RenderSettings {

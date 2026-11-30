@@ -86,6 +86,7 @@ scene_data_build :: proc(
 		disable_shadows    = u32(!packet.settings.shadows),
 		light_mask         = transmute(u32)packet.settings.lights,
 		clustered_lighting = u32(packet.settings.clustered_lighting),
+		shading_model      = packet.settings.shading_model,
 	}
 
 	if point_count > 0 {

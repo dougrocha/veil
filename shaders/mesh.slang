@@ -1,5 +1,6 @@
 #include "bindless.slang"
 import types;
+#include "pbr.slang"
 
 struct VSInput {
     uint vertex_index : SV_VertexID;
@@ -60,15 +61,39 @@ VSOutput vertex_main(VSInput input) {
 
 static const float MAX_SHININESS = 256.0;
 
-float3 calc_base_lighting(float3 normal, float3 view_dir, float3 to_light, float diffuse_int, float specular_int, float3 color, float shininess = MAX_SHININESS, float smoothness = 1.0) {
-    float diffuse_factor = max(dot(normal, to_light), 0.0);
+struct MeshSurface {
+    float4 tex_color;
+    float3 normal;
+    float ao;
+    float roughness;
+    float metallic;
+    float3 emissive;
+};
 
-    float3 halfway_dir = normalize(to_light + view_dir);
+// Blinn-Phong reference, kept to A/B against GGX.
+float3 blinn_phong(MeshSurface s, float3 V, float3 L, float diffuse_int, float specular_int) {
+    float smoothness = 1.0 - s.roughness;
+    float shininess = max(MAX_SHININESS * smoothness * smoothness, 1.0);
+    float diffuse = max(dot(s.normal, L), 0.0);
+    float specular = pow(max(dot(s.normal, normalize(L + V)), 0.0), shininess);
+    return s.tex_color.rgb * (diffuse_int * diffuse + specular_int * smoothness * specular);
+}
 
-    float specular_factor = pow(max(dot(normal, halfway_dir), 0.0), shininess);
+// Radiance from one light before attenuation and shadowing.
+float3 shade_light(MeshSurface s, float3 V, float3 L, float3 color, float diffuse_int, float specular_int) {
+    if (pc.scene_data.debug_settings.shading_model == SHADING_MODEL_BLINN_PHONG) {
+        return blinn_phong(s, V, L, diffuse_int, specular_int) * color;
+    }
+    // x PI: a white Lambert surface facing the light returns diffuse_int, as Blinn-Phong does.
+    return brdf_direct(s.tex_color.rgb, s.metallic, s.roughness, s.normal, V, L) * color * diffuse_int * PI;
+}
 
-
-    return (diffuse_int * diffuse_factor + specular_int * smoothness * specular_factor) * color;
+float3 shade_ambient(MeshSurface s, float3 ambient) {
+    if (pc.scene_data.debug_settings.shading_model == SHADING_MODEL_BLINN_PHONG) {
+        return ambient * s.ao * s.tex_color.rgb;
+    }
+    float3 albedo = s.tex_color.rgb;
+    return ambient * s.ao * (albedo * (1.0 - s.metallic) + pbr_f0(albedo, s.metallic));
 }
 
 float calc_attenuation(float distance, float constant, float linear, float quadratic) {
@@ -79,28 +104,26 @@ float calc_range_attenuation(float distance, float range) {
     return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
 }
 
-float3 calc_dir_light(DirectionalLight light, float3 normal, float3 view_dir, float shininess, float smoothness) {
+float3 calc_dir_light(DirectionalLight light, MeshSurface s, float3 view_dir) {
     float3 to_light = normalize(-light.direction_diffuse.xyz);
-    return calc_base_lighting(normal, view_dir, to_light, light.direction_diffuse.w, light.color_specular.w, light.color_specular.xyz, shininess, smoothness);
+    return shade_light(s, view_dir, to_light, light.color_specular.xyz, light.direction_diffuse.w, light.color_specular.w);
 }
 
-float3 calc_point_light(PointLight light, float3 normal, float3 view_dir, float3 frag_pos, float shininess, float smoothness) {
+float3 calc_point_light(PointLight light, MeshSurface s, float3 view_dir, float3 frag_pos) {
     float3 to_light = normalize(light.position_range.xyz - frag_pos);
     float distance = length(light.position_range.xyz - frag_pos);
     float attenuation = calc_attenuation(distance, light.attenuation_diffuse.x, light.attenuation_diffuse.y, light.attenuation_diffuse.z) * calc_range_attenuation(distance, light.position_range.w);
-    float3 base_color = calc_base_lighting(normal, view_dir, to_light, light.attenuation_diffuse.w, light.specular_reserved.x, light.color_shadow_near.xyz, shininess, smoothness);
-    return base_color * attenuation;
+    return shade_light(s, view_dir, to_light, light.color_shadow_near.xyz, light.attenuation_diffuse.w, light.specular_reserved.x) * attenuation;
 }
 
-float3 calc_spot_light(SpotLight light, float3 normal, float3 view_dir, float3 frag_pos, float shininess, float smoothness) {
+float3 calc_spot_light(SpotLight light, MeshSurface s, float3 view_dir, float3 frag_pos) {
     float3 to_light = normalize(light.position_range.xyz - frag_pos);
     float theta = dot(to_light, normalize(-light.direction_inner.xyz));
     float epsilon = light.direction_inner.w - light.color_outer.w;
     float intensity = clamp((theta - light.color_outer.w) / epsilon, 0.0, 1.0);
     float distance = length(light.position_range.xyz - frag_pos);
     float attenuation = calc_attenuation(distance, light.attenuation.y, light.attenuation.z, light.attenuation.w) * calc_range_attenuation(distance, light.position_range.w);
-    float3 base_color = calc_base_lighting(normal, view_dir, to_light, light.intensity.x, light.intensity.y, light.color_outer.xyz, shininess, smoothness);
-    return base_color * intensity * attenuation;
+    return shade_light(s, view_dir, to_light, light.color_outer.xyz, light.intensity.x, light.intensity.y) * intensity * attenuation;
 }
 
 [[vk_push_constant]] MeshPushConstants pc;
@@ -227,15 +250,6 @@ float calc_spot_shadow_factor(SpotLight light, uint slot, float3 frag_pos, float
     return shadow_2d_maps.SampleCmpLevelZero(float3(uv, float(slot)), current_depth - bias);
 }
 
-struct MeshSurface {
-    float4 tex_color;
-    float3 normal;
-    float ao;
-    float smoothness;
-    float shininess;
-    float3 emissive;
-};
-
 // Every texture sample. Implicit-LOD samples need quad derivatives, so they all run before any discard.
 MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
     let mat = pc.material_buffer[vert.material_index];
@@ -256,15 +270,13 @@ MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
 
     float4 arm = sample_metallic_roughness(mat.metallic_roughness_texture, vert.frag_uv);
     float roughness = clamp(arm.g * mat.perceptual_roughness, 0.089, 1.0);
-    float metallic  = arm.b * mat.metallic;
-    float smoothness = 1.0 - roughness;
-    float shininess = max(MAX_SHININESS * smoothness * smoothness, 1.0);
+    float metallic = arm.b * mat.metallic;
 
     float ao = sample_occlusion(mat.occlusion_texture, vert.frag_uv).r;
 
     float3 emissive = sample_emissive(mat.emissive_texture, vert.frag_uv).rgb * mat.emissive.rgb;
 
-    return {tex_color, normal, ao, smoothness, shininess, emissive};
+    return {tex_color, normal, ao, roughness, metallic, emissive};
 }
 
 bool point_light_out_of_range(PointLight light, float3 frag_pos) {
@@ -282,14 +294,11 @@ bool spot_light_out_of_range(SpotLight light, float3 frag_pos) {
 
 float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     let mat = pc.material_buffer[vert.material_index];
-    float4 tex_color = surf.tex_color;
     float3 normal = surf.normal;
-    float smoothness = surf.smoothness;
-    float shininess = surf.shininess;
-    float ao = surf.ao;
     float3 view_dir = normalize(pc.scene_data.cam_pos_shadow_map_size.xyz - vert.frag_pos);
 
-    float3 total_light = pc.scene_data.ambient_light.color_brightness.rgb * pc.scene_data.ambient_light.color_brightness.w * ao;
+    let ambient = pc.scene_data.ambient_light.color_brightness;
+    float3 total_light = shade_ambient(surf, ambient.rgb * ambient.w);
 
     static const float3 CASCADE_DEBUG_COLORS[5] = {
         float3(1.0, 0.0, 0.0),
@@ -306,7 +315,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
         float3 to_light = normalize(-pc.scene_data.directional_lights[i].direction_diffuse.xyz);
         uint cascade = SHADOW_MAP_CASCADE_COUNT;
         float shadow = shadows_disabled ? 1.0 : calc_dir_shadow_factor(vert.frag_pos, normal, to_light, i, cascade);
-        total_light += calc_dir_light(pc.scene_data.directional_lights[i], normal, view_dir, shininess, smoothness) * shadow;
+        total_light += calc_dir_light(pc.scene_data.directional_lights[i], surf, view_dir) * shadow;
         if (i == 0) cascade_tint = CASCADE_DEBUG_COLORS[cascade];
     }
 
@@ -333,14 +342,14 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
                 if ((light_mask & (1u << LIGHT_TYPE_POINT)) == 0 || light_index >= pc.scene_data.point_light_count) continue;
                 if (point_light_out_of_range(pc.scene_data.point_lights[light_index], vert.frag_pos)) continue;
                 float shadow = shadows_disabled ? 1.0 : calc_point_shadow_factor(pc.scene_data.point_lights[light_index], light_index, vert.frag_pos, normalize(vert.frag_normal));
-                total_light += calc_point_light(pc.scene_data.point_lights[light_index], normal, view_dir, vert.frag_pos, shininess, smoothness) * shadow;
+                total_light += calc_point_light(pc.scene_data.point_lights[light_index], surf, view_dir, vert.frag_pos) * shadow;
             } else {
                 uint spot_index = light_index - MAX_POINT_LIGHTS;
                 if ((light_mask & (1u << LIGHT_TYPE_SPOT)) == 0 || spot_index >= pc.scene_data.spot_light_count) continue;
                 if (spot_light_out_of_range(pc.scene_data.spot_lights[spot_index], vert.frag_pos)) continue;
                 float3 to_light = normalize(pc.scene_data.spot_lights[spot_index].position_range.xyz - vert.frag_pos);
                 float shadow = shadows_disabled ? 1.0 : calc_spot_shadow_factor(pc.scene_data.spot_lights[spot_index], spot_shadow_slot(spot_index), vert.frag_pos, normal, normalize(vert.frag_normal), to_light);
-                total_light += calc_spot_light(pc.scene_data.spot_lights[spot_index], normal, view_dir, vert.frag_pos, shininess, smoothness) * shadow;
+                total_light += calc_spot_light(pc.scene_data.spot_lights[spot_index], surf, view_dir, vert.frag_pos) * shadow;
             }
         }
     }
@@ -348,19 +357,19 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
         for (uint i = 0; i < ((light_mask & (1u << LIGHT_TYPE_POINT)) != 0 ? pc.scene_data.point_light_count : 0); i++) {
             if (point_light_out_of_range(pc.scene_data.point_lights[i], vert.frag_pos)) continue;
             float shadow = shadows_disabled ? 1.0 : calc_point_shadow_factor(pc.scene_data.point_lights[i], i, vert.frag_pos, normalize(vert.frag_normal));
-            total_light += calc_point_light(pc.scene_data.point_lights[i], normal, view_dir, vert.frag_pos, shininess, smoothness) * shadow;
+            total_light += calc_point_light(pc.scene_data.point_lights[i], surf, view_dir, vert.frag_pos) * shadow;
         }
 
         for (uint i = 0; i < ((light_mask & (1u << LIGHT_TYPE_SPOT)) != 0 ? pc.scene_data.spot_light_count : 0); i++) {
             if (spot_light_out_of_range(pc.scene_data.spot_lights[i], vert.frag_pos)) continue;
             float3 to_light = normalize(pc.scene_data.spot_lights[i].position_range.xyz - vert.frag_pos);
             float shadow = shadows_disabled ? 1.0 : calc_spot_shadow_factor(pc.scene_data.spot_lights[i], spot_shadow_slot(i), vert.frag_pos, normal, normalize(vert.frag_normal), to_light);
-            total_light += calc_spot_light(pc.scene_data.spot_lights[i], normal, view_dir, vert.frag_pos, shininess, smoothness) * shadow;
+            total_light += calc_spot_light(pc.scene_data.spot_lights[i], surf, view_dir, vert.frag_pos) * shadow;
         }
     }
 
-    float output_alpha = mat.alpha_mode == ALPHA_MODE_BLEND ? tex_color.a : 1.0;
-    float3 color = tex_color.rgb * total_light + surf.emissive;
+    float output_alpha = mat.alpha_mode == ALPHA_MODE_BLEND ? surf.tex_color.a : 1.0;
+    float3 color = total_light + surf.emissive;
     return float4(color, output_alpha);
 }
 

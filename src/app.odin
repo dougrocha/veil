@@ -44,6 +44,9 @@ app_key :: proc(app: ^App, world: ^World, key: sdl.Scancode) -> (fx: AppEffects)
 		cam.near, cam.far = 500.0, 5000.0
 	case .F3:
 		app.show_stats = !app.show_stats
+	case .B:
+		app.settings.shading_model = .Blinn_Phong if app.settings.shading_model == .Ggx else .Ggx
+		log.infof("shading model: %v", app.settings.shading_model)
 	case .C:
 		app.settings.cascade_colors = !app.settings.cascade_colors
 	case .V:
