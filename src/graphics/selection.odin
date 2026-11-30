@@ -36,7 +36,7 @@ entity_textures :: proc(
 
 			material := pool_get(&engine.material_system.materials, mesh.material)
 			name := material.name if material.name != "" else fmt.tprintf("material %d", mesh.material.index)
-			slots := [4]struct {
+			slots := [5]struct {
 				label:   string,
 				texture: TextureHandle,
 			} {
@@ -44,6 +44,7 @@ entity_textures :: proc(
 				{"normal", material.normal_map_texture},
 				{"metallic_roughness", material.metallic_roughness_texture},
 				{"occlusion", material.occlusion_texture},
+				{"emissive", material.emissive_texture},
 			}
 			for slot in slots {
 				if slot.texture == INVALID_TEXTURE do continue

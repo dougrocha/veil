@@ -123,6 +123,30 @@ load_sponza :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
+load_emissive_test :: proc(engine: ^gfx.Engine, world: ^World) {
+	world.background = gfx.texture_load_cubemap(engine, "assets/textures/StandardCubeMap.png")
+
+	helmet := gfx.model_load(engine, "assets/models/damaged-helmet/DamagedHelmet.glb")
+	entity_spawn_model(world, helmet, gfx.transform_create())
+
+	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, 0, 3}, yaw = -90, pitch = 0))
+
+	world.lights.ambient_light = gfx.AmbientLight {
+		color      = {1, 1, 1, 1},
+		brightness = 0.05,
+	}
+	light_spawn_directional(
+		&world.lights,
+		gfx.DirectionalLight {
+			direction = linalg.normalize(gfx.Vec3{0.4, -1.0, 0.3}),
+			color = {1, 1, 1},
+			diffuse_intensity = 0.4,
+			specular_intensity = 0.3,
+			shadow_maximum_distance = 10.0,
+		},
+	)
+}
+
 load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	NeonShape :: enum {
 		Sphere,
@@ -593,7 +617,7 @@ load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// VEIL_SCENE picks a test scene by name; the default is max_instances.
+// VEIL_SCENE picks a test scene by name; the default is emissive.
 load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
 	name := os.get_env("VEIL_SCENE", context.temp_allocator)
 	switch name {
@@ -603,6 +627,8 @@ load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
 		load_sponza(engine, world)
 	case "bloom":
 		load_bloom_test(engine, world)
+	case "", "emissive":
+		load_emissive_test(engine, world)
 	case "transparency":
 		load_transparency_test(engine, world)
 	case "shadow":
@@ -615,10 +641,10 @@ load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
 		load_cull_batch_boundary(engine, world)
 	case "many_lights":
 		load_many_lights(engine, world)
-	case "", "max_instances":
+	case "max_instances":
 		load_max_instances(engine, world)
 	case:
-		log.warnf("VEIL_SCENE: unknown scene %q, using max_instances", name)
-		load_max_instances(engine, world)
+		log.warnf("VEIL_SCENE: unknown scene %q, using emissive", name)
+		load_emissive_test(engine, world)
 	}
 }

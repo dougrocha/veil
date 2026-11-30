@@ -180,7 +180,7 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(offset_of(GpuMaterial, alpha_mode) == 56)
 #assert(offset_of(GpuMaterial, alpha_cutoff) == 60)
 #assert(offset_of(GpuMaterial, double_sided) == 64)
-#assert(offset_of(GpuMaterial, _pad0) == 68)
+#assert(offset_of(GpuMaterial, emissive_texture) == 68)
 #assert(offset_of(GpuMaterial, _pad1) == 72)
 #assert(offset_of(GpuMaterial, _pad2) == 76)
 #assert(size_of(GpuMaterial) == 80)

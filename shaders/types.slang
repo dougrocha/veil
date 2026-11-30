@@ -222,7 +222,7 @@ struct Material {
     uint alpha_mode;
     float alpha_cutoff;
     uint double_sided;
-    uint _pad0;
+    TextureIndex emissive_texture;
     uint _pad1;
     uint _pad2;
 };

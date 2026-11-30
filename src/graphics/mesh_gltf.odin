@@ -315,6 +315,7 @@ gltf_extract_material :: proc(
 	mr_tex := load_tex(engine, model_path, data, &pbr.metallic_roughness_texture, false)
 	normal_tex := load_tex(engine, model_path, data, &mat.normal_texture, false)
 	occlusion_tex := load_tex(engine, model_path, data, &mat.occlusion_texture, false)
+	emissive_tex := load_tex(engine, model_path, data, &mat.emissive_texture, true)
 
 	base_color := Vec4 {
 		pbr.base_color_factor[0],
@@ -322,13 +323,8 @@ gltf_extract_material :: proc(
 		pbr.base_color_factor[2],
 		pbr.base_color_factor[3],
 	}
-	emissive: Vec3
-	if mat.emissive_texture.texture != nil {
-		log.warnf("Material \"%s\": emissive textures are not supported; ignoring emission", key)
-	} else {
-		strength := mat.emissive_strength.emissive_strength if mat.has_emissive_strength else 1
-		emissive = Vec3{mat.emissive_factor[0], mat.emissive_factor[1], mat.emissive_factor[2]} * strength
-	}
+	strength := mat.emissive_strength.emissive_strength if mat.has_emissive_strength else 1
+	emissive := Vec3{mat.emissive_factor[0], mat.emissive_factor[1], mat.emissive_factor[2]} * strength
 	alpha_mode: AlphaMode
 	switch mat.alpha_mode {
 	case .opaque:
@@ -352,6 +348,7 @@ gltf_extract_material :: proc(
 		alpha_mode = alpha_mode,
 		alpha_cutoff = mat.alpha_cutoff,
 		emissive = emissive,
+		emissive_texture = emissive_tex,
 		double_sided = bool(mat.double_sided),
 		display_name = display_name,
 	)

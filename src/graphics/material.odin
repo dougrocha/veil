@@ -26,7 +26,7 @@ GpuMaterial :: struct #max_field_align(16) {
 	alpha_mode:                 AlphaMode,
 	alpha_cutoff:               f32,
 	double_sided:               u32,
-	_pad0:                      u32,
+	emissive_texture:           TextureIndex,
 	_pad1:                      u32,
 	_pad2:                      u32,
 }
@@ -47,6 +47,7 @@ Material :: struct {
 	alpha_mode:                 AlphaMode,
 	alpha_cutoff:               f32,
 	emissive:                   Vec3,
+	emissive_texture:           TextureHandle,
 	double_sided:               bool,
 }
 
@@ -97,6 +98,7 @@ material_create :: proc(
 	alpha_mode: AlphaMode = .Opaque,
 	alpha_cutoff: f32 = 0.5,
 	emissive: Vec3 = {0, 0, 0}, // HDR, bake the strength in (e.g. color * 20)
+	emissive_texture: TextureHandle = INVALID_TEXTURE, // sRGB, multiplied by emissive
 	double_sided := false,
 	display_name := "", // defaults to key; the key is identity, the display name is only for UI
 ) -> MaterialHandle {
@@ -129,6 +131,7 @@ material_create :: proc(
 	resolved_metallic_roughness := resolve(engine, key, metallic_roughness_texture, .Metallic_Roughness)
 	resolved_normal := resolve(engine, key, normal_map_texture, .Flat_Normal)
 	resolved_occlusion := resolve(engine, key, occlusion_texture, .Occlusion)
+	resolved_emissive := resolve(engine, key, emissive_texture, .White)
 
 	material := Material {
 		name                       = name,
@@ -142,6 +145,7 @@ material_create :: proc(
 		alpha_mode                 = alpha_mode,
 		alpha_cutoff               = alpha_cutoff,
 		emissive                   = emissive,
+		emissive_texture           = resolved_emissive,
 		double_sided               = double_sided,
 	}
 
@@ -168,6 +172,7 @@ material_create_default :: proc(engine: ^Engine) {
 		metallic_roughness_texture = texture_load(engine, DefaultTexture.Metallic_Roughness),
 		normal_map_texture = texture_load(engine, DefaultTexture.Flat_Normal),
 		occlusion_texture = texture_load(engine, DefaultTexture.Occlusion),
+		emissive_texture = texture_load(engine, DefaultTexture.White),
 	)
 	default := pool_get(&engine.material_system.materials, handle)^
 	pool_set_nil(&engine.material_system.materials, default)
@@ -188,6 +193,7 @@ material_write_gpu :: proc(engine: ^Engine, slot: Index, m: Material) {
 		alpha_cutoff               = m.alpha_cutoff,
 		double_sided               = u32(m.double_sided),
 		emissive                   = {m.emissive.x, m.emissive.y, m.emissive.z, 0},
+		emissive_texture           = texture_index(m.emissive_texture),
 	}
 	backend.buffer_write(&engine.vk_ctx, engine.material_system.buffer, gpu_mat, int(slot))
 }

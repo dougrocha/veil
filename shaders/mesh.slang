@@ -123,6 +123,10 @@ float4 sample_occlusion(TextureIndex texture, float2 uv) {
     return texture.get().Sample(gpu_sampler(SAMPLER_LINEAR_REPEAT), uv);
 }
 
+float4 sample_emissive(TextureIndex texture, float2 uv) {
+    return texture.get().Sample(gpu_sampler(SAMPLER_LINEAR_REPEAT), uv);
+}
+
 static const float NORMAL_OFFSET_TEXELS = 1.5;
 
 float3 normal_offset(float3 frag_pos, float3 geo_normal, float3 to_light, float texel_world) {
@@ -229,6 +233,7 @@ struct MeshSurface {
     float ao;
     float smoothness;
     float shininess;
+    float3 emissive;
 };
 
 // Every texture sample. Implicit-LOD samples need quad derivatives, so they all run before any discard.
@@ -257,7 +262,9 @@ MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
 
     float ao = sample_occlusion(mat.occlusion_texture, vert.frag_uv).r;
 
-    return {tex_color, normal, ao, smoothness, shininess};
+    float3 emissive = sample_emissive(mat.emissive_texture, vert.frag_uv).rgb * mat.emissive.rgb;
+
+    return {tex_color, normal, ao, smoothness, shininess, emissive};
 }
 
 bool point_light_out_of_range(PointLight light, float3 frag_pos) {
@@ -353,7 +360,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     }
 
     float output_alpha = mat.alpha_mode == ALPHA_MODE_BLEND ? tex_color.a : 1.0;
-    float3 color = tex_color.rgb * total_light + mat.emissive.rgb;
+    float3 color = tex_color.rgb * total_light + surf.emissive;
     return float4(color, output_alpha);
 }
 

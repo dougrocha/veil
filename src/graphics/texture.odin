@@ -203,11 +203,12 @@ texture_referenced_by_material :: proc(engine: ^Engine, handle: TextureHandle) -
 	ms := &engine.material_system
 	for &material, i in ms.materials.values {
 		if !pool_is_alive(&ms.materials, Index(i)) do continue
-		slots := [4]TextureHandle {
+		slots := [5]TextureHandle {
 			material.base_color_texture,
 			material.metallic_roughness_texture,
 			material.normal_map_texture,
 			material.occlusion_texture,
+			material.emissive_texture,
 		}
 		for slot in slots {
 			if slot == handle do return material.name, true
