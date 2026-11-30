@@ -21,8 +21,10 @@ ShadowPlan :: struct {
 	cascade_data:        [MAX_DIRECTIONAL_LIGHTS]GpuShadowCascadeData,
 	views:               [dynamic]ShadowView,
 	views_cached:        u32,
+	invalidated_cascade: [MAX_DIRECTIONAL_LIGHTS * SHADOW_MAP_CASCADE_COUNT]bool,
 	invalidated_point:   [MAX_POINT_SHADOW_LIGHTS]bool,
 	invalidated_spot:    [MAX_SPOT_LIGHTS]bool,
+	dropped_cascade:     [MAX_DIRECTIONAL_LIGHTS * SHADOW_MAP_CASCADE_COUNT]bool,
 	dropped_point:       [MAX_POINT_SHADOW_LIGHTS]bool,
 	dropped_spot:        [MAX_SPOT_LIGHTS]bool,
 }
@@ -49,10 +51,16 @@ shadow_plan :: proc(
 			split = data.splits,
 			bias  = data.bias,
 		}
-		if .Directional not_in shadow_lights do continue
 		for c in 0 ..< SHADOW_MAP_CASCADE_COUNT {
-			slot := u32(l * SHADOW_MAP_CASCADE_COUNT + c)
-			append(&plan.views, ShadowView{.Atlas_2D, slot, .Directional, u32(l), plan.shadow_2d_view_proj[slot]})
+			slot := l * SHADOW_MAP_CASCADE_COUNT + c
+			view_proj := plan.shadow_2d_view_proj[slot]
+			plan.invalidated_cascade[slot] = cascade_invalidated(cache.cascade[slot], view_proj, changes)
+			if .Directional not_in shadow_lights do continue
+			if cache.cascade[slot].valid && !plan.invalidated_cascade[slot] {
+				plan.views_cached += 1
+				continue
+			}
+			append(&plan.views, ShadowView{.Atlas_2D, u32(slot), .Directional, u32(l), view_proj})
 		}
 	}
 	for l in 0 ..< spot_count {
@@ -106,6 +114,20 @@ shadow_entry_invalidated :: proc(
 	for change in changes {
 		if change.kind != .Despawn && change.new.casts_shadow && spheres_overlap(change.new.bounds, bound) do return true
 		if change.kind != .Spawn && change.old.casts_shadow && spheres_overlap(change.old.bounds, bound) do return true
+	}
+	return false
+}
+
+// Depth clamp pancakes casters between the light and the near plane into the map, so the near plane
+// does not bound which changes matter.
+@(private = "file")
+cascade_invalidated :: proc(entry: ShadowCacheEntry(Mat4x4), view_proj: Mat4x4, changes: []DrawChange) -> bool {
+	if entry.key != view_proj do return true
+	if len(changes) == 0 do return false
+	frustum := frustum_from_view_proj(view_proj)
+	for change in changes {
+		if change.kind != .Despawn && change.new.casts_shadow && global_sphere_is_on_frustum(frustum, change.new.bounds, true) do return true
+		if change.kind != .Spawn && change.old.casts_shadow && global_sphere_is_on_frustum(frustum, change.old.bounds, true) do return true
 	}
 	return false
 }

@@ -25,9 +25,10 @@ main :: proc() {
 	check_history_sync()
 	check_pick_ray()
 	check_runs_front_to_back()
+	check_cascade_cache()
 	check_gpu_cull_compare()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
 	)
 }
 
@@ -762,6 +763,65 @@ check_shadow_overflow_commit :: proc() {
 	gfx.shadow_cache_commit(&cache, &starved.plan, &lights)
 	assert(!cache.point[0].valid)
 	assert(len(build_frame(input).plan.views) == 6)
+}
+
+check_cascade_cache :: proc() {
+	lights := gfx.LightData {
+		directional_light_count = 1,
+	}
+	lights.directional_lights[0] = {
+		direction               = linalg.normalize(gfx.Vec3{0.3, -1, 0.2}),
+		color                   = {1, 1, 1},
+		shadow_maximum_distance = 50,
+	}
+	camera := gfx.camera_create()
+	cache: gfx.ShadowCache
+	plan_views :: proc(
+		lights: ^gfx.LightData,
+		changes: []gfx.DrawChange,
+		camera: gfx.Camera,
+		cache: ^gfx.ShadowCache,
+		enabled := gfx.LIGHT_TYPES_ALL,
+	) -> gfx.ShadowPlan {
+		plan := gfx.shadow_plan(lights, changes, camera, 16.0 / 9.0, cache, enabled)
+		gfx.shadow_cache_commit(cache, &plan, lights)
+		return plan
+	}
+	moved :: proc(center: gfx.Vec3) -> []gfx.DrawChange {
+		state := gfx.DrawState{{center, 0.5}, true}
+		changes := make([]gfx.DrawChange, 1, context.temp_allocator)
+		changes[0] = {
+			kind = .Update,
+			old  = state,
+			new  = state,
+		}
+		return changes
+	}
+
+	first := plan_views(&lights, nil, camera, &cache)
+	assert(len(first.views) == gfx.SHADOW_MAP_CASCADE_COUNT && first.views_cached == 0)
+	still := plan_views(&lights, nil, camera, &cache)
+	assert(len(still.views) == 0 && still.views_cached == gfx.SHADOW_MAP_CASCADE_COUNT)
+
+	far_away := plan_views(&lights, moved({1e5, 0, 1e5}), camera, &cache)
+	assert(len(far_away.views) == 0, "a change outside every cascade keeps the cache")
+
+	nearby := plan_views(&lights, moved(camera.position), camera, &cache)
+	assert(len(nearby.views) > 0 && nearby.views[0].layer == 0, "a change in cascade 0 re-renders it")
+	assert(len(plan_views(&lights, nil, camera, &cache).views) == 0)
+
+	plan := gfx.shadow_plan(&lights, moved(camera.position), camera, 16.0 / 9.0, &cache, gfx.LIGHT_TYPES_ALL)
+	plan.dropped_cascade[0] = true
+	gfx.shadow_cache_commit(&cache, &plan, &lights)
+	assert(!cache.cascade[0].valid, "a dropped cascade is not cached")
+	assert(len(plan_views(&lights, nil, camera, &cache).views) == 1)
+
+	disabled := plan_views(&lights, moved(camera.position), camera, &cache, {})
+	assert(len(disabled.views) == 0 && !cache.cascade[0].valid, "changes while disabled still invalidate")
+	assert(len(plan_views(&lights, nil, camera, &cache).views) >= 1)
+
+	camera.position += {40, 0, 0}
+	assert(len(plan_views(&lights, nil, camera, &cache).views) == gfx.SHADOW_MAP_CASCADE_COUNT)
 }
 
 check_pool_nil :: proc() {

@@ -20,8 +20,9 @@ ShadowCacheEntry :: struct($Key: typeid) {
 }
 
 ShadowCache :: struct {
-	point: [MAX_POINT_SHADOW_LIGHTS]ShadowCacheEntry(PointShadowKey),
-	spot:  [MAX_SPOT_LIGHTS]ShadowCacheEntry(SpotShadowKey),
+	cascade: [MAX_DIRECTIONAL_LIGHTS * SHADOW_MAP_CASCADE_COUNT]ShadowCacheEntry(Mat4x4),
+	point:   [MAX_POINT_SHADOW_LIGHTS]ShadowCacheEntry(PointShadowKey),
+	spot:    [MAX_SPOT_LIGHTS]ShadowCacheEntry(SpotShadowKey),
 }
 
 point_shadow_key :: proc(light: PointLight) -> PointShadowKey {
@@ -33,16 +34,20 @@ spot_shadow_key :: proc(light: SpotLight) -> SpotShadowKey {
 }
 
 shadow_cache_invalidate :: proc(cache: ^ShadowCache) {
+	for &entry in cache.cascade do entry.valid = false
 	for &entry in cache.point do entry.valid = false
 	for &entry in cache.spot do entry.valid = false
 }
 
 shadow_cache_commit :: proc(cache: ^ShadowCache, plan: ^ShadowPlan, lights: ^LightData) {
+	shadow_entries_clear(cache.cascade[:], plan.invalidated_cascade[:])
 	shadow_entries_clear(cache.point[:], plan.invalidated_point[:])
 	shadow_entries_clear(cache.spot[:], plan.invalidated_spot[:])
 	for view in plan.views {
 		switch view.light_type {
 		case .Directional:
+			if plan.dropped_cascade[view.layer] do continue
+			shadow_entry_rendered(&cache.cascade[view.layer], view.view_proj)
 		case .Point:
 			if plan.dropped_point[view.light_index] do continue
 			shadow_entry_rendered(

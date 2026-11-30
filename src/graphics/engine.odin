@@ -162,7 +162,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 		submit = tick_ms(submit_start),
 	}
 	stats_add_timings(engine, timings)
-	if bench_add_frame(&engine.bench, timings) {
+	if bench_add_frame(&engine.bench, timings, counters) {
 		log.info(bench_report(&engine.bench, context.temp_allocator))
 		quit := sdl.Event {
 			type = .QUIT,

@@ -65,6 +65,7 @@ main :: proc() {
 	defer world_destroy(&world)
 
 	last_frame_time := time.now()
+	_, bench_move := os.lookup_env("VEIL_BENCH_MOVE", context.temp_allocator)
 
 	load_scene_from_env(&engine, &world)
 	if !entity_alive(&world, world.active_camera) {
@@ -126,7 +127,9 @@ main :: proc() {
 		delta_time := f32(time.duration_seconds(time.diff(last_frame_time, now)))
 		last_frame_time = now
 
-		camera_apply_movement(active_cam, movement_keys(), delta_time)
+		held := movement_keys()
+		if bench_move do held += {.Right}
+		camera_apply_movement(active_cam, held, delta_time)
 
 		world_flush(&world)
 		world_update(&world, delta_time)

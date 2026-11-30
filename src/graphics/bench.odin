@@ -26,6 +26,8 @@ Bench :: struct {
 	gpu_count: int,
 	cpu:       CpuTimings,
 	cpu_max:   f64,
+	views:     u64,
+	cached:    u64,
 }
 
 bench_init :: proc(engine: ^Engine) {
@@ -60,7 +62,7 @@ bench_add_gpu :: proc(b: ^Bench, name: string, ms: f64) {
 }
 
 // Returns true once the measured window is complete.
-bench_add_frame :: proc(b: ^Bench, t: CpuTimings) -> (done: bool) {
+bench_add_frame :: proc(b: ^Bench, t: CpuTimings, counters: FrameCounters) -> (done: bool) {
 	if !b.enabled do return false
 	if bench_measuring(b) {
 		b.cpu.frame += t.frame
@@ -70,6 +72,8 @@ bench_add_frame :: proc(b: ^Bench, t: CpuTimings) -> (done: bool) {
 		b.cpu.build += t.build
 		b.cpu.upload += t.upload
 		b.cpu_max = max(b.cpu_max, t.frame)
+		b.views += u64(counters.shadow_views)
+		b.cached += u64(counters.shadow_views_cached)
 	}
 	b.seen += 1
 	return b.seen == BENCH_WARMUP_FRAMES + b.frames
@@ -90,6 +94,7 @@ bench_report :: proc(b: ^Bench, allocator := context.allocator) -> string {
 		b.cpu.upload / n,
 		b.cpu.submit / n,
 	)
+	fmt.sbprintfln(&sb, "  shadow views %.2f rendered, %.2f cached per frame", f64(b.views) / n, f64(b.cached) / n)
 	scopes := slice.clone(b.gpu[:b.gpu_count], context.temp_allocator)
 	slice.sort_by(scopes, proc(a, b: BenchScope) -> bool {return a.sum > b.sum})
 	for s in scopes {

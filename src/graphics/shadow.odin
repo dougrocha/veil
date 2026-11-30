@@ -99,6 +99,10 @@ compute_point_light_view_proj :: proc(light: PointLight) -> [6]Mat4x4 {
 	return view_proj
 }
 
+// Cascade radii round up to 1/16 unit and centers snap to whole texels on all three light-space axes,
+// so a cascade's view_proj repeats exactly between frames and the shadow cache can reuse it.
+CASCADE_RADIUS_STEPS :: 16
+
 compute_directional_shadow_data :: proc(
 	light: DirectionalLight,
 	camera: Camera,
@@ -143,6 +147,7 @@ compute_directional_shadow_data :: proc(
 
 		radius: f32 = 0
 		for c in corners do radius = max(radius, linalg.length(c - center))
+		radius = math.ceil(radius * CASCADE_RADIUS_STEPS) / CASCADE_RADIUS_STEPS
 
 		texel_size := (radius * 2) / f32(SHADOW_MAP_SIZE)
 		data.bias[i] = texel_size / (radius * 2)
@@ -151,6 +156,7 @@ compute_directional_shadow_data :: proc(
 		center_light_space := (snap_view * Vec4{center.x, center.y, center.z, 1.0}).xyz
 		center_light_space.x = math.floor(center_light_space.x / texel_size) * texel_size
 		center_light_space.y = math.floor(center_light_space.y / texel_size) * texel_size
+		center_light_space.z = math.floor(center_light_space.z / texel_size) * texel_size
 		center =
 			(linalg.inverse(snap_view) * Vec4{center_light_space.x, center_light_space.y, center_light_space.z, 1.0}).xyz
 
@@ -226,7 +232,9 @@ shadow_passes_build :: proc(
 				groups, dropped := layout_push_runs(layout, runs, pipeline)
 				draws = groups
 				if dropped {
-					#partial switch view.light_type {
+					switch view.light_type {
+					case .Directional:
+						plan.dropped_cascade[view.layer] = true
 					case .Point:
 						plan.dropped_point[view.light_index] = true
 					case .Spot:
