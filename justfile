@@ -43,7 +43,7 @@ tags:
     odin-tags --output-path tags "$(odin root)/core" "$(odin root)/vendor" src shared
 
 [private]
-prepare: gpu-types vma slang-glslang
+prepare: gpu-types vma slang-glslang vendor-libs-check
     @mkdir -p build
 
 # Regenerate shaders/types.slang and the layout asserts from the @(shader_shared) declarations.
@@ -70,6 +70,21 @@ gpu-types-tool:
     for f in tools/gpu_types_gen/*.odin; do [ "$f" -nt "$tool" ] && stale=1; done
     [ "$stale" = 0 ] || odin build tools/gpu_types_gen -out:"$tool"
 
+# Odin updates can ship a new vendor:cgltf binding without rebuilding the prebuilt library, and the
+# mismatched struct layouts crash glTF loading. Fail early instead.
+[private]
+vendor-libs-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="$(odin root)/vendor/cgltf"
+    lib="$dir/lib/cgltf.a"
+    [ "$(uname -s)" = Darwin ] && lib="$dir/lib/darwin/cgltf.a"
+    [ -f "$lib" ] || exit 0
+    if [ "$dir/src/cgltf.h" -nt "$lib" ]; then
+        echo "error: $lib is older than its header; rebuild it: bash $dir/src/build_cgltf.sh" >&2
+        exit 1
+    fi
+
 # Fetch spirv-opt once, matching the vendored Slang release.
 slang-glslang:
     #!/usr/bin/env bash
@@ -88,6 +103,10 @@ vma:
     premake5 --vk-version=4 gmake
     cd build/make/linux
     make config=release_x86_64 CXXFLAGS="-Wno-unused-parameter -Wno-missing-field-initializers -Wno-unused-variable"
+
+# Run the @(test) procs in src (game logic: world, entities, app).
+test: prepare
+    odin test src {{build_flags}} -out:build/veil-test
 
 # Exercise the CPU frame build without creating a window or GPU device.
 frame-checks: prepare
