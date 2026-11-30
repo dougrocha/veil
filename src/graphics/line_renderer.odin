@@ -9,7 +9,6 @@ LineVertex :: struct #max_field_align(16) {
 	color:    Vec4,
 }
 
-// Shared by line.slang and sector.slang.
 @(shader_shared)
 LinePushConstants :: struct #max_field_align(16) {
 	scene_data:    backend.GPUPtr(SceneData),
@@ -22,7 +21,6 @@ MAX_LINE_VERTICES :: 65536
 
 LINE_THICKNESS_PX :: 3.0
 
-// Per-slot vertex buffers per LineBatch.
 LineRenderer :: struct {
 	buffers: [LineBatch][backend.MAX_FRAMES_IN_FLIGHT]backend.Buffer(LineVertex),
 }

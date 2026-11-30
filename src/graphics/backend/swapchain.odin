@@ -10,15 +10,13 @@ Swapchain :: struct {
 	// Signaled by the frame's submit, waited on by present. One per image, not per frame in
 	// flight: the presentation engine can still hold it after that frame's fence has passed.
 	present_semaphores:  []vk.Semaphore,
-	require_recreate:    bool, // set by acquire/present when stale; frame_begin recreates
-	requested:           Extent2D, // window size it was built for; extent can differ
+	require_recreate:    bool,
+	requested:           Extent2D,
 	extent:              Extent2D,
 	current_image_index: u32,
-	present_mode:        PresentMode, // resolved against the surface at create, kept across recreation
+	present_mode:        PresentMode,
 }
 
-// Creates the swapchain and its images. Render targets are the caller's; size them to swapchain.extent.
-// present_mode falls back to Fifo (with a warning) if the surface doesn't support it.
 swapchain_create :: proc(ctx: ^Context, width, height: u32, present_mode: PresentMode = .Fifo) -> Swapchain {
 	mode := present_mode
 	if !present_mode_supported(ctx, mode) {
@@ -29,8 +27,6 @@ swapchain_create :: proc(ctx: ^Context, width, height: u32, present_mode: Presen
 	return swapchain_build(ctx, width, height, mode, 0)
 }
 
-// Replaces the swapchain, handing the old one to the driver as oldSwapchain so it can reuse
-// resources. The caller must ensure no frame is still using the old swapchain.
 swapchain_recreate :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) {
 	new_swapchain := swapchain_build(ctx, width, height, swapchain.present_mode, swapchain.handle)
 	swapchain_destroy(ctx, swapchain)
@@ -165,7 +161,6 @@ swapchain_acquire_next_image :: proc(
 	case .NOT_READY, .TIMEOUT:
 		return .NotReady
 	case:
-		// DEVICE_LOST, SURFACE_LOST, OOM: recreating the swapchain won't fix these.
 		log.panicf("vkAcquireNextImageKHR failed: %v", acquire_result)
 	}
 }
@@ -198,7 +193,6 @@ swapchain_acquire_barrier :: proc(cmd: CommandBuffer, image: vk.Image, dst: Imag
 	vk.CmdPipelineBarrier2(cmd.handle, &dep_info)
 }
 
-// Copies src (same extent as the swapchain) into the acquired image and readies it for present.
 present_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) {
 	image_barrier(cmd, src, .Transfer_Src, ImageAspectFlags{.Color})
 	swapchain_acquire_barrier(cmd, swapchain.images[swapchain.current_image_index], .Transfer_Dst)

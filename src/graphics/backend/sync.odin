@@ -6,8 +6,6 @@ AcquireImageResult :: enum {
 	Success,
 	OutOfDate,
 	Suboptimal,
-	// No image this frame, but nothing is stale: skip the frame and try again.
-	// Not a reason to rebuild anything.
 	NotReady,
 }
 
@@ -23,10 +21,6 @@ FrameSync :: struct {
 	image_acquired_semaphore: vk.Semaphore,
 }
 
-// Stage of the first operation on an acquired swapchain image (present_blit's transition + blit).
-// The acquire semaphore is waited at this stage and swapchain_acquire_barrier chains to it, so it
-// must cover that first operation: change it (e.g. to COLOR_ATTACHMENT_OUTPUT) if the swapchain
-// image is ever rendered to directly.
 SWAPCHAIN_FIRST_USE_STAGE :: vk.PipelineStageFlags2{.TRANSFER}
 
 frame_sync_create :: proc(ctx: ^Context) {
@@ -110,8 +104,6 @@ binary_semaphore_create :: proc(ctx: ^Context) -> vk.Semaphore {
 	return sem
 }
 
-// Frame N signals the timeline with N + 1. Before reusing this frame's slot, wait for the
-// frame that last used it (N - MAX_FRAMES_IN_FLIGHT) to finish.
 frame_wait_before_render :: proc(ctx: ^Context) {
 	if ctx.frame_index >= MAX_FRAMES_IN_FLIGHT {
 		wait_value := ctx.frame_index - MAX_FRAMES_IN_FLIGHT + 1
@@ -126,7 +118,6 @@ frame_wait_before_render :: proc(ctx: ^Context) {
 	release_completed(ctx)
 }
 
-// TODO: rewrite to own it (AI-written): semaphore submit infos and their stage masks.
 queue_submit_frame :: proc(ctx: ^Context, cmd: CommandBuffer, swapchain: ^Swapchain) {
 	frame_sync := current_frame_sync(ctx)
 	signal_value := ctx.frame_index + 1

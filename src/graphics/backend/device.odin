@@ -44,8 +44,6 @@ context_init :: proc(ctx: ^Context, window: ^sdl.Window) -> bool {
 	images_init(ctx, allocator)
 	buffers_init(ctx, allocator)
 	shaders_init(ctx, allocator)
-	// Bounded by the peak number of pending releases (e.g. a full shader reload or a resize), not by
-	// frames in flight. Growth inside the arena leaves the old blocks behind, which is bounded too.
 	ctx.pending_releases = make([dynamic]PendingRelease, allocator)
 	upload_pool_create(ctx)
 	frame_sync_create(ctx)
@@ -72,8 +70,6 @@ device_wait_idle :: proc(ctx: ^Context) {
 	vk.DeviceWaitIdle(ctx.device)
 }
 
-// Every image, buffer and shader must be destroyed before this; leftovers assert. The pools and the
-// release queue live in ctx.arena, which goes in one call.
 context_destroy :: proc(ctx: ^Context) {
 	device_wait_idle(ctx)
 	release_all(ctx)
@@ -396,7 +392,6 @@ vma_init :: proc(ctx: ^Context) {
 	vk_check(vma.create_allocator(create_info, &ctx.vma_allocator))
 }
 
-// GPU memory in use and the budget, summed over device-local heaps. Cheap enough per frame.
 // VK_EXT_memory_budget isn't enabled, so these are VMA's estimates: usage is what VMA allocated
 // (not other processes), budget is ~80% of the heap size.
 memory_budget :: proc(ctx: ^Context) -> (usage, budget: u64) {

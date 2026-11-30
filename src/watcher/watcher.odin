@@ -1,10 +1,10 @@
 package watcher
 
-import "base:runtime"
+@(require) import "base:runtime"
 import "core:log"
 import "core:path/filepath"
 import "core:strings"
-import linux "core:sys/linux" // only referenced in the .Linux when-branches
+import linux "core:sys/linux"
 
 File_Event :: enum {
 	Modified,
@@ -22,17 +22,16 @@ Event_Data :: struct {
 when ODIN_OS == .Linux {
 	Platform_Data :: struct {
 		inotify_fd: i32,
-		watch_fds:  map[i32]string, // watch descriptor -> dir path
+		watch_fds:  map[i32]string,
 	}
 } else when ODIN_OS == .Darwin {
 	Platform_Data :: struct {
-		stream:   rawptr, // FSEventStreamRef
-		run_loop: rawptr, // CFRunLoopRef
-		// events pushed by the FSEvents callback, drained by poll()
-		pending:  [dynamic]Event_Data,
+		stream:            FSEventStreamRef,
+		run_loop:          CFRunLoopRef,
+		pending:           [dynamic]Event_Data,
+		pending_allocator: runtime.Allocator,
 	}
 } else {
-	// no file watching on other platforms yet
 	Platform_Data :: struct {}
 }
 
@@ -68,7 +67,8 @@ init :: proc(w: ^Watcher, root_path: string) -> bool {
 
 		return true
 	} else when ODIN_OS == .Darwin {
-		w.pending = make([dynamic]Event_Data)
+		w.pending_allocator = runtime.default_allocator()
+		w.pending = make([dynamic]Event_Data, w.pending_allocator)
 
 		path := strings.clone_to_cstring(root_path, context.temp_allocator)
 		cf_path := CFStringCreateWithCString(nil, path, kCFStringEncodingUTF8)
@@ -91,7 +91,7 @@ init :: proc(w: ^Watcher, root_path: string) -> bool {
 			&ctx,
 			cf_paths,
 			kFSEventStreamEventIdSinceNow,
-			0.05, // latency in seconds; small debounce so editors' write bursts coalesce
+			0.05,
 			kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagFileEvents,
 		)
 		if w.stream == nil {
@@ -136,7 +136,7 @@ destroy :: proc(w: ^Watcher) {
 			w.stream = nil
 		}
 		for ev in w.pending {
-			delete(ev.path, runtime.default_allocator())
+			delete(ev.path, w.pending_allocator)
 		}
 		delete(w.pending)
 	}
@@ -177,7 +177,6 @@ poll :: proc(w: ^Watcher, allocator := context.temp_allocator) -> []Event_Data {
 				continue
 			}
 
-			// extract filename from the variable-length name field
 			name_ptr := (^u8)(uintptr(rawptr(event)) + size_of(linux.Inotify_Event))
 			filename := string(cstring(name_ptr))
 			if filename == "" {
@@ -195,7 +194,6 @@ poll :: proc(w: ^Watcher, allocator := context.temp_allocator) -> []Event_Data {
 			return nil
 		}
 
-		// pump the run loop (non-blocking) so FSEvents delivers callbacks now
 		CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0, false)
 
 		if len(w.pending) == 0 {
@@ -208,7 +206,7 @@ poll :: proc(w: ^Watcher, allocator := context.temp_allocator) -> []Event_Data {
 				path  = strings.clone(ev.path, allocator),
 				event = ev.event,
 			}
-			delete(ev.path, runtime.default_allocator())
+			delete(ev.path, w.pending_allocator)
 		}
 		clear(&w.pending)
 
@@ -226,6 +224,8 @@ when ODIN_OS == .Darwin {
 	CFTimeInterval :: f64
 	CFStringRef :: distinct rawptr
 	CFArrayRef :: distinct rawptr
+	CFRunLoopRef :: distinct rawptr
+	FSEventStreamRef :: distinct rawptr
 
 	kCFStringEncodingUTF8: u32 : 0x0800_0100
 
@@ -246,7 +246,7 @@ when ODIN_OS == .Darwin {
 	}
 
 	FSEventStreamCallback :: proc "c" (
-		stream: rawptr,
+		stream: FSEventStreamRef,
 		info: rawptr,
 		num_events: uint,
 		event_paths: rawptr, // [^]cstring with the flags used here
@@ -272,31 +272,29 @@ when ODIN_OS == .Darwin {
 		CFStringCreateWithCString :: proc(alloc: rawptr, str: cstring, encoding: u32) -> CFStringRef ---
 		CFArrayCreate :: proc(alloc: rawptr, values: [^]rawptr, num_values: CFIndex, callbacks: ^CFArrayCallBacks) -> CFArrayRef ---
 		CFRelease :: proc(cf: rawptr) ---
-		CFRunLoopGetCurrent :: proc() -> rawptr ---
+		CFRunLoopGetCurrent :: proc() -> CFRunLoopRef ---
 		CFRunLoopRunInMode :: proc(mode: CFStringRef, seconds: CFTimeInterval, return_after_source_handled: bool) -> i32 ---
 	}
 
 	@(default_calling_convention = "c")
 	foreign CoreServices {
-		FSEventStreamCreate :: proc(allocator: rawptr, callback: FSEventStreamCallback, ctx: ^FSEventStreamContext, paths_to_watch: CFArrayRef, since_when: u64, latency: CFTimeInterval, flags: u32) -> rawptr ---
-		FSEventStreamScheduleWithRunLoop :: proc(stream: rawptr, run_loop: rawptr, mode: CFStringRef) ---
-		FSEventStreamStart :: proc(stream: rawptr) -> bool ---
-		FSEventStreamStop :: proc(stream: rawptr) ---
-		FSEventStreamInvalidate :: proc(stream: rawptr) ---
-		FSEventStreamRelease :: proc(stream: rawptr) ---
+		FSEventStreamCreate :: proc(allocator: rawptr, callback: FSEventStreamCallback, ctx: ^FSEventStreamContext, paths_to_watch: CFArrayRef, since_when: u64, latency: CFTimeInterval, flags: u32) -> FSEventStreamRef ---
+		FSEventStreamScheduleWithRunLoop :: proc(stream: FSEventStreamRef, run_loop: CFRunLoopRef, mode: CFStringRef) ---
+		FSEventStreamStart :: proc(stream: FSEventStreamRef) -> bool ---
+		FSEventStreamStop :: proc(stream: FSEventStreamRef) ---
+		FSEventStreamInvalidate :: proc(stream: FSEventStreamRef) ---
+		FSEventStreamRelease :: proc(stream: FSEventStreamRef) ---
 	}
 
 	@(private)
 	_fsevents_callback :: proc "c" (
-		stream: rawptr,
+		stream: FSEventStreamRef,
 		info: rawptr,
 		num_events: uint,
 		event_paths: rawptr,
 		event_flags: [^]u32,
 		event_ids: [^]u64,
 	) {
-		// OS-invoked C callback: no Odin context here, and pending outlives
-		// the frame, so paths are cloned with the default heap allocator
 		context = runtime.default_context()
 
 		w := (^Watcher)(info)
@@ -317,7 +315,7 @@ when ODIN_OS == .Darwin {
 				continue
 			}
 
-			append(&w.pending, Event_Data{path = strings.clone(string(paths[i])), event = kind})
+			append(&w.pending, Event_Data{path = strings.clone(string(paths[i]), w.pending_allocator), event = kind})
 		}
 	}
 }

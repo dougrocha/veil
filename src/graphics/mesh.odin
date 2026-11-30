@@ -2,7 +2,6 @@ package graphics
 
 import "core:fmt"
 import "core:log"
-import "core:math"
 import "core:math/linalg"
 import "core:mem/virtual"
 import "core:path/filepath"
@@ -12,13 +11,11 @@ import "shared:tinyobj"
 
 import "backend"
 
-// Packed with no padding: uv rides in the w of position and normal. CPU code builds MeshVertex and
-// model_register packs it.
 @(shader_shared)
 Vertex :: struct #max_field_align(16) {
-	pos_uv_x:    Vec4, // xyz position, w uv.x
-	normal_uv_y: Vec4, // xyz normal, w uv.y
-	tangent:     Vec4, // xyz tangent, w bitangent sign
+	pos_uv_x:    Vec4,
+	normal_uv_y: Vec4,
+	tangent:     Vec4,
 }
 
 @(shader_shared)
@@ -27,18 +24,18 @@ MeshPushConstants :: struct #max_field_align(16) {
 	vertex_buffer:    backend.GPUPtr(Vertex),
 	material_buffer:  backend.GPUPtr(GpuMaterial),
 	transform_buffer: backend.GPUPtr(GpuTransform),
-	instance_ids:     backend.GPUPtr(u32), // see instancing.odin
+	instance_ids:     backend.GPUPtr(u32),
 }
 
 Mesh :: struct {
-	sort_key:     u64, // stable registration order, including shared-geometry material variants
+	sort_key:     u64,
 	first_vertex: i32,
 	first_index:  u32,
 	index_count:  u32,
 	material:     MaterialHandle,
 	positions:    []Vec3,
 	indices:      []u32,
-	bounds:       AABB, // model space
+	bounds:       AABB,
 }
 
 ModelHandle :: Handle(Model)
@@ -46,7 +43,7 @@ ModelHandle :: Handle(Model)
 INVALID_MODEL :: ModelHandle{}
 
 Model :: struct {
-	variant_of: Handle(Model), // root asset of a model_with_material variant; INVALID_MODEL for assets
+	variant_of: Handle(Model),
 	meshes:     [dynamic]Mesh,
 	name:       string,
 	bounds:     BoundingSphere,
@@ -59,15 +56,12 @@ ModelPart :: struct {
 	transform: Transform,
 }
 
-// Cache key for model_with_material: one variant per root asset and material.
 ModelVariantKey :: struct {
 	source:   ModelHandle,
 	material: MaterialHandle,
 }
 
 ModelSystem :: struct {
-	// The pool, name maps, and every model's meshes, names and CPU geometry. Models have no unload,
-	// so all of it lives until model_system_destroy.
 	arena:         virtual.Arena,
 	next_mesh_key: u64,
 	vertex_buffer: backend.Buffer(Vertex),
@@ -75,14 +69,12 @@ ModelSystem :: struct {
 	next_vertex:   int,
 	next_index:    int,
 	models:        Pool(Model),
-	model_map:     map[string]ModelHandle, // asset identity: model_load path, or a registered name
+	model_map:     map[string]ModelHandle,
 	variant_map:   map[ModelVariantKey]ModelHandle,
-	primitive_map: map[PrimitiveKey]ModelHandle, // base shapes by parameters, see primitives.odin
+	primitive_map: map[PrimitiveKey]ModelHandle,
 	parts_map:     map[string][]ModelPart,
 }
 
-// Fixed capacity for the largest scene plus its primitive and material-variant geometry. Ranges
-// are bump-allocated and remain reserved until shutdown; models have no runtime unload operation.
 MODEL_VERTEX_CAPACITY :: 1 * 1024 * 1024
 MODEL_INDEX_CAPACITY :: 4 * 1024 * 1024
 
@@ -178,15 +170,13 @@ model_load :: proc(engine: ^Engine, path: string) -> ModelHandle {
 	return model_register(engine, path, vertices[:], indices[:])
 }
 
-// A vertex as loaders and primitives build it. mesh_geometry_upload packs it into the GPU Vertex.
 MeshVertex :: struct {
 	pos:     Vec3,
 	uv:      Vec2,
 	normal:  Vec3,
-	tangent: Vec4, // xyz tangent, w bitangent sign
+	tangent: Vec4,
 }
 
-// Packs one mesh into shared buffers. Indices remain local to the mesh; draws provide the base vertex.
 mesh_geometry_upload :: proc(
 	engine: ^Engine,
 	vertices: []MeshVertex,
@@ -235,8 +225,6 @@ model_register :: proc(
 	return model_add(engine, model_make(engine, name, vertices, indices, material))
 }
 
-// Uploads one mesh and returns it as an unregistered model, named by a copy of name. Callers add it
-// with model_add (indexed by name) or model_pool_add (not indexed).
 model_make :: proc(
 	engine: ^Engine,
 	name: string,
@@ -258,7 +246,7 @@ model_make :: proc(
 		first_vertex = first_vertex,
 		first_index  = first_index,
 		index_count  = u32(len(indices)),
-		material     = material, // INVALID_MATERIAL reads as the default
+		material     = material,
 		positions    = positions,
 		indices      = mesh_indices,
 		bounds       = aabb_from_points(positions),
@@ -272,16 +260,12 @@ model_make :: proc(
 	return model
 }
 
-// Takes ownership of model, whose name and meshes must come from the model system's arena (the name
-// doubles as the map key).
 model_add :: proc(engine: ^Engine, model: Model) -> ModelHandle {
 	handle := model_pool_add(engine, model)
 	engine.model_system.model_map[model.name] = handle
 	return handle
 }
 
-// Assigns sort keys and bounds and allocates the model, without indexing it by name. Takes ownership
-// of model. Variants use this so their names never shadow an asset path.
 model_pool_add :: proc(engine: ^Engine, model: Model) -> ModelHandle {
 	model := model
 	for &mesh in model.meshes {
@@ -292,7 +276,6 @@ model_pool_add :: proc(engine: ^Engine, model: Model) -> ModelHandle {
 	return pool_alloc(&engine.model_system.models, model)
 }
 
-// Bounding sphere around every mesh, centered on the union of their AABBs.
 model_compute_bounds :: proc(model: ^Model) {
 	if len(model.meshes) == 0 do return
 	lo := model.meshes[0].bounds.center - model.meshes[0].bounds.extents

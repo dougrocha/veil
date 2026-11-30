@@ -2,12 +2,10 @@ package graphics
 
 import "backend"
 
-// One struct per pass kind: everything that pass records, decided while building the frame. A pass
-// that is skipped this frame is not in the list. The list is in execution order.
 Pass :: union {
 	ParticlesPass,
-	CullPass, // ahead of every pass that draws its output
-	ShadowPass, // one per atlas that has views
+	CullPass,
+	ShadowPass,
 	ClustersPass,
 	MainPass,
 	BloomPass,
@@ -15,8 +13,6 @@ Pass :: union {
 	OverlayPass,
 }
 
-// Images that passes hand to each other. Their owners resolve them each frame, so the table
-// survives the render targets being recreated on resize.
 FrameResource :: enum {
 	Msaa_Color,
 	Hdr,
@@ -37,7 +33,6 @@ FRAME_RESOURCE_ASPECT := [FrameResource]backend.ImageAspectFlags {
 	.Shadow_Cube = {.Depth},
 }
 
-// The state a frame resource must be in, as a whole image, when the pass starts.
 PassUse :: struct {
 	resource: FrameResource,
 	state:    backend.ImageStateKind,
@@ -47,8 +42,6 @@ PassUse :: struct {
 USES_SHADOW_2D := [?]PassUse{{.Shadow_2D, .Depth_Write}}
 @(rodata)
 USES_SHADOW_CUBE := [?]PassUse{{.Shadow_Cube, .Depth_Write}}
-// Main and Overlay declaring the atlases Depth_Read is what leaves them readable, including when the
-// shadow passes are skipped.
 @(rodata)
 USES_MAIN := [?]PassUse {
 	{.Msaa_Color, .Color_Write},
@@ -64,7 +57,6 @@ USES_TONEMAP := [?]PassUse{{.Hdr, .Shader_Read}, {.Bloom, .Shader_Read}, {.Draw,
 @(rodata)
 USES_OVERLAY := [?]PassUse{{.Draw, .Color_Write}, {.Shadow_2D, .Depth_Read}, {.Shadow_Cube, .Depth_Read}}
 
-// The frame resources a pass touches and the state each must be in before it runs.
 pass_uses :: proc(pass: Pass) -> []PassUse {
 	switch p in pass {
 	case ParticlesPass, CullPass, ClustersPass:
@@ -104,9 +96,6 @@ frame_resource_image :: proc(r: ^Recorder, resource: FrameResource) -> backend.I
 	unreachable()
 }
 
-// Brings the pass's frame resources into their entry states, then opens its timing scope; the caller
-// closes it with gpu_scope_end. The barrier takes each subresource from its tracked state, and skips
-// the ones already in a read-only target state.
 @(private = "file")
 pass_begin :: proc(r: ^Recorder, name: string, uses: []PassUse) -> int {
 	for use in uses {
@@ -124,7 +113,6 @@ pass_begin :: proc(r: ^Recorder, name: string, uses: []PassUse) -> int {
 	return gpu_scope_begin(r, name)
 }
 
-// Records the list in order. The only place that dispatches on the pass kind, as r_window_submit does.
 passes_record :: proc(r: ^Recorder, passes: []Pass) {
 	for &pass in passes {
 		switch &p in pass {
@@ -164,9 +152,7 @@ passes_record :: proc(r: ^Recorder, passes: []Pass) {
 	}
 }
 
-// The counters record must match, summed from the built passes. The record side keeps its own tally,
-// so the two are independent.
-passes_counters :: proc(passes: []Pass, plan: ^ShadowPlan) -> FrameCounters {
+passes_counters :: proc(passes: []Pass, plan: ^ShadowPlan, layout: ^FrameLayout) -> FrameCounters {
 	counters: FrameCounters
 	total: DrawCounters
 	for pass in passes {
@@ -192,10 +178,10 @@ passes_counters :: proc(passes: []Pass, plan: ^ShadowPlan) -> FrameCounters {
 	counters.candidate_instances = total.candidate_instances
 	counters.candidate_triangles = total.candidate_triangles
 	counters.shadow_views_cached = plan.views_cached
+	counters.dropped_runs = u32(layout.dropped_runs)
 	return counters
 }
 
-// The first pass of kind T, if the list has one.
 pass_find :: proc(passes: []Pass, $T: typeid) -> (^T, bool) {
 	for &pass in passes {
 		if p, ok := &pass.(T); ok do return p, true

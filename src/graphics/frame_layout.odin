@@ -1,28 +1,21 @@
 package graphics
 
-// Owns the slot's linear instance id and indirect buffers end to end. The pass builders allocate the
-// spans, upload copies them, and record encodes them. The packing order is fixed by frame_build's call order.
-
 import "backend"
 
-// Frame-wide caps on instance ids and indirect commands. Every push in a frame draws from the same budget.
 FrameBudget :: struct {
 	instance_ids, indirect_commands: u32,
 }
 
 FRAME_BUDGET_DEFAULT :: FrameBudget{MAX_INSTANCE_IDS, MAX_INDIRECT_COMMANDS_PER_FRAME}
 
-// A run of entries in the slot's instance id buffer, by first index and count.
 InstanceSpan :: struct {
 	first, count: u32,
 }
 
-// A run of entries in the slot's indirect buffer, by first index and count.
 IndirectSpan :: struct {
 	first, count: u32,
 }
 
-// One draw call. Used for draws past the indirect budget and for transparent singles.
 DirectDraw :: struct {
 	index_count, first_index: u32,
 	vertex_offset:            i32,
@@ -30,7 +23,6 @@ DirectDraw :: struct {
 	triangles:                u64,
 }
 
-// Exact counts the encode will emit for a DrawGroups or a cull layout.
 DrawCounters :: struct {
 	draw_calls, indirect_calls: u32,
 	triangles:                  u64,
@@ -46,27 +38,22 @@ draw_counters_add :: proc(dst: ^DrawCounters, src: DrawCounters) {
 	dst.candidate_triangles += src.candidate_triangles
 }
 
-// One pipeline kind. Commands within the indirect budget go in `indirect`; the overflow is drawn
-// directly from `direct`.
 DrawGroup :: struct {
 	kind:     PipelineKind,
 	indirect: IndirectSpan,
 	direct:   []DirectDraw,
 }
 
-// The draw groups for one view, plus the counts its encode will emit.
 DrawGroups :: struct {
 	groups:   []DrawGroup,
 	counters: DrawCounters,
 }
 
-// One transparent draw and its pipeline kind, kept in back to front order.
 TransparentDraw :: struct {
 	kind: PipelineKind,
 	draw: DirectDraw,
 }
 
-// Collects a frame's instance ids and indirect commands against its FrameBudget.
 LayoutBuilder :: struct {
 	budget:   FrameBudget,
 	ids:      [dynamic]u32,
@@ -74,7 +61,6 @@ LayoutBuilder :: struct {
 	dropped:  int,
 }
 
-// The bytes frame_upload copies into the slot's buffers, and the runs dropped for the budget.
 FrameLayout :: struct {
 	instance_ids: []u32,
 	indirect:     []DrawIndexedIndirectCommand,
@@ -215,8 +201,6 @@ layout_record_direct :: proc(r: ^Recorder, encoder: backend.RenderEncoder, draw:
 	r.tally.draw_calls += 1
 }
 
-// The fields every mesh draw in a pass shares. Frame buffers and the material buffer keep their
-// addresses for the whole pass.
 rec_mesh_push_constants :: proc(r: ^Recorder) -> MeshPushConstants {
 	return {
 		scene_data = rec_scene_data(r),
@@ -227,7 +211,6 @@ rec_mesh_push_constants :: proc(r: ^Recorder) -> MeshPushConstants {
 	}
 }
 
-// Back to front, one draw per mesh so the order holds.
 layout_record_transparent :: proc(r: ^Recorder, encoder: backend.RenderEncoder, draws: []TransparentDraw) {
 	pc := rec_mesh_push_constants(r)
 	bound: Maybe(PipelineKind)
@@ -241,51 +224,42 @@ layout_record_transparent :: proc(r: ^Recorder, encoder: backend.RenderEncoder, 
 	}
 }
 
-// The cull compute's inputs: packed candidate ids, one run per batch, and the views they test against.
-// Main's candidates, batches and outputs come first, so main owns [0, n) of each.
 CullUpload :: struct {
 	candidates: []u32,
 	runs:       []GpuCullRun,
 	views:      []GpuCullView,
 }
 
-// The frame's one cull dispatch, ahead of every pass that draws its output. Main's range is also what the
-// stats and validator read back.
 CullPass :: struct {
 	upload:                        CullUpload,
 	main_batches, main_candidates: u32,
-	readback:                      bool, // debug: copy main's commands and ids back for validation
+	readback:                      bool,
 }
 
-// One pipeline kind's commands in cull_commands. These are not the CPU indirect buffer.
 CullGroup :: struct {
 	kind:       PipelineKind,
 	commands:   IndirectSpan,
 	draw_count: u32,
 }
 
-// The draw groups over the GPU cull output, plus the counts its encode will emit.
 CullDraws :: struct {
 	groups:                       []CullGroup,
 	batch_count, candidate_count: u32,
 	counters:                     DrawCounters,
 }
 
-// One view's draws: CPU-filtered into the layout, or GPU-culled.
 ViewDraws :: union #no_nil {
 	DrawGroups,
 	CullDraws,
 }
 
-// Collects a frame's cull inputs against its FrameBudget. Candidates, outputs and batches each draw from
-// the budget; overflow means the whole frame falls back to CPU culling.
 CullBuilder :: struct {
 	budget:     FrameBudget,
 	candidates: [dynamic]u32,
 	runs:       [dynamic]GpuCullRun,
 	views:      [dynamic]GpuCullView,
 	outputs:    u32,
-	casters:    Maybe(u32), // first candidate of the shared shadow casters, once pushed
+	casters:    Maybe(u32),
 	overflow:   bool,
 }
 
@@ -300,7 +274,6 @@ cull_builder_make :: proc(budget: FrameBudget) -> CullBuilder {
 	}
 }
 
-// Adds a view that keeps a candidate the frustum holds. Returns its index.
 cull_push_view :: proc(b: ^CullBuilder, frustum: Frustum, skip_near: bool) -> u32 {
 	if len(b.views) >= MAX_CULL_VIEWS {
 		b.overflow = true
@@ -316,7 +289,6 @@ cull_push_view :: proc(b: ^CullBuilder, frustum: Frustum, skip_near: bool) -> u3
 	return u32(len(b.views) - 1)
 }
 
-// Adds every shadow caster as a candidate, once per frame. Every shadow view's batches read this range.
 cull_push_casters :: proc(b: ^CullBuilder, casters: ^ShadowCasters) -> u32 {
 	if first, ok := b.casters.?; ok do return first
 	first := u32(len(b.candidates))
@@ -328,18 +300,12 @@ cull_push_casters :: proc(b: ^CullBuilder, casters: ^ShadowCasters) -> u32 {
 	return first
 }
 
-// Main's camera view and opaque runs. Must come first, so main's batches land at command 0 and its outputs at 0.
 cull_push_main :: proc(b: ^CullBuilder, runs: []DrawRun, frustum: Frustum) -> CullDraws {
 	assert(len(b.runs) == 0 && len(b.candidates) == 0 && len(b.views) == 0, "main culls first")
 	view := cull_push_view(b, frustum, false)
 	return cull_push_runs(b, runs, view, nil, nil)
 }
 
-// Splits each run into batches of GPU_CULL_BATCH_CANDIDATES against one view. With shared nil the run's ids
-// become new candidates (main). Otherwise the runs' ids are already candidates, consecutive from shared
-// (the shadow casters). group_kind overrides each run's kind, as in layout_push_runs. Batches stay in run
-// order and candidate order, and each takes the next outputs, so a view's outputs are contiguous.
-// Sets b.overflow and stops when a budget is exceeded.
 cull_push_runs :: proc(
 	b: ^CullBuilder,
 	runs: []DrawRun,
@@ -406,8 +372,6 @@ cull_builder_finish :: proc(b: ^CullBuilder) -> CullUpload {
 	return {candidates = b.candidates[:], runs = b.runs[:], views = b.views[:]}
 }
 
-// Commands a run takes: one per GPU_CULL_BATCH_CANDIDATES ids.
-// An empty run keeps one, so its draw stays counted.
 gpu_cull_batch_count :: proc(id_count: int) -> int {
 	return max(1, (id_count + GPU_CULL_BATCH_CANDIDATES - 1) / GPU_CULL_BATCH_CANDIDATES)
 }
@@ -419,7 +383,6 @@ cull_upload :: proc(r: ^Recorder, upload: ^CullUpload) {
 	backend.buffer_write_slice(r.ctx, r.frame.cull_views, upload.views)
 }
 
-// Culls every view's batches: init the commands, test each candidate, then compact each batch.
 record_cull :: proc(r: ^Recorder, p: ^CullPass) {
 	batch_count := len(p.upload.runs)
 	if batch_count == 0 do return
@@ -442,15 +405,12 @@ record_cull :: proc(r: ^Recorder, p: ^CullPass) {
 	backend.cmd_barrier_compute_write_to_compute_read(encoder)
 	pc.init_commands = 0
 	backend.pipeline_push_compute(encoder, &pc)
-	// x covers a batch's candidates, y is the batch. cull_push_runs keeps y within GPU_CULL_MAX_BATCHES.
 	backend.cmd_dispatch(encoder, (GPU_CULL_BATCH_CANDIDATES + 255) / 256, u32(batch_count), 1)
 	backend.cmd_barrier_compute_write_to_compute_read(encoder)
 	pc.init_commands = 2
 	backend.pipeline_push_compute(encoder, &pc)
 	backend.cmd_dispatch(encoder, per_batch, 1, 1)
 	if p.main_batches > 0 {
-		// Every culled frame copies main's commands for the latent visibility stats; the slot's fence covers
-		// the read. Main's batches are the first commands and its outputs the first ids.
 		backend.cmd_barrier_compute_write_to_copy_read(encoder)
 		backend.cmd_copy_buffer(r.cmd, r.frame.cull_commands, r.frame.cull_readback_commands, int(p.main_batches))
 		backend.cmd_barrier_transfer_write_to_host_read(r.cmd, r.frame.cull_readback_commands)
@@ -466,7 +426,6 @@ record_cull :: proc(r: ^Recorder, p: ^CullPass) {
 
 cull_record_groups :: proc(r: ^Recorder, encoder: backend.RenderEncoder, draws: CullDraws, pc: ^$P) {
 	pc.instance_ids = backend.buffer_address(r.ctx, r.frame.cull_output_ids)
-	// Each run owns gpu_cull_batch_count commands in run order, so a group's commands are contiguous too.
 	for group in draws.groups {
 		backend.pipeline_bind(encoder, rec_pipeline(r, group.kind))
 		backend.pipeline_push(encoder, pc)

@@ -11,7 +11,7 @@ MAX_POINT_SHADOW_LIGHTS :: 8
 @(shader_shared)
 SHADOW_MAP_CASCADE_COUNT :: 4
 @(shader_shared)
-POINT_SHADOW_MAP_SIZE :: 1024 // per cube face
+POINT_SHADOW_MAP_SIZE :: 1024
 @(shader_shared)
 MAX_SHADOW_2D_SLOTS :: (MAX_DIRECTIONAL_LIGHTS * SHADOW_MAP_CASCADE_COUNT) + MAX_SPOT_LIGHTS
 
@@ -28,20 +28,18 @@ ShadowPushConstants :: struct #max_field_align(16) {
 	vertex_buffer:    backend.GPUPtr(Vertex),
 	material_buffer:  backend.GPUPtr(GpuMaterial),
 	transform_buffer: backend.GPUPtr(GpuTransform),
-	instance_ids:     backend.GPUPtr(u32), // see instancing.odin
+	instance_ids:     backend.GPUPtr(u32),
 	light_type:       LightType,
 	light_index:      u32,
 }
 
 Shadows :: struct {
-	point_atlas: ShadowAtlas, // cube array, Depth_Cube_Array slot
-	atlas_2d:    ShadowAtlas, // directional + spot, Depth_2D_Array slot
+	point_atlas: ShadowAtlas,
+	atlas_2d:    ShadowAtlas,
 	cache:       ShadowCache,
 	casters:     ShadowCasters,
 }
 
-// Writes the atlases into their fixed bindless slots, so the bindless table must exist
-// (texture_system_create).
 shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 	if backend.format_supports_linear_filter(ctx, SHADOW_DEPTH_FORMAT) {
 		log.infof("Shadow depth format %v supports linear filtering", SHADOW_DEPTH_FORMAT)
@@ -111,9 +109,6 @@ compute_directional_shadow_data :: proc(
 
 	cascade_lambda: f32 = 0.5
 
-	// Cascades are distributed over the shadow range, not the whole view range:
-	// a far plane much larger than the scene would otherwise spend most of the
-	// cascade budget on depth that holds no geometry.
 	near := camera.near
 	far := camera.far
 	if light.shadow_maximum_distance > 0 {
@@ -176,7 +171,6 @@ compute_spot_light_view_proj :: proc(light: SpotLight) -> Mat4x4 {
 	up := Vec3{0, 1, 0}
 	if abs(light.direction.y) > 0.999 do up = {0, 0, 1}
 
-	// outer_cutoff is stored as a cosine; the cone's full angle is the fov
 	spot_fov := 2 * math.acos(light.outer_cutoff)
 	spot_view := linalg.matrix4_look_at(light.pos, light.pos + light.direction, up)
 	spot_proj := matrix4_perspective_z0_f32(spot_fov, 1.0, light.shadow_near, light.range)
@@ -184,23 +178,17 @@ compute_spot_light_view_proj :: proc(light: SpotLight) -> Mat4x4 {
 	return spot_proj * spot_view
 }
 
-// One shadow view and the casters it draws, filtered while building.
 ShadowPassView :: struct {
 	view:  ShadowView,
 	draws: ViewDraws,
 }
 
-// The views for one atlas this frame. Only built when the atlas has something to draw.
 ShadowPass :: struct {
 	atlas:    ShadowAtlasKind,
 	views:    []ShadowPassView,
 	counters: DrawCounters,
 }
 
-// Plans this frame's shadow work and appends a ShadowPass per atlas that has views, 2D first. Lights
-// of a type turned off, or every light when shadows are off, render nothing but still have their
-// cache entries invalidated. With a CullBuilder every view is GPU-culled against the shared caster
-// candidates; without one the casters are filtered per view into the layout.
 shadow_passes_build :: proc(
 	input: FrameInput,
 	layout: ^LayoutBuilder,
@@ -221,7 +209,6 @@ shadow_passes_build :: proc(
 		for view in plan.views {
 			if view.atlas != kind do continue
 			frustum := frustum_from_view_proj(view.view_proj)
-			// Directional cascades ignore the near plane, since their depth is clamped rather than clipped.
 			skip_near := view.light_type == .Directional
 			pipeline := PipelineKind.Shadow_Directional if view.light_type == .Directional else PipelineKind.Shadow
 			draws: ViewDraws
@@ -238,7 +225,6 @@ shadow_passes_build :: proc(
 				runs := shadow_casters_filter(input.casters, {frustum}, skip_near)
 				groups, dropped := layout_push_runs(layout, runs, pipeline)
 				draws = groups
-				// A map missing casters must not be cached, so shadow_cache_commit leaves it invalid.
 				if dropped {
 					#partial switch view.light_type {
 					case .Point:
@@ -253,7 +239,6 @@ shadow_passes_build :: proc(
 			case DrawGroups:
 				draw_counters_add(&p.counters, d.counters)
 			case CullDraws:
-				// gpu_visible reads back main's commands only, so the candidate counts stay main's.
 				c := d.counters
 				c.candidate_instances, c.candidate_triangles = 0, 0
 				draw_counters_add(&p.counters, c)
@@ -270,7 +255,6 @@ record_shadow :: proc(r: ^Recorder, p: ^ShadowPass) {
 	atlas := r.atlas_2d if p.atlas == .Atlas_2D else r.atlas_cube
 	for planned in p.views {
 		view := planned.view
-		// passes_record has already put the atlas in .Depth_Write.
 		encoder := backend.begin_render_pass(
 			r.cmd,
 			backend.PassConfig{depth = {image = atlas, layer = view.layer}, load_op = .Clear, store_depth = true},

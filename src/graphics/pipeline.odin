@@ -6,15 +6,12 @@ import "backend"
 
 PipelineRegistry :: struct {
 	pipelines: [PipelineKind]backend.Pipeline,
-	shaders:   [PipelineKind]backend.Shader, // module each pipeline was built from
+	shaders:   [PipelineKind]backend.Shader,
 }
 
-// Loads every shader module the table names (once each, with the entry points its stages need)
-// and creates every pipeline. Depends only on the device: layouts come from format constants.
 pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
 	reg := &engine.pipeline_registry
 
-	// The entry points each module must declare: the union over the specs that use it, each once.
 	uses := make(map[string][dynamic]backend.ShaderEntryPoint, context.temp_allocator)
 	for spec in PIPELINE_SPECS {
 		entries, found := uses[spec.shader]
@@ -69,9 +66,6 @@ pipeline_get :: #force_inline proc(engine: ^Engine, kind: PipelineKind) -> backe
 	return engine.pipeline_registry.pipelines[kind]
 }
 
-// Recreates every pipeline that uses shader (after it was reloaded). backend.pipeline_destroy defers
-// the old ones until frames in flight are done with them. Returns whether any shadow pipeline was
-// rebuilt, since cached shadow maps then need re-rendering.
 pipelines_rebuild_for_shader :: proc(engine: ^Engine, shader: backend.Shader) -> (shadow_rebuilt: bool) {
 	reg := &engine.pipeline_registry
 	for kind in PipelineKind {

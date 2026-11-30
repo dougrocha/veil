@@ -7,7 +7,6 @@ struct VSOutput {
     float4 color;
 };
 
-// two triangles covering the segment quad, sharing the (P0,-) -> (P1,+) diagonal
 static const uint corner_endpoint[6] = { 0, 0, 1, 0, 1, 1 };
 static const float corner_side[6] = { -1.0, 1.0, 1.0, -1.0, 1.0, -1.0 };
 
@@ -42,7 +41,6 @@ VSOutput vertex_main(uint vertex_index : SV_VertexID) {
     float2 ndc0 = clip0.xy / clip0.w;
     float2 ndc1 = clip1.xy / clip1.w;
 
-    // direction in pixel space, not NDC, so non-square windows don't skew the perpendicular
     float2 delta_px = (ndc1 - ndc0) * pc.screen_size;
     float length_sq = dot(delta_px, delta_px);
     if (length_sq <= 1e-6) return output;
@@ -53,7 +51,6 @@ VSOutput vertex_main(uint vertex_index : SV_VertexID) {
     float4 clip = endpoint == 0 ? clip0 : clip1;
     float2 ndc = endpoint == 0 ? ndc0 : ndc1;
 
-    // pixels -> NDC units, then undo our /w since the hardware divides again
     float2 offset_ndc = perp * corner_side[corner] * (pc.thickness * 0.5) * (2.0 / pc.screen_size);
 
     output.pos = float4((ndc + offset_ndc) * clip.w, clip.z, clip.w);

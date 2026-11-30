@@ -35,7 +35,6 @@ FrameData :: struct {
 	cull_views:             backend.Buffer(GpuCullView),
 	cull_readback_ids:      backend.Buffer(u32),
 	cull_readback_commands: backend.Buffer(DrawIndexedIndirectCommand),
-	// Commands in cull_readback_commands from this slot's last submitted frame; 0 when it did not cull on the GPU.
 	cull_readback_batches:  int,
 }
 
@@ -85,7 +84,11 @@ frame_data_create :: proc(engine: ^Engine) {
 			{.Storage, .Indirect},
 			.Upload,
 		)
-		engine.frame_data[i].particle_buffer = create_particle_buffer(&engine.vk_ctx)
+		engine.frame_data[i].particle_buffer = backend.buffer_upload(
+			&engine.vk_ctx,
+			particles_seed(PARTICLE_SEED),
+			{.Storage, .Vertex},
+		)
 		engine.frame_data[i].cull_candidates = backend.buffer_create(
 			u32,
 			&engine.vk_ctx,
@@ -121,7 +124,6 @@ frame_data_create :: proc(engine: ^Engine) {
 			{.Transfer_Dst},
 			.Readback,
 		)
-		// Only the validator reads ids back.
 		if engine.gpu_cull_validate {
 			engine.frame_data[i].cull_readback_ids = backend.buffer_create(
 				u32,
@@ -162,19 +164,20 @@ frame_data_destroy :: proc(engine: ^Engine) {
 	cluster_buffers_destroy(engine)
 }
 
-// TODO: This code is half engine/game code, needs ot be looked at
-create_particle_buffer :: proc(ctx: ^backend.Context) -> backend.Buffer(Particle) {
-	particles := make([]Particle, PARTICLE_COUNT, context.temp_allocator)
+PARTICLE_SEED :: 0x7e11
 
+particles_seed :: proc(seed: u64, allocator := context.temp_allocator) -> []Particle {
+	state := rand.create(seed)
+	gen := rand.default_random_generator(&state)
+	particles := make([]Particle, PARTICLE_COUNT, allocator)
 	for &p in particles {
-		x := rand.float32() * 20.0 - 10.0
-		y := rand.float32() * 15.0
-		z := rand.float32() * 20.0 - 10.0
+		x := rand.float32(gen) * 20.0 - 10.0
+		y := rand.float32(gen) * 15.0
+		z := rand.float32(gen) * 20.0 - 10.0
 		p.position = {x, y, z, 1.0}
-		p.velocity = {0, -(rand.float32() * 4.0 + 3.0), 0, 0}
-		brightness := rand.float32() * 0.3 + 0.7
+		p.velocity = {0, -(rand.float32(gen) * 4.0 + 3.0), 0, 0}
+		brightness := rand.float32(gen) * 0.3 + 0.7
 		p.color = {brightness * 0.6, brightness * 0.8, brightness, 0.8}
 	}
-
-	return backend.buffer_upload(ctx, particles, {.Storage, .Vertex})
+	return particles
 }

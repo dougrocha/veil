@@ -1,16 +1,15 @@
 package main
 
-import "core:math"
 import "core:math/linalg"
 import gfx "veil:graphics"
+
+camera_apply_movement :: proc(c: ^gfx.Camera, held: bit_set[CameraMovement], delta_time: f32) {
+	for direction in held do camera_process_keyboard(c, direction, delta_time)
+}
 
 camera_process_keyboard :: proc(c: ^gfx.Camera, direction: CameraMovement, delta_time: f32) {
 	velocity := c.movement_speed * delta_time
 
-	// Dolly movement is invisible in orthographic projection (no perspective
-	// divide), so forward/backward zooms the ortho extent instead. Takes
-	// priority over orbit distance below: in ortho, distance alone wouldn't
-	// change what's visible either.
 	if p, ok := &c.projection.(gfx.Ortho_Projection); ok {
 		switch direction {
 		case .Forward:
@@ -107,8 +106,6 @@ CameraMovement :: enum {
 MIN_ORTHO_EXTENT :: 0.1
 MIN_ORBIT_DISTANCE :: 0.1
 
-// The transform a camera's rig describes: at position, looking along front (the camera's -z).
-// Fly and orbit controls edit the rig; main writes this back to the camera entity every frame.
 camera_rig_transform :: proc(c: gfx.Camera) -> gfx.Transform {
 	basis := matrix[3, 3]f32{
 		c.right.x, c.up.x, -c.front.x,

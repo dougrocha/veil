@@ -4,40 +4,35 @@ import "backend"
 
 @(shader_shared)
 TonemapPushConstants :: struct #max_field_align(16) {
-	hdr_texture:    TextureIndex, // bindless sampled index of the HDR image
-	out_storage:    StorageImageIndex, // bindless storage index of the LDR draw image
+	hdr_texture:    TextureIndex,
+	out_storage:    StorageImageIndex,
 	exposure:       f32,
-	bloom_texture:  TextureIndex, // bindless sampled index of bloom mip 0 (half res)
-	bloom_strength: f32, // pre-normalized: setting / bloom level count
+	bloom_texture:  TextureIndex,
+	bloom_strength: f32,
 }
 
-// Shared by the bloom downsample and upsample passes.
 @(shader_shared)
 BloomPushConstants :: struct #max_field_align(16) {
-	src_texture:    TextureIndex, // bindless sampled index of the mip (or hdr) being read
-	dst_storage:    StorageImageIndex, // bindless storage index of the mip being written
-	src_texel_size: Vec2, // 1 / source size, for sample offsets
-	karis:          u32, // downsample only: 1 on the first pass (reading hdr)
-	radius:         f32, // upsample only: tent filter radius, in source texels
+	src_texture:    TextureIndex,
+	dst_storage:    StorageImageIndex,
+	src_texel_size: Vec2,
+	karis:          u32,
+	radius:         f32,
 }
 
-TONEMAP_EXPOSURE :: 1.0 // default for PostSettings.exposure
+TONEMAP_EXPOSURE :: 1.0
 @(shader_shared)
 POST_GROUP_SIZE :: 8
 
 BLOOM_DEFAULT_LEVELS :: 6
 BLOOM_DEFAULT_STRENGTH :: 0.15
-// The chain stops before the smallest mip's short side would drop below this, so the glow keeps
-// roughly the same share of the screen at any resolution and never collapses into a 1x1 haze.
 BLOOM_MIN_MIP_SIZE :: 8
 BLOOM_UPSAMPLE_RADIUS :: 1.0
 
-// Post-processing settings. They ride on the camera: indoor, outdoor and cutscene cameras want
-// different values.
 PostSettings :: struct {
 	exposure:         f32,
 	bloom_strength:   f32,
-	bloom_max_levels: u32, // bloom_levels clamps it to the screen and the bloom target
+	bloom_max_levels: u32,
 }
 
 POST_SETTINGS_DEFAULT :: PostSettings {
@@ -46,14 +41,12 @@ POST_SETTINGS_DEFAULT :: PostSettings {
 	bloom_max_levels = BLOOM_DEFAULT_LEVELS,
 }
 
-// Mip sizes are computed once while building, so recording needs no image queries.
 BloomPass :: struct {
 	levels:    u32,
 	hdr_size:  [2]u32,
 	mip_sizes: [BLOOM_MAX_MIPS][2]u32,
 }
 
-// The tonemap dispatch size and its exposure and bloom inputs.
 TonemapPass :: struct {
 	size:                     [2]u32,
 	exposure, bloom_strength: f32,
@@ -68,9 +61,6 @@ bloom_level_count :: proc(targets: TargetInfo, max_levels: u32) -> u32 {
 	return max(min(for_screen, max_levels, targets.bloom_mips), 1)
 }
 
-// Sizes the bloom chain from the screen and the bloom target, and the tonemap that composites it.
-// The level count is computed once and feeds both: bloom_strength is pre-divided by it, matching the
-// push constant.
 post_passes_build :: proc(targets: TargetInfo, post: PostSettings) -> (BloomPass, TonemapPass) {
 	levels := bloom_level_count(targets, post.bloom_max_levels)
 	bloom := BloomPass {
@@ -101,9 +91,6 @@ dispatch_post :: proc(encoder: backend.ComputeEncoder, size: [2]u32) {
 	)
 }
 
-// CoD:AW-style chain. Downsamples hdr -> mip 0 -> ... -> mip L-1 (each overwrites its target),
-// then upsamples back up, each step adding the smaller mip into the next larger one. Mip 0 ends
-// up holding every blur radius and is what the tonemap composites.
 record_bloom :: proc(r: ^Recorder, p: ^BloomPass) {
 	targets := r.targets
 	bloom := targets.bloom
@@ -142,7 +129,6 @@ record_bloom :: proc(r: ^Recorder, p: ^BloomPass) {
 		src := dst + 1
 		src_size := p.mip_sizes[src]
 		backend.image_barrier(encoder, bloom, .Shader_Read, color, base_mip_level = src)
-		// dst was last read by the downsample into src; the upsample reads and writes it in place.
 		backend.image_barrier(encoder, bloom, .General, color, base_mip_level = dst)
 		pc := BloomPushConstants {
 			src_texture    = texture_index(targets.bloom_textures[src]),
@@ -154,12 +140,9 @@ record_bloom :: proc(r: ^Recorder, p: ^BloomPass) {
 		dispatch_post(encoder, p.mip_sizes[dst])
 	}
 
-	// The tonemap samples mip 0.
 	backend.image_barrier(encoder, bloom, .Shader_Read, color, base_mip_level = 0)
 }
 
-// Tonemaps the HDR target (plus bloom) into the LDR draw target. Everything drawn into draw
-// afterwards (debug view, UI) skips the tonemap, and present_blit only has to sRGB-encode.
 record_tonemap :: proc(r: ^Recorder, post: ^TonemapPass) {
 	targets := r.targets
 
@@ -179,7 +162,6 @@ record_tonemap :: proc(r: ^Recorder, post: ^TonemapPass) {
 	backend.end_compute_pass(encoder)
 }
 
-// A game-side display query; the frame build uses the same sizing rule without device access.
 bloom_levels :: proc(engine: ^Engine, max_levels: u32) -> u32 {
 	desc := backend.image_desc(&engine.vk_ctx, engine.render_targets.bloom)
 	targets := TargetInfo {

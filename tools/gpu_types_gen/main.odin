@@ -23,12 +23,6 @@ package main
 // Every field must also sit where std430 and Metal would put it, so the same structs work on any
 // backend: Vec2 on 8 bytes, Vec3/Vec4/Mat4x4 on 16, pointers on 8, and a struct used in arrays
 // (anything but push constants) must be a multiple of its alignment in size.
-//
-// TODO: when a second backend lands, model each target's layout rules (Metal pads float3 in
-// structs, D3D constant buffers can't straddle 16 bytes) and check every struct against all of
-// them, and give backend.GPUPtr fields a portable form: D3D12 shaders have no raw pointers.
-// TODO: once entities grow subtypes, read @(entity) tags here too and generate the entity kind enum
-// and subtype registration, as rivet's metaprogram does.
 
 import "core:fmt"
 import "core:odin/ast"
@@ -49,7 +43,6 @@ TAG :: "shader_shared"
 // Vulkan guarantees at least this many bytes of push constants.
 MAX_PUSH_CONSTANTS_SIZE :: 128
 
-// Bare u32 fields with these suffixes must use the typed handle instead.
 HANDLE_SUFFIXES :: [?]struct {
 	suffix, type: string,
 }{{"_texture", "TextureIndex"}, {"_cube", "CubeIndex"}, {"_storage", "StorageImageIndex"}}
@@ -62,20 +55,20 @@ Decl :: struct {
 
 Specs :: struct {
 	constants: [dynamic]Decl,
-	enums:     [dynamic]Decl, // expr is ^ast.Enum_Type
-	handles:   [dynamic]Decl, // expr is the ^ast.Distinct_Type
-	structs:   [dynamic]Decl, // expr is ^ast.Struct_Type
-	layouts:   map[string]Struct_Layout, // filled lazily by struct_layout
+	enums:     [dynamic]Decl,
+	handles:   [dynamic]Decl,
+	structs:   [dynamic]Decl,
+	layouts:   map[string]Struct_Layout,
 }
 
 Layout :: struct {
-	size, align: int,
-	portable:    int, // the alignment std430 and Metal need
+	size, align:    int,
+	portable_align: int,
 }
 
 Struct_Layout :: struct {
 	using layout: Layout,
-	offsets:      []int, // per field, in declaration order
+	offsets:      []int,
 }
 
 fail :: proc(message: string, args: ..any) -> ! {
@@ -83,7 +76,6 @@ fail :: proc(message: string, args: ..any) -> ! {
 	os.exit(1)
 }
 
-// Reports at a source position in the compiler's format, so editors can jump to it.
 fail_at :: proc(pos: tokenizer.Pos, message: string, args: ..any) -> ! {
 	fmt.eprintf("%s(%d:%d) Error: ", pos.file, pos.line, pos.column)
 	fmt.eprintfln(message, ..args)
@@ -152,7 +144,6 @@ find :: proc(decls: []Decl, name: string) -> (Decl, bool) {
 	return {}, false
 }
 
-// The T of backend.GPUPtr(T), or nil when expr isn't a GPU pointer.
 pointee :: proc(expr: ^ast.Expr) -> ^ast.Expr {
 	call, ok := expr.derived.(^ast.Call_Expr)
 	if !ok || len(call.args) != 1 do return nil
@@ -166,7 +157,6 @@ pointee :: proc(expr: ^ast.Expr) -> ^ast.Expr {
 	return call.args[0] if name == "GPUPtr" else nil
 }
 
-// [4]u8: a packed RGBA8 color, a uint on the GPU.
 is_packed_color :: proc(expr: ^ast.Expr) -> bool {
 	array, ok := expr.derived.(^ast.Array_Type)
 	if !ok || array.len == nil do return false
@@ -232,7 +222,7 @@ type_layout :: proc(specs: ^Specs, expr: ^ast.Expr) -> Layout {
 	case ^ast.Array_Type:
 		if node.len == nil do fail_at(node.pos, "shared arrays need a fixed length")
 		elem := type_layout(specs, node.elem)
-		return {eval_const(specs, node.len) * round_up(elem.size, elem.align), elem.align, elem.portable}
+		return {eval_const(specs, node.len) * round_up(elem.size, elem.align), elem.align, elem.portable_align}
 	}
 	fail_at(expr.pos, "unsupported field type in a shared struct")
 }
@@ -263,7 +253,7 @@ struct_layout :: proc(specs: ^Specs, decl: Decl) -> Struct_Layout {
 		check_handle_field(field, name)
 		field_layout := type_layout(specs, field.type)
 		offset := round_up(result.size, field_layout.align)
-		if offset % field_layout.portable != 0 {
+		if offset % field_layout.portable_align != 0 {
 			fail_at(
 				field.pos,
 				"%s.%s (%s) is at offset %d, but std430 and Metal put it on a %d-byte boundary\n\tSuggestion: reorder the fields, or add _pad fields before it",
@@ -271,24 +261,24 @@ struct_layout :: proc(specs: ^Specs, decl: Decl) -> Struct_Layout {
 				name,
 				type_name(field.type),
 				offset,
-				field_layout.portable,
+				field_layout.portable_align,
 			)
 		}
 		result.offsets[i] = offset
 		result.size = offset + field_layout.size
 		result.align = max(result.align, field_layout.align)
-		result.portable = max(result.portable, field_layout.portable)
+		result.portable_align = max(result.portable_align, field_layout.portable_align)
 	}
 	result.size = round_up(result.size, result.align)
 	is_push_constants := strings.has_suffix(decl.name, "PushConstants")
-	if !is_push_constants && result.size % result.portable != 0 {
+	if !is_push_constants && result.size % result.portable_align != 0 {
 		fail_at(
 			decl.pos,
 			"%s is %d bytes, not a multiple of its %d-byte alignment, so arrays of it differ between targets\n\tSuggestion: add _pad fields to reach %d bytes",
 			decl.name,
 			result.size,
-			result.portable,
-			round_up(result.size, result.portable),
+			result.portable_align,
+			round_up(result.size, result.portable_align),
 		)
 	}
 	if is_push_constants && result.size > MAX_PUSH_CONSTANTS_SIZE {
@@ -420,7 +410,6 @@ write_const_expr :: proc(b: ^strings.Builder, expr: ^ast.Expr) {
 	}
 }
 
-// LightType -> LIGHT_TYPE, Texture_2D -> TEXTURE_2D.
 screaming :: proc(name: string) -> string {
 	b := strings.builder_make()
 	prev: rune
@@ -432,7 +421,6 @@ screaming :: proc(name: string) -> string {
 	return strings.to_string(b)
 }
 
-// The shared structs a field type mentions, so they can be emitted first.
 struct_dependencies :: proc(specs: ^Specs, expr: ^ast.Expr, out: ^[dynamic]Decl) {
 	if target := pointee(expr); target != nil {
 		struct_dependencies(specs, target, out)
@@ -459,7 +447,6 @@ write_slang_struct :: proc(b: ^strings.Builder, specs: ^Specs, decl: Decl, writt
 	for i := 0; i < len(fields); i += 1 {
 		field := fields[i]
 		strings.write_string(b, "    ")
-		// Vec3 followed by an f32 _pad field reads as one float4.
 		collapse_vec3 := false
 		if i + 1 < len(fields) {
 			field_type, field_ok := field.type.derived.(^ast.Ident)
@@ -548,7 +535,6 @@ is_current :: proc(path, contents: string) -> bool {
 	return err == nil && string(old) == contents
 }
 
-// Writes only when the contents changed, so the outputs keep their timestamps otherwise.
 update_file :: proc(path, contents: string) {
 	if is_current(path, contents) do return
 	if err := os.write_entire_file(path, transmute([]byte)contents); err != nil do fail("could not write %s", path)

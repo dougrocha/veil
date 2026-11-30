@@ -4,9 +4,9 @@ import "backend"
 
 @(shader_shared)
 UIVertex :: struct #max_field_align(16) {
-	position: Vec2, // screen-space pixels, top-left origin, y-down
+	position: Vec2,
 	uv:       Vec2,
-	color:    [4]u8, // RGBA8, a packed uint in the shader
+	color:    [4]u8,
 	_pad0:    u32,
 }
 
@@ -14,13 +14,11 @@ UIVertex :: struct #max_field_align(16) {
 UIPushConstants :: struct #max_field_align(16) {
 	vertex_buffer: backend.GPUPtr(UIVertex),
 	screen_size:   Vec2,
-	atlas_texture: TextureIndex, // bindless index into the texture descriptor array
+	atlas_texture: TextureIndex,
 }
 
 MAX_UI_VERTICES :: 65536
 
-// One set of per-slot vertex buffers per font atlas, keyed by the atlas's bindless texture index,
-// created on first use.
 UIRenderer :: struct {
 	buffers: map[u32][backend.MAX_FRAMES_IN_FLIGHT]backend.Buffer(UIVertex),
 }

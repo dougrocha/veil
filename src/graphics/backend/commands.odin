@@ -41,7 +41,6 @@ end_immediate_submit :: proc(ctx: ^Context, cmd: CommandBuffer) {
 	vk.FreeCommandBuffers(ctx.device, ctx.upload_pool, 1, &cmd)
 }
 
-// idea from https://github.com/wrapperup/cool-engine-odin
 @(deferred_in_out = end_immediate_submit)
 immediate_submit :: proc(ctx: ^Context) -> (cmd: CommandBuffer) {
 	return begin_immediate_submit(ctx)
@@ -84,7 +83,6 @@ cmd_bind_index_buffer :: proc(cmd: RenderEncoder, index_buffer: Buffer(u32)) {
 	vk.CmdBindIndexBuffer(cmd.handle, buffer_slot(cmd.ctx, index_buffer).buffer, 0, .UINT32)
 }
 
-// first_instance offsets SV_StartInstanceLocation; shaders add it to SV_InstanceID (see instancing.odin).
 cmd_draw_indexed :: proc(
 	cmd: RenderEncoder,
 	index_count: u32,
@@ -96,7 +94,6 @@ cmd_draw_indexed :: proc(
 	vk.CmdDrawIndexed(cmd.handle, index_count, instance_count, first_index, vertex_offset, first_instance)
 }
 
-// Splits into several calls when draw_count exceeds the device's maxDrawIndirectCount.
 cmd_draw_indexed_indirect :: proc(cmd: RenderEncoder, buffer: Buffer($T), offset: u64, draw_count, stride: u32) {
 	assert(stride >= size_of(T) && stride % 4 == 0, "cmd_draw_indexed_indirect: invalid stride")
 	assert(.Indirect in buffer_desc(cmd.ctx, buffer).usage, "cmd_draw_indexed_indirect: buffer lacks indirect usage")
@@ -276,7 +273,6 @@ cmd_barrier_transfer_write_to_host_read :: proc(cmd: CommandBuffer, buf: Buffer(
 	vk.CmdPipelineBarrier2(cmd.handle, &dep_info)
 }
 
-// Binds the pipeline and the bindless table (set 0).
 pipeline_bind_compute :: proc(cmd: ComputeEncoder, pipeline: Pipeline) {
 	vk.CmdBindPipeline(cmd.handle, .COMPUTE, pipeline.pipeline)
 	vk.CmdBindDescriptorSets(

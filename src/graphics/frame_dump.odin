@@ -10,16 +10,12 @@ import stbi "vendor:stb/image"
 
 import "backend"
 
-// Set VEIL_DUMP_FRAME to a frame count to write that many frames out as PNGs
-// and exit, or to a path prefix + count ("out/frame:3"). Exists so a headless
-// run can be inspected without a window or a screenshot.
 FrameDump :: struct {
 	enabled:   bool,
 	remaining: int,
 	prefix:    string,
 }
 
-// Debug switches that a headless dump run needs but has no keyboard for.
 debug_env_init :: proc(engine: ^Engine) {
 	if value, found := os.lookup_env("VEIL_GPU_CULL_VALIDATE", context.temp_allocator); found {
 		engine.gpu_cull_validate = value == "1"
@@ -33,7 +29,6 @@ debug_env_init :: proc(engine: ^Engine) {
 		}
 	}
 
-	// For profiling: Fifo caps fps at the refresh rate and puts the vsync wait into frame times.
 	if value, found := os.lookup_env("VEIL_PRESENT_MODE", context.temp_allocator); found {
 		switch strings.to_lower(strings.trim_space(value), context.temp_allocator) {
 		case "fifo":
@@ -49,7 +44,6 @@ debug_env_init :: proc(engine: ^Engine) {
 	}
 }
 
-// Applies the VEIL_* render switches to the game's settings, for headless runs with no keyboard.
 render_settings_from_env :: proc(settings: ^RenderSettings) {
 	if value, found := os.lookup_env("VEIL_GPU_CULL", context.temp_allocator); found {
 		settings.gpu_cull = value != "0"
@@ -107,8 +101,6 @@ render_settings_from_env :: proc(settings: ^RenderSettings) {
 	}
 }
 
-// VEIL_PICK_TEST="x,y" runs pick() once at that pixel and logs the hit, so the
-// unprojection can be checked headlessly instead of by clicking.
 pick_test_run :: proc(engine: ^Engine, packet: ^FramePacket) {
 	value, found := os.lookup_env("VEIL_PICK_TEST", context.temp_allocator)
 	if !found do return
@@ -162,9 +154,6 @@ frame_dump_destroy :: proc(engine: ^Engine) {
 	delete(engine.frame_dump.prefix)
 }
 
-// Called once per frame after the draw target holds the finished image.
-// Returns true when the requested frames have been written and the app
-// should quit.
 frame_dump_capture :: proc(engine: ^Engine) -> (done: bool) {
 	fd := &engine.frame_dump
 	if !fd.enabled || fd.remaining <= 0 do return false
@@ -172,14 +161,12 @@ frame_dump_capture :: proc(engine: ^Engine) -> (done: bool) {
 	pixels := backend.image_read_rgba8(&engine.vk_ctx, engine.render_targets.draw)
 	defer delete(pixels)
 
-	index := int(engine.frame_count) - 1 // the frame just submitted
+	index := int(engine.frame_count) - 1
 	path := fmt.tprintf("%s_%03d.png", fd.prefix, index)
 	path_cstr := strings.clone_to_cstring(path, context.temp_allocator)
 
 	width := i32(render_extent(engine).width)
 	height := i32(render_extent(engine).height)
-	// Drop alpha: the draw target's alpha is a blending artifact, not something a
-	// screenshot should carry.
 	rgb := make([]u8, int(width) * int(height) * 3, context.temp_allocator)
 	for i in 0 ..< int(width) * int(height) {
 		rgb[i * 3 + 0] = pixels[i * 4 + 0]

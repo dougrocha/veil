@@ -29,8 +29,6 @@ gpu_spot_light :: proc(light: SpotLight) -> GpuSpotLight {
 	}
 }
 
-// Pure: builds SceneData and the active light arrays without touching a buffer. Light array entries past
-// the counts are not written, and the shaders loop only to the counts, so the stale tail is never read.
 scene_data_build :: proc(
 	input: FrameInput,
 	plan: ^ShadowPlan,
@@ -108,8 +106,6 @@ scene_data_build :: proc(
 	return
 }
 
-// The only host writes into this slot's buffers. Copies built data; makes no decisions. The cull and
-// overlay data live in their passes, so this looks them up in the list.
 frame_upload :: proc(r: ^Recorder, uploads: ^FrameUploads, passes: []Pass, lines: ^LineRenderer, ui: ^UIRenderer) {
 	scene := backend.buffer_map_write(r.ctx, r.frame.scene_data_buffer, 0, 1)
 	scene[0] = uploads.scene

@@ -38,8 +38,6 @@ engine_create :: proc(
 	return true
 }
 
-// Each group's destroy is the mirror of its create, and the groups nest: renderer, then assets,
-// then device. engine_destroy calls them in that order.
 engine_destroy :: proc(self: ^Engine) {
 	backend.device_wait_idle(&self.vk_ctx)
 
@@ -51,8 +49,6 @@ engine_destroy :: proc(self: ^Engine) {
 	virtual.arena_destroy(&self.frame_arena)
 }
 
-// The instance and device. Created first, destroyed last: backend.context_destroy asserts that every
-// image, buffer and shader is already gone. The swapchain belongs to the render targets.
 @(private = "file")
 device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
 	return backend.context_init(&engine.vk_ctx, window)
@@ -63,7 +59,6 @@ device_destroy :: proc(engine: ^Engine) {
 	backend.context_destroy(&engine.vk_ctx)
 }
 
-// Shaders, the texture system (which owns the bindless table), materials and models. Needs the device.
 @(private = "file")
 assets_create :: proc(engine: ^Engine) -> bool {
 	// The cube array and the 2 fixed depth slots count against the same per-stage sampled-image limit.
@@ -71,14 +66,12 @@ assets_create :: proc(engine: ^Engine) -> bool {
 	max_bindless_textures := min(MAX_TEXTURES, limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2)
 
 	shader_system_create(engine, max_bindless_textures) or_return
-	// The nil texture takes bindless slot 0, so one fewer is usable.
 	texture_system_create(engine, {max_textures_count = max_bindless_textures - 1})
 	material_system_create(engine, {max_material_count = MAX_MATERIALS})
 	model_system_create(engine)
 	return true
 }
 
-// Runs after renderer_destroy: pipelines need the shaders, and render targets and shadows need texture slots.
 @(private = "file")
 assets_destroy :: proc(engine: ^Engine) {
 	model_system_destroy(engine)
@@ -87,9 +80,6 @@ assets_destroy :: proc(engine: ^Engine) {
 	shader_system_destroy(engine)
 }
 
-// Everything that draws a frame: shadow atlases and render targets with the swapchain (both take
-// bindless slots, so they need assets), per-slot buffers, the GPU profiler, and the pipelines and
-// batch renderers that record into them.
 @(private = "file")
 renderer_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 	shadows_create(&engine.vk_ctx, &engine.shadows)
@@ -122,13 +112,11 @@ renderer_destroy :: proc(engine: ^Engine) {
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
 	defer free_all(context.temp_allocator)
-	defer stats_memory_sample(engine) // deferred later, so it runs before free_all
-	// Wall clock, not packet time: a paused or slowed game still renders at the real rate.
+	defer stats_memory_sample(engine)
 	frame_ms: f64
 	if engine.last_render != {} do frame_ms = tick_ms(engine.last_render)
 	engine.last_render = time.tick_now()
-	// Before frame_begin, so a skipped frame still keeps the packet; its changes carry over.
-	draw_history_sync(engine, packet)
+	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws)
 
 	wait_start := time.tick_now()
 	cmd, ok := render_targets_begin_frame(engine, width, height)
@@ -140,12 +128,10 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	wait_ms := tick_ms(wait_start)
 	record_start := time.tick_now()
 
-	// Reload first: a shadow shader reload invalidates the cache, and the plan must see it.
 	shader_poll_hotreload(engine)
 	shadow_casters_sync(&engine.shadows.casters, draw_input(engine), engine.prev_draws.changes[:])
-	// The frame as data first: the pass list, the host uploads and the shadow plan. Nothing records yet.
 	passes, uploads, shadow_plan := frame_build(frame_input(engine, packet))
-	counters := passes_counters(passes, &shadow_plan)
+	counters := passes_counters(passes, &shadow_plan, &uploads.layout)
 	if uploads.layout.dropped_runs > 0 {
 		if !engine.instance_overflow_warned do log.errorf("instance id list full (%d); dropping draws", MAX_INSTANCE_IDS)
 		engine.instance_overflow_warned = true
@@ -161,8 +147,6 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	if _, has_clusters := pass_find(passes, ClustersPass); has_clusters {
 		cluster_debug_report_overflow(engine, frame_slot)
 	}
-	// Once per recorded frame, shadow passes on or off. Skipped frames return early above, so their
-	// changes carry over.
 	frame_commit(engine, packet, recorder.slot, passes, &shadow_plan, counters)
 	stats_add_timings(engine, {frame = frame_ms, wait = wait_ms, record = record_ms, submit = tick_ms(submit_start)})
 
@@ -198,131 +182,22 @@ current_frame_data :: #force_inline proc(engine: ^Engine) -> ^FrameData {
 }
 
 gpu_cull_validate_frame :: proc(engine: ^Engine, packet: ^FramePacket, slot: int, cull: ^CullPass) {
-	// Main owns the first batches and candidates, which are all the readback holds.
 	if cull.main_batches == 0 do return
 	frame := &engine.frame_data[slot]
-	batch_count := int(cull.main_batches)
-	candidate_count := int(cull.main_candidates)
-	commands := make([]DrawIndexedIndirectCommand, batch_count, context.temp_allocator)
-	ids := make([]u32, candidate_count, context.temp_allocator)
+	commands := make([]DrawIndexedIndirectCommand, int(cull.main_batches), context.temp_allocator)
+	ids := make([]u32, int(cull.main_candidates), context.temp_allocator)
 	backend.buffer_read(&engine.vk_ctx, frame.cull_readback_commands, commands)
-	if candidate_count > 0 do backend.buffer_read(&engine.vk_ctx, frame.cull_readback_ids, ids)
+	if len(ids) > 0 do backend.buffer_read(&engine.vk_ctx, frame.cull_readback_ids, ids)
 	frustum := frustum_create_from_camera(&packet.camera, render_aspect(engine))
 	candidate_runs := build_draw_list(draw_input(engine), frustum, packet.camera.position, true).opaque
 	cpu_runs := build_draw_list(draw_input(engine), frustum, packet.camera.position).opaque
-	false_negatives, extras, kept, structural: int
-	command_index, candidate_offset := 0, 0
-	for gpu_run, run_index in candidate_runs {
-		cpu_ids: []u32
-		for cpu_run in cpu_runs {
-			if cpu_run.mesh == gpu_run.mesh {
-				cpu_ids = make([]u32, len(cpu_run.ids), context.temp_allocator)
-				for id, i in cpu_run.ids {
-					cpu_ids[i] = (id << u32(INSTANCE_DRAW_ID_SHIFT)) | u32(cpu_run.mesh.material.index)
-				}
-				break
-			}
-		}
-		// The expected batch layout is rebuilt here, not taken from gpu_cull_batch_count, so the validator does not
-		// reuse the code it checks. An empty run still expects one batch. Each batch's output starts at its own
-		// first_candidate, and the batches concatenate in candidate order.
-		run_ids := len(gpu_run.ids)
-		mesh := gpu_run.mesh
-		gpu_ids := make([dynamic]u32, context.temp_allocator)
-		for first := 0; first < run_ids || first == 0; first += GPU_CULL_BATCH_CANDIDATES {
-			expected_count := max(0, min(GPU_CULL_BATCH_CANDIDATES, run_ids - first))
-			expected_first := candidate_offset + first
-			if command_index >= len(commands) {
-				structural += 1
-				log.errorf("GPU culling validation run %d: no GPU command for candidate %d", run_index, expected_first)
-				continue
-			}
-			command := commands[command_index]
-			command_index += 1
-			if command.first_instance != u32(expected_first) ||
-			   command.instance_count > u32(expected_count) ||
-			   command.index_count != mesh.index_count ||
-			   command.first_index != mesh.first_index ||
-			   command.vertex_offset != i32(mesh.first_vertex) {
-				structural += 1
-				log.errorf(
-					"GPU culling validation run %d: command %d does not match expected batch at candidate %d",
-					run_index,
-					command_index - 1,
-					expected_first,
-				)
-				continue
-			}
-			if int(command.first_instance) + int(command.instance_count) > len(ids) {
-				structural += 1
-				log.errorf(
-					"GPU culling validation run %d: batch at candidate %d overruns the readback",
-					run_index,
-					expected_first,
-				)
-				continue
-			}
-			append_elems(&gpu_ids, ..ids[command.first_instance:][:command.instance_count])
-		}
-		candidate_offset += run_ids
-		// Ordered match: each CPU id must appear in the GPU output in the same order. Unmatched GPU ids,
-		// including duplicates, count as extras.
-		run_fn, matched: int
-		p := 0
-		for cpu_id in cpu_ids {
-			q := p
-			for q < len(gpu_ids) && gpu_ids[q] != cpu_id do q += 1
-			if q == len(gpu_ids) {
-				run_fn += 1
-			} else {
-				p = q + 1
-				matched += 1
-			}
-		}
-		run_extras := len(gpu_ids) - matched
-		false_negatives += run_fn
-		extras += run_extras
-		kept += len(gpu_ids)
-		if run_fn != 0 || run_extras != 0 {
-			log.infof(
-				"GPU culling validation run %d: mismatches=%d false negatives=%d extras=%d",
-				run_index,
-				run_fn + run_extras,
-				run_fn,
-				run_extras,
-			)
-			if run_fn != 0 do log.errorf("GPU culling validation found false negatives in run %d", run_index)
-		}
-	}
-	if command_index != batch_count {
-		structural += 1
-		log.errorf("GPU culling validation: recorded %d batches, validated %d", batch_count, command_index)
-	}
-	if candidate_offset != candidate_count {
-		structural += 1
-		log.errorf("GPU culling validation: recorded %d candidates, expected %d", candidate_count, candidate_offset)
-	}
-	culled := candidate_count - kept
-	log.infof(
-		"GPU culling validation: batches=%d candidates=%d kept=%d culled=%d mismatches=%d false_negatives=%d extras=%d structural=%d (extras are conservative mesh-AABB visibility beyond CPU model bounds)",
-		batch_count,
-		candidate_count,
-		kept,
-		culled,
-		false_negatives + extras,
-		false_negatives,
-		extras,
-		structural,
-	)
+	gpu_cull_report_log(gpu_cull_compare(candidate_runs, cpu_runs, commands, ids))
 }
 
-// Snapshots the retained CPU state frame_build reads: history, shadow casters and cache, pools,
-// target sizes and this slot's buffer addresses. Nothing is written back.
 frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 	slot := backend.frame_slot(&engine.vk_ctx)
 	buffers := &engine.frame_data[slot]
 	bloom := backend.image_desc(&engine.vk_ctx, engine.render_targets.bloom)
-	// With a color background nothing samples the sky cube; the black default keeps the slot valid.
 	sky := engine.texture_system.defaults[.Black_Cube]
 	if cube, ok := packet.background.(TextureHandle); ok do sky = cube
 	return {
@@ -352,7 +227,6 @@ frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 	}
 }
 
-// Snapshots the GPU handles and buffer addresses that record needs for this slot. Holds no CPU state.
 recorder_make :: proc(engine: ^Engine, cmd: backend.CommandBuffer) -> Recorder {
 	slot := backend.frame_slot(&engine.vk_ctx)
 	prev := (slot + backend.MAX_FRAMES_IN_FLIGHT - 1) % backend.MAX_FRAMES_IN_FLIGHT
@@ -375,8 +249,6 @@ recorder_make :: proc(engine: ^Engine, cmd: backend.CommandBuffer) -> Recorder {
 	}
 }
 
-// Records the pass list inside the "frame" timing scope. Debug builds assert that what record emitted
-// matches the counters summed from the list.
 frame_record :: proc(r: ^Recorder, passes: []Pass, counters: FrameCounters, frame_count: u32) {
 	gpu_profiler_reset(r, frame_count)
 	scope := gpu_scope_begin(r, "frame")
@@ -388,7 +260,6 @@ frame_record :: proc(r: ^Recorder, passes: []Pass, counters: FrameCounters, fram
 	}
 }
 
-// Runs once per submitted frame; a skipped frame keeps its changes and dirty bits for the next one.
 frame_commit :: proc(
 	engine: ^Engine,
 	packet: ^FramePacket,
@@ -404,7 +275,6 @@ frame_commit :: proc(
 	if cull, ok := pass_find(passes, CullPass); ok do engine.frame_data[slot].cull_readback_batches = int(cull.main_batches)
 }
 
-// Reads this slot's cull commands from its last submitted frame. Call after frame begin's fence wait.
 gpu_cull_collect :: proc(engine: ^Engine) {
 	frame := current_frame_data(engine)
 	batch_count := frame.cull_readback_batches
@@ -413,10 +283,5 @@ gpu_cull_collect :: proc(engine: ^Engine) {
 	if batch_count == 0 do return
 	commands := make([]DrawIndexedIndirectCommand, batch_count, context.temp_allocator)
 	backend.buffer_read(&engine.vk_ctx, frame.cull_readback_commands, commands)
-	visible := &engine.stats.gpu_visible
-	visible.valid = true
-	for command in commands {
-		visible.instances += u64(command.instance_count)
-		visible.triangles += u64(command.index_count / 3) * u64(command.instance_count)
-	}
+	engine.stats.gpu_visible = gpu_visible_sum(commands)
 }

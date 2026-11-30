@@ -7,85 +7,76 @@ import "core:time"
 
 import "backend"
 
-// Timings are averaged over this window so the overlay is readable.
 STATS_WINDOW_SECONDS :: 0.5
 
-// Per-frame counts planned before recording and published after submission.
 FrameCounters :: struct {
 	draw_calls:          u32,
 	indirect_calls:      u32,
 	triangles:           u64,
 	candidate_instances: u32,
 	candidate_triangles: u64,
-	draws_visible:       u32, // main pass, after frustum culling
-	meshes_culled:       u32, // main pass, meshes of visible draws rejected by their AABB
-	shadow_views:        u32, // cascades + spot maps + cube faces rendered
-	shadow_views_cached: u32, // spot maps + cube faces reused from an earlier frame
+	draws_visible:       u32,
+	meshes_culled:       u32,
+	shadow_views:        u32,
+	shadow_views_cached: u32,
 	dropped_lines:       u32,
 	dropped_ui:          u32,
 	dropped_debug_views: u32,
+	dropped_runs:        u32,
 }
 
-// Post-cull totals read back from a frame slot's cull commands.
 GpuVisible :: struct {
 	valid:     bool,
 	instances: u64,
 	triangles: u64,
 }
 
-// CPU milliseconds per engine_render phase.
 CpuTimings :: struct {
-	frame:  f64, // frame-to-frame, includes the game loop outside engine_render
-	wait:   f64, // frame fence + swapchain acquire; high when GPU-bound, or vsync-bound under Fifo (VEIL_PRESENT_MODE)
-	record: f64, // input data upload, transforms, command recording
-	submit: f64, // queue submit + present
+	frame:  f64,
+	wait:   f64,
+	record: f64,
+	submit: f64,
 }
 
-// GPU time for one named profiler scope, averaged over the same window as CpuTimings.
 GpuScopeStat :: struct {
 	name:    string,
 	sum:     f64,
 	samples: int,
-	avg:     f64, // ms, published once per window
+	avg:     f64,
 }
 
 Stats :: struct {
-	latest:       CpuTimings, // raw timings for the most recently submitted frame
-	last:         FrameCounters, // last fully recorded frame
-	gpu_visible:  GpuVisible, // from an earlier frame: the GPU cull result lands after its fence
-
-	// window accumulators
+	latest:       CpuTimings,
+	last:         FrameCounters,
+	gpu_visible:  GpuVisible,
 	sum:          CpuTimings,
 	window_min:   f64,
 	window_max:   f64,
 	window_count: int,
 	window_time:  f64,
-
-	// published once per window
 	avg:          CpuTimings,
 	frame_min:    f64,
 	frame_max:    f64,
 	fps:          f64,
-	gpu:          [MAX_GPU_SCOPES]GpuScopeStat, // in first-seen order
+	gpu:          [MAX_GPU_SCOPES]GpuScopeStat,
 	gpu_count:    int,
 	memory:       MemoryStats,
-	heap:         ^mem.Tracking_Allocator, // set by stats_track_heap; nil = no heap stats
+	heap:         ^mem.Tracking_Allocator,
 	heap_prev:    struct {
 		count: i64,
 		bytes: i64,
 	},
 }
 
-// Sampled once per frame (last frame's values), not averaged.
 MemoryStats :: struct {
-	latest:        CpuTimings, // raw timings for the most recently submitted frame
-	heap_allocs:   i64, // heap allocations since the previous frame (whole loop, game + engine)
+	latest:        CpuTimings,
+	heap_allocs:   i64,
 	heap_bytes:    i64,
-	heap_live:     i64, // bytes currently allocated on the tracked heap
-	arena_used:    uint, // engine frame arena (temp allocator) at the end of the frame
+	heap_live:     i64,
+	arena_used:    uint,
 	arena_peak:    uint,
-	system_arenas: uint, // backend, texture, material, model and shader arenas; invisible to the tracked heap
-	vram_used:     u64, // device-local heaps, VMA estimate
+	system_arenas: uint,
+	vram_used:     u64,
 	vram_budget:   u64,
 }
 
@@ -95,7 +86,6 @@ stats_track_heap :: proc(engine: ^Engine, tracker: ^mem.Tracking_Allocator) {
 	engine.stats.heap_prev = {tracker.total_allocation_count, tracker.total_memory_allocated}
 }
 
-// Call at the end of engine_render, before the frame arena is freed.
 stats_memory_sample :: proc(engine: ^Engine) {
 	m := &engine.stats.memory
 	if t := engine.stats.heap; t != nil {
@@ -139,7 +129,6 @@ stats_add_timings :: proc(engine: ^Engine, t: CpuTimings) {
 	s.frame_max = s.window_max
 	s.fps = n / s.window_time
 	for &g in s.gpu[:s.gpu_count] {
-		// a scope that stopped being recorded (e.g. particles toggled off) drops to 0
 		g.avg = g.sum / f64(g.samples) if g.samples > 0 else 0
 		g.sum = 0
 		g.samples = 0
@@ -253,6 +242,9 @@ stats_draw :: proc(
 
 	all_lines := make([dynamic]string, context.temp_allocator)
 	append(&all_lines, lines[0], lines[1], gpu_line, lines[2], mem_line)
+	if c.dropped_runs > 0 {
+		append(&all_lines, fmt.tprintf("instances dropped %d runs (id list full)", c.dropped_runs))
+	}
 	if c.dropped_lines > 0 || c.dropped_ui > 0 || c.dropped_debug_views > 0 {
 		append(
 			&all_lines,
@@ -267,7 +259,6 @@ stats_draw :: proc(
 	append(&all_lines, ..extra)
 	for line, i in all_lines {
 		ly := y + f32(i) * line_height
-		// drop shadow keeps it readable over bright and dark scenes
 		overlay_text(overlay, font, line, x + 1, ly + 1, {0, 0, 0, 255})
 		overlay_text(overlay, font, line, x, ly, {255, 255, 255, 255})
 	}

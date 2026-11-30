@@ -1,11 +1,5 @@
 package graphics
 
-// Point and spot shadow maps depend only on the light's shadow frustum and the shadow casters, so
-// they are re-rendered only when one of those changes. Directional cascades follow the camera and
-// render every frame. Lights are compared by key; casters report changes through the draw changes
-// draw_history_sync derives from each packet. shadow_cache_commit and shadow_cache_invalidate are
-// the only writers.
-
 PointShadowKey :: struct {
 	pos:         Vec3,
 	range:       f32,
@@ -38,15 +32,11 @@ spot_shadow_key :: proc(light: SpotLight) -> SpotShadowKey {
 	return {light.pos, light.direction, light.range, light.shadow_near, light.outer_cutoff}
 }
 
-// Forces every point and spot map to re-render, e.g. after the shadow shader reloads.
 shadow_cache_invalidate :: proc(cache: ^ShadowCache) {
 	for &entry in cache.point do entry.valid = false
 	for &entry in cache.spot do entry.valid = false
 }
 
-// Applies a recorded plan: clears the entries it invalidated, then marks the lights it rendered
-// valid with their current keys, except lights whose views dropped casters. Runs every frame, even
-// when the shadow passes are disabled.
 shadow_cache_commit :: proc(cache: ^ShadowCache, plan: ^ShadowPlan, lights: ^LightData) {
 	shadow_entries_clear(cache.point[:], plan.invalidated_point[:])
 	shadow_entries_clear(cache.spot[:], plan.invalidated_spot[:])

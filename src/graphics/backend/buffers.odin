@@ -9,21 +9,16 @@ import vk "vendor:vulkan"
 
 import "../../handles"
 
-// Handle to a backend-owned buffer of T. T only tags the handle at compile time, so a
-// Buffer(Vertex) can't be passed where a Buffer(GpuMaterial) is expected. The zero value
-// means "no buffer".
 Buffer :: struct($T: typeid) {
 	handle: handles.Handle(BufferSlot),
 }
 
-// Typed GPU address of a buffer, for push constants (buffer device address).
 GPUPtr :: struct($T: typeid) {
 	address: vk.DeviceAddress,
 }
 
 MAX_BUFFERS :: 32768
 
-// What the GPU does with the buffer.
 BufferUsage :: enum {
 	Storage,
 	Uniform,
@@ -36,16 +31,15 @@ BufferUsage :: enum {
 
 BufferUsageFlags :: bit_set[BufferUsage]
 
-// Where the memory lives and how the CPU reaches it.
 BufferMemory :: enum {
-	Gpu, // device-local, no CPU access
-	Upload, // CPU writes once, GPU reads (staging)
-	Shared, // CPU writes every frame, GPU reads; stays mapped
-	Readback, // GPU writes, CPU reads
+	Gpu,
+	Upload,
+	Shared,
+	Readback,
 }
 
 BufferDesc :: struct {
-	size:   int, // bytes
+	size:   int,
 	usage:  BufferUsageFlags,
 	memory: BufferMemory,
 }
@@ -55,11 +49,10 @@ BufferSlot :: struct {
 	desc:    BufferDesc,
 	buffer:  vk.Buffer,
 	alloc:   vma.Allocation,
-	mapped:  rawptr, // nil for .Gpu memory
-	address: vk.DeviceAddress, // 0 unless the usage needs a device address
+	mapped:  rawptr,
+	address: vk.DeviceAddress,
 }
 
-// Buffers the shaders reach through a device address (BDA in push constants).
 @(private = "file")
 ADDRESS_USAGE :: BufferUsageFlags{.Storage, .Uniform, .Vertex}
 
@@ -103,7 +96,6 @@ buffer_slot :: proc(ctx: ^Context, buf: Buffer($T), loc := #caller_location) -> 
 	return handles.pool_get_live(&ctx.buffers, buf.handle, loc)
 }
 
-// True while the buffer is alive: false for the zero handle and after buffer_destroy.
 buffer_is_valid :: proc(ctx: ^Context, buf: Buffer($T)) -> bool {
 	return handles.pool_is_valid(&ctx.buffers, buf.handle)
 }
@@ -151,7 +143,6 @@ buffer_create :: proc(
 	return Buffer(T){handle = handles.pool_alloc(&ctx.buffers, slot)}
 }
 
-// Frees the handle now; the Vulkan buffer is released once in-flight frames are done with it.
 buffer_destroy :: proc(ctx: ^Context, buf: Buffer($T)) {
 	release_deferred(ctx, buffer_slot(ctx, buf)^)
 	handles.pool_free(&ctx.buffers, buf.handle)
@@ -166,15 +157,12 @@ buffer_desc :: proc(ctx: ^Context, buf: Buffer($T)) -> BufferDesc {
 	return buffer_slot(ctx, buf).desc
 }
 
-// Typed GPU address for push constants. Asserts the buffer was created with an address usage.
 buffer_address :: proc(ctx: ^Context, buf: Buffer($T)) -> GPUPtr(T) {
 	slot := buffer_slot(ctx, buf)
 	assert(slot.address != 0, "buffer_address: buffer has no Storage/Uniform/Vertex usage")
 	return {address = slot.address}
 }
 
-// Element range [first, first+count) of a mapped buffer as a CPU slice. Asserts the buffer is mapped
-// and the range fits. The message names the caller's file and line.
 @(private = "file")
 buffer_mapped_range :: proc(
 	ctx: ^Context,
@@ -199,15 +187,11 @@ buffer_mapped_range :: proc(
 	return ([^]T)(slot.mapped)[first:][:count]
 }
 
-// Maps elements [first, first+count) for CPU writes. The flush runs when the calling scope ends, so
-// the writes must happen inside that scope. Mapped buffers only. The caller keeps writes in bounds and
-// off memory an in-flight frame is still reading.
 @(deferred_in_out = buffer_map_commit)
 buffer_map_write :: proc(ctx: ^Context, buf: Buffer($T), first, count: int, loc := #caller_location) -> []T {
 	return buffer_mapped_range(ctx, buf, first, count, "buffer_map_write", loc)
 }
 
-// Flushes the range written through buffer_map_write. A no-op on HOST_COHERENT memory.
 @(private)
 buffer_map_commit :: proc(ctx: ^Context, buf: Buffer($T), first, count: int, loc := #caller_location, _: []T) {
 	slot := buffer_slot(ctx, buf)
@@ -223,8 +207,6 @@ buffer_map_commit :: proc(ctx: ^Context, buf: Buffer($T), first, count: int, loc
 	)
 }
 
-// Writes data (or one value) into the buffer at element first (or index). Works for any mapped memory.
-// The caller keeps writes in bounds and off memory an in-flight frame is still reading.
 buffer_write :: proc {
 	buffer_write_slice,
 	buffer_write_value,
@@ -249,7 +231,6 @@ buffer_copy_readback :: proc(ctx: ^Context, src: Buffer($T), dst: Buffer(T), cou
 	cmd_barrier_transfer_write_to_host_read(cmd, dst)
 }
 
-// Copies a compute-written buffer into mapped readback memory for debug validation.
 buffer_copy_compute_readback :: proc(ctx: ^Context, src: Buffer($T), dst: Buffer(T), count: int) {
 	cmd := immediate_submit(ctx)
 	cmd_barrier_compute_write_to_transfer_read(cmd, src)
@@ -260,8 +241,6 @@ buffer_copy_compute_readback :: proc(ctx: ^Context, src: Buffer($T), dst: Buffer
 	cmd_barrier_transfer_write_to_host_read(cmd, dst)
 }
 
-// Copies elements [first, first+len(out)) out of mapped memory. Invalidates the range first, so
-// non-coherent readback memory is current. Call it after the GPU work that wrote the data has completed.
 buffer_read :: proc(ctx: ^Context, buf: Buffer($T), out: []T, first := 0, loc := #caller_location) {
 	src := buffer_mapped_range(ctx, buf, first, len(out), "buffer_read", loc)
 	vk_check(
@@ -277,8 +256,6 @@ buffer_read :: proc(ctx: ^Context, buf: Buffer($T), out: []T, first := 0, loc :=
 	copy(out, src)
 }
 
-// Creates a .Gpu buffer with the given usage (plus Transfer_Dst) and copies data into it
-// through a staging buffer.
 buffer_upload :: proc(ctx: ^Context, data: []$T, usage: BufferUsageFlags) -> Buffer(T) {
 	staging := buffer_create(T, ctx, len(data), {.Transfer_Src}, .Upload)
 	defer buffer_destroy(ctx, staging)
@@ -293,7 +270,6 @@ buffer_upload :: proc(ctx: ^Context, data: []$T, usage: BufferUsageFlags) -> Buf
 	return dest
 }
 
-// Copies data into an existing device-local buffer at element offset first.
 buffer_upload_range :: proc(ctx: ^Context, buf: Buffer($T), data: []T, first: int, loc := #caller_location) {
 	dest_slot := buffer_slot(ctx, buf)
 	capacity := dest_slot.desc.size / size_of(T)

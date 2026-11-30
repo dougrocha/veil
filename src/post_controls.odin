@@ -3,7 +3,6 @@ package main
 import "core:fmt"
 import gfx "veil:graphics"
 
-// Which post value the arrow keys adjust.
 PostControl :: enum {
 	Exposure,
 	Bloom_Strength,
@@ -13,13 +12,11 @@ PostControl :: enum {
 EXPOSURE_STEP :: 0.25
 BLOOM_STRENGTH_STEP :: 0.05
 
-// Left/Right: selects the next or previous post value (dir = +1 / -1), wrapping around.
 post_control_cycle :: proc(control: ^PostControl, dir: int) {
 	n := len(PostControl)
 	control^ = PostControl((int(control^) + dir + n) % n)
 }
 
-// Up/Down: steps the selected post value (dir = +1 / -1), clamped to its valid range.
 post_control_step :: proc(post: ^gfx.PostSettings, control: PostControl, dir: int) {
 	switch control {
 	case .Exposure:
@@ -31,9 +28,7 @@ post_control_step :: proc(post: ^gfx.PostSettings, control: PostControl, dir: in
 	}
 }
 
-// Stats line for the post values; ">" marks the one the arrow keys adjust. Levels shows the
-// setting and what actually runs after the resolution clamp.
-post_control_line :: proc(engine: ^gfx.Engine, post: gfx.PostSettings, control: PostControl) -> string {
+post_control_line :: proc(post: gfx.PostSettings, control: PostControl, levels_run: u32) -> string {
 	mark :: proc(selected, c: PostControl) -> string {
 		return ">" if selected == c else " "
 	}
@@ -45,6 +40,6 @@ post_control_line :: proc(engine: ^gfx.Engine, post: gfx.PostSettings, control: 
 		post.bloom_strength,
 		mark(control, .Bloom_Levels),
 		post.bloom_max_levels,
-		gfx.bloom_levels(engine, post.bloom_max_levels),
+		levels_run,
 	)
 }

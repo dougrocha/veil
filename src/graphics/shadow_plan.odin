@@ -3,11 +3,10 @@ package graphics
 import "core:math/linalg"
 
 ShadowAtlasKind :: enum {
-	Atlas_2D, // directional cascades, then spot maps from SPOT_SHADOW_SLOT_BASE
-	Cube, // 6 faces per point light
+	Atlas_2D,
+	Cube,
 }
 
-// One depth render into one atlas layer.
 ShadowView :: struct {
 	atlas:       ShadowAtlasKind,
 	layer:       u32,
@@ -16,38 +15,18 @@ ShadowView :: struct {
 	view_proj:   Mat4x4,
 }
 
-// What the shadow passes render this frame. Built by shadow_plan, read by the input data upload and
-// the shadow passes, applied to the cache by shadow_cache_commit.
 ShadowPlan :: struct {
-	// Every light in the input's counts, masked or not; the input data copies these.
 	shadow_2d_view_proj: [MAX_SHADOW_2D_SLOTS]Mat4x4,
 	point_view_proj:     [MAX_POINT_SHADOW_LIGHTS][6]Mat4x4,
 	cascade_data:        [MAX_DIRECTIONAL_LIGHTS]GpuShadowCascadeData,
-	views:               [dynamic]ShadowView, // 2D atlas views first, then cube faces
-	views_cached:        u32, // spot maps + cube faces skipped because the cache holds them
+	views:               [dynamic]ShadowView,
+	views_cached:        u32,
 	invalidated_point:   [MAX_POINT_SHADOW_LIGHTS]bool,
 	invalidated_spot:    [MAX_SPOT_LIGHTS]bool,
-	// Set by shadow_passes_build: lights with a view that lost casters to the frame budget.
 	dropped_point:       [MAX_POINT_SHADOW_LIGHTS]bool,
 	dropped_spot:        [MAX_SPOT_LIGHTS]bool,
 }
 
-// Decides this frame's shadow work. Reads its inputs only; views is allocated with allocator.
-//
-// shadow_lights is the light types that render shadows (empty when shadows are off).
-//
-// Rules:
-// - Matrices for every light within the input's counts, masked or not: cascades from
-//   compute_directional_shadow_data (slots light * SHADOW_MAP_CASCADE_COUNT + cascade, split/bias
-//   into cascade_data), spot from compute_spot_light_view_proj (slot SPOT_SHADOW_SLOT_BASE + light),
-//   point from compute_point_light_view_proj.
-// - Directional: every cascade of every light is a view unless Directional is masked.
-// - Spot and point: invalidated when the cached key differs from the light's key, or a caster's
-//   draw change overlaps the light's bound (a sphere of radius range around the light, also for
-//   spots). Invalidation is recorded whether the light is masked or not.
-// - A light not masked renders when it is invalidated or its cache entry isn't valid; otherwise it
-//   counts in views_cached (1 per spot, 6 per point light).
-// - View order: cascades, spots, then point faces (light * 6 + face).
 shadow_plan :: proc(
 	lights: ^LightData,
 	changes: []DrawChange,
@@ -114,8 +93,6 @@ shadow_plan :: proc(
 	return
 }
 
-// Same rule for point and spot entries: the light's key changed, or a caster entered, left or moved
-// inside the sphere of radius range around the light.
 @(private = "file")
 shadow_entry_invalidated :: proc(
 	entry: ShadowCacheEntry($Key),

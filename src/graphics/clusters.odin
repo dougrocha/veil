@@ -13,7 +13,6 @@ CLUSTER_Y :: 9
 CLUSTER_Z :: 24
 @(shader_shared)
 CLUSTER_COUNT :: CLUSTER_X * CLUSTER_Y * CLUSTER_Z
-// Cap global storage at 128K indices (512 KiB per frame slot); overflow is clamped and reported.
 @(shader_shared)
 CLUSTER_INDEX_CAPACITY :: 131072
 @(shader_shared)
@@ -140,12 +139,10 @@ cluster_debug_report_overflow :: proc(engine: ^Engine, slot: int) {
 	}
 }
 
-// Dispatch size for the cluster build, one invocation per cluster.
 ClustersPass :: struct {
 	groups: u32,
 }
 
-// Built when clustered lighting, the heatmap, or validation needs it; otherwise not ok.
 clusters_pass_build :: proc(camera: Camera, enabled: bool) -> (p: ClustersPass, ok: bool) {
 	if !enabled do return {}, false
 	assert(camera.near > 0, "cluster depth slices require a positive near plane")
@@ -169,7 +166,6 @@ record_clusters :: proc(r: ^Recorder, p: ^ClustersPass) {
 	backend.end_compute_pass(encoder)
 }
 
-// Validation reads back only the completed slot passed by engine_render.
 cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 	if !engine.cluster_validate do return
 	engine.cluster_validate = false
@@ -201,13 +197,45 @@ cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 	if len(spots) > 0 do backend.buffer_read(&engine.vk_ctx, frame.spot_lights_buffer, spots)
 
 	extent := render_extent(engine)
-	proj := scene[0].proj
-	view := scene[0].view
+	v := cluster_validate(headers, indices, scene[0], points, spots, extent)
+	log.infof(
+		"cluster validation: centers=%d centers_missed=%d sample_points=%d sampled_hits=%d sampled_missed=%d conservative_extra=%d indices=%d/%d overflow=%v extent=%dx%d",
+		v.centers_checked,
+		v.misses_centers,
+		v.sample_points,
+		v.hits,
+		v.misses_samples,
+		v.extras,
+		count_out[0],
+		CLUSTER_INDEX_CAPACITY,
+		count_out[0] > CLUSTER_INDEX_CAPACITY,
+		extent.width,
+		extent.height,
+	)
+}
+
+ClusterValidation :: struct {
+	centers_checked, misses_centers:     u64,
+	sample_points, hits, misses_samples: u64,
+	extras:                              u64,
+}
+
+cluster_validate :: proc(
+	headers: []ClusterHeader,
+	indices: []u32,
+	scene: SceneData,
+	points: []GpuPointLight,
+	spots: []GpuSpotLight,
+	extent: backend.Extent2D,
+) -> (
+	v: ClusterValidation,
+) {
+	proj := scene.proj
+	view := scene.view
 	inv_proj := linalg.inverse(proj)
-	near_z, far_z := scene[0].cluster_near_far.x, scene[0].cluster_near_far.y
+	near_z, far_z := scene.cluster_near_far.x, scene.cluster_near_far.y
 	assert(near_z > 0)
-	forward_sign: f32 = 1
-	if proj[3, 2] < 0 || (abs(proj[3, 2]) < 1e-6 && proj[2, 2] < 0) {forward_sign = -1}
+	forward_sign := view_forward_sign(proj)
 	centers_checked, sample_points, misses_centers, misses_samples, hits, extras: u64
 	for i in 0 ..< len(points) + len(spots) {
 		var_index := u32(i)
@@ -215,17 +243,11 @@ cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 		if i < len(points) {pos = points[i].position_range} else {pos = spots[i - len(points)].position_range}
 		clip := proj * (view * Vec4{pos.x, pos.y, pos.z, 1})
 		if clip.w == 0 {continue}
-		nx, ny, nz := clip.x / clip.w, clip.y / clip.w, clip.z / clip.w
+		nx, ny := clip.x / clip.w, clip.y / clip.w
 		px, py := int((nx * 0.5 + 0.5) * f32(extent.width)), int((ny * 0.5 + 0.5) * f32(extent.height))
 		view_center := view * Vec4{pos.x, pos.y, pos.z, 1}
 		center_depth := view_center.z * forward_sign
-		z := int(
-			clamp(
-				math.log_f32(max(center_depth, near_z) / near_z, 2) / math.log_f32(far_z / near_z, 2) * f32(CLUSTER_Z),
-				0,
-				f32(CLUSTER_Z - 1),
-			),
-		)
+		z := cluster_slice(center_depth, near_z, far_z)
 		cx, cy :=
 			int(clamp(f32(px) / f32(extent.width) * f32(CLUSTER_X), 0, f32(CLUSTER_X - 1))),
 			int(clamp(f32(py) / f32(extent.height) * f32(CLUSTER_Y), 0, f32(CLUSTER_Y - 1)))
@@ -253,7 +275,7 @@ cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 			far_point.xyz /= far_point.w
 			for zi in 0 ..< 16 {
 				sample_points += 1
-				depth := near_z * math.pow_f32(far_z / near_z, (f32(zi) + 0.5) / 16)
+				depth := cluster_depth_at((f32(zi) + 0.5) / 16, near_z, far_z)
 				view_point := far_point.xyz
 				if abs(proj[3, 2]) < 1e-6 {
 					if proj[2, 2] < 0 {view_point.z = -depth} else {view_point.z = depth}
@@ -262,13 +284,7 @@ cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 				}
 				world4 := linalg.inverse(view) * Vec4{view_point.x, view_point.y, view_point.z, 1}
 				cx, cy := px * CLUSTER_X / int(extent.width), py * CLUSTER_Y / int(extent.height)
-				cz := int(
-					clamp(
-						math.log_f32(depth / near_z, 2) / math.log_f32(far_z / near_z, 2) * f32(CLUSTER_Z),
-						0,
-						f32(CLUSTER_Z - 1),
-					),
-				)
+				cz := cluster_slice(depth, near_z, far_z)
 				cluster := cx + cy * CLUSTER_X + cz * CLUSTER_X * CLUSTER_Y
 				for li in 0 ..< len(points) {
 					light := points[li]
@@ -305,20 +321,14 @@ cluster_debug_validate :: proc(engine: ^Engine, slot: int) {
 			if !cluster_sphere_overlaps(inv_proj, proj, view, near_z, far_z, c, position, radius) do extras += 1
 		}
 	}
-	log.infof(
-		"cluster validation: centers=%d centers_missed=%d sample_points=%d sampled_hits=%d sampled_missed=%d conservative_extra=%d indices=%d/%d overflow=%v extent=%dx%d",
-		centers_checked,
-		misses_centers,
-		sample_points,
-		hits,
-		misses_samples,
-		extras,
-		count_out[0],
-		CLUSTER_INDEX_CAPACITY,
-		count_out[0] > CLUSTER_INDEX_CAPACITY,
-		extent.width,
-		extent.height,
-	)
+	return {
+		centers_checked = centers_checked,
+		misses_centers = misses_centers,
+		sample_points = sample_points,
+		hits = hits,
+		misses_samples = misses_samples,
+		extras = extras,
+	}
 }
 
 @(private = "file")
@@ -331,11 +341,10 @@ cluster_sphere_overlaps :: proc(
 	radius: f32,
 ) -> bool {
 	x, y, z := cluster % CLUSTER_X, (cluster / CLUSTER_X) % CLUSTER_Y, cluster / (CLUSTER_X * CLUSTER_Y)
-	z0 := near_z * math.pow_f32(far_z / near_z, f32(z) / f32(CLUSTER_Z))
-	z1 := near_z * math.pow_f32(far_z / near_z, f32(z + 1) / f32(CLUSTER_Z))
+	z0 := cluster_depth_at(f32(z) / f32(CLUSTER_Z), near_z, far_z)
+	z1 := cluster_depth_at(f32(z + 1) / f32(CLUSTER_Z), near_z, far_z)
 	ortho := abs(proj[3, 2]) < 1e-6
-	forward_sign: f32 = 1
-	if proj[3, 2] < 0 || (ortho && proj[2, 2] < 0) {forward_sign = -1}
+	forward_sign := view_forward_sign(proj)
 	lo := Vec3{3.402823e38, 3.402823e38, z0}
 	hi := Vec3{-3.402823e38, -3.402823e38, z1}
 	for corner in 0 ..< 8 {
@@ -359,4 +368,21 @@ cluster_sphere_overlaps :: proc(
 	closest := Vec3{clamp(center.x, lo.x, hi.x), clamp(center.y, lo.y, hi.y), clamp(center.z, lo.z, hi.z)}
 	d := center - closest
 	return linalg.dot(d, d) <= radius * radius
+}
+
+@(private = "file")
+cluster_depth_at :: proc(t, near_z, far_z: f32) -> f32 {
+	return near_z * math.pow_f32(far_z / near_z, t)
+}
+
+@(private = "file")
+cluster_slice :: proc(depth, near_z, far_z: f32) -> int {
+	t := math.log_f32(max(depth, near_z) / near_z, 2) / math.log_f32(far_z / near_z, 2)
+	return int(clamp(t * f32(CLUSTER_Z), 0, f32(CLUSTER_Z - 1)))
+}
+
+@(private = "file")
+view_forward_sign :: proc(proj: Mat4x4) -> f32 {
+	ortho := abs(proj[3, 2]) < 1e-6
+	return -1 if proj[3, 2] < 0 || (ortho && proj[2, 2] < 0) else 1
 }

@@ -8,8 +8,6 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
-import "backend"
-
 import cgltf "vendor:cgltf"
 
 @(private = "file")
@@ -32,7 +30,6 @@ gltf_open :: proc(path: string) -> (^cgltf.data, bool) {
 	return gltf_data, true
 }
 
-// Mesh nodes of the default scene, depth first. Files without scenes use every root node.
 @(private = "file")
 gltf_mesh_nodes :: proc(data: ^cgltf.data) -> []^cgltf.node {
 	nodes := make([dynamic]^cgltf.node, context.temp_allocator)
@@ -61,8 +58,6 @@ gltf_node_world :: proc(node: ^cgltf.node) -> Mat4x4 {
 	return transmute(Mat4x4)m // both column major
 }
 
-// Loads every mesh node of the default scene into one Model, with node transforms baked into the
-// vertices. Use model_load_parts to keep nodes as separate instances.
 model_load_gltf :: proc(engine: ^Engine, path: string) -> ModelHandle {
 	gltf_data, ok := gltf_open(path)
 	if !ok do return INVALID_MODEL
@@ -92,14 +87,11 @@ model_load_gltf :: proc(engine: ^Engine, path: string) -> ModelHandle {
 	return model_add(engine, model)
 }
 
-// One part per mesh node, or per primitive of each mesh node with split_primitives. Nodes that
-// share a glTF mesh share its models.
 model_load_gltf_parts :: proc(engine: ^Engine, path: string, split_primitives: bool) -> []ModelPart {
 	gltf_data, ok := gltf_open(path)
 	if !ok do return nil
 	defer cgltf.free(gltf_data)
 
-	// Per glTF mesh: its models, each placed relative to the node that references it.
 	mesh_pieces := make([][]ModelPart, len(gltf_data.meshes), context.temp_allocator)
 	mesh_loaded := make([]bool, len(gltf_data.meshes), context.temp_allocator)
 
@@ -127,8 +119,6 @@ model_load_gltf_parts :: proc(engine: ^Engine, path: string, split_primitives: b
 	return slice.clone(parts[:], virtual.arena_allocator(&engine.model_system.arena))
 }
 
-// Registers one Model for the whole glTF mesh, or one per primitive recentered on its own bounds
-// so a split piece pivots around itself instead of the file origin.
 @(private = "file")
 gltf_load_mesh_pieces :: proc(
 	engine: ^Engine,
@@ -171,8 +161,6 @@ gltf_load_mesh_pieces :: proc(
 	return pieces[:]
 }
 
-// Uploads one triangle primitive with xform baked into its vertices. With recenter, positions are
-// shifted so the mesh bounds are centered on the origin, and the removed offset is returned.
 @(private = "file")
 gltf_load_primitive :: proc(
 	engine: ^Engine,
@@ -209,7 +197,6 @@ gltf_load_primitive :: proc(
 
 	linear := linalg.matrix3_from_matrix4(xform)
 	normal_matrix := linalg.transpose(linalg.inverse(linear))
-	// A mirroring transform flips triangle winding and tangent-space handedness.
 	mirrored := linalg.determinant(linear) < 0
 
 	allocator := virtual.arena_allocator(&engine.model_system.arena)
@@ -250,7 +237,6 @@ gltf_load_primitive :: proc(
 	}
 	for p, i in positions do vertices[i].pos = p
 
-	// Non-indexed primitives draw their vertices in order.
 	indices: []u32
 	if prim.indices != nil {
 		indices = make([]u32, prim.indices.count, allocator)
@@ -263,7 +249,7 @@ gltf_load_primitive :: proc(
 		for i := 0; i + 2 < len(indices); i += 3 do indices[i + 1], indices[i + 2] = indices[i + 2], indices[i + 1]
 	}
 
-	prim_mat: MaterialHandle // nil reads as the default material
+	prim_mat: MaterialHandle
 	if prim.material != nil do prim_mat = gltf_extract_material(engine, path, data, prim.material)
 
 	first_vertex, first_index := mesh_geometry_upload(engine, vertices, indices)
@@ -336,9 +322,6 @@ gltf_extract_material :: proc(
 		pbr.base_color_factor[2],
 		pbr.base_color_factor[3],
 	}
-	// HDR emission = emissiveFactor * KHR_materials_emissive_strength. Emissive textures aren't
-	// supported yet, and in glTF the factor multiplies the texture (usually a factor of 1 with the
-	// pattern in the texture), so a textured material would glow uniformly. Skip those instead.
 	emissive: Vec3
 	if mat.emissive_texture.texture != nil {
 		log.warnf("Material \"%s\": emissive textures are not supported; ignoring emission", key)

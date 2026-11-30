@@ -6,7 +6,6 @@ import gfx "veil:graphics"
 
 LightSystem :: gfx.LightData
 
-// Returns the light's index, or -1 when full.
 light_spawn_point :: proc(lights: ^LightSystem, light: gfx.PointLight) -> int {
 	if lights.point_light_count >= len(lights.point_lights) {
 		log.errorf("max point lights reached (%d)", len(lights.point_lights))
@@ -22,7 +21,6 @@ light_spawn_point :: proc(lights: ^LightSystem, light: gfx.PointLight) -> int {
 	return int(lights.point_light_count) - 1
 }
 
-// Returns the light's index, or -1 when full.
 light_spawn_directional :: proc(lights: ^LightSystem, light: gfx.DirectionalLight) -> int {
 	if lights.directional_light_count >= len(lights.directional_lights) {
 		log.errorf("max directional lights reached (%d)", len(lights.directional_lights))
@@ -33,7 +31,6 @@ light_spawn_directional :: proc(lights: ^LightSystem, light: gfx.DirectionalLigh
 	return int(lights.directional_light_count) - 1
 }
 
-// Returns the light's index, or -1 when full.
 light_spawn_spot :: proc(lights: ^LightSystem, light: gfx.SpotLight) -> int {
 	if lights.spot_light_count >= len(lights.spot_lights) {
 		log.errorf("max spot lights reached (%d)", len(lights.spot_lights))
@@ -54,8 +51,6 @@ LightKind :: enum {
 	Spot,
 }
 
-// A light that follows an entity: world_update places it at local_pos (and aims a spot along
-// local_dir) in the entity's space. Dropped once the entity is destroyed; the light stays put.
 LightLink :: struct {
 	kind:                 LightKind,
 	index:                int,
@@ -63,7 +58,6 @@ LightLink :: struct {
 	local_pos, local_dir: gfx.Vec3,
 }
 
-// Makes the point light follow entity, keeping its current world position.
 light_attach_point :: proc(w: ^World, light_index: int, entity: EntityHandle) {
 	assert(
 		light_index >= 0 && light_index < int(w.lights.point_light_count),
@@ -82,7 +76,6 @@ light_attach_point :: proc(w: ^World, light_index: int, entity: EntityHandle) {
 	)
 }
 
-// Makes the spot light follow entity, keeping its current world position and direction.
 light_attach_spot :: proc(w: ^World, light_index: int, entity: EntityHandle) {
 	assert(
 		light_index >= 0 && light_index < int(w.lights.spot_light_count),
@@ -102,8 +95,6 @@ light_attach_spot :: proc(w: ^World, light_index: int, entity: EntityHandle) {
 	)
 }
 
-// Moves each attached light to its entity's global_transform. The shadow plan sees the move
-// through the light's cache key.
 lights_follow :: proc(w: ^World) {
 	#reverse for link, i in w.light_links {
 		if !entity_alive(w, link.entity) {

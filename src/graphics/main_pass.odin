@@ -2,9 +2,8 @@ package graphics
 
 import "backend"
 
-// Everything the main pass records, decided while building.
 MainPass :: struct {
-	opaque:                       ViewDraws, // GPU-culled or CPU-culled, chosen while building
+	opaque:                       ViewDraws,
 	transparent:                  []TransparentDraw,
 	clear_color:                  Vec4,
 	sky, particles:               bool,
@@ -12,8 +11,6 @@ MainPass :: struct {
 	draws_visible, meshes_culled: u32,
 }
 
-// With a CullBuilder the opaque draws are GPU-culled, in its first slots; without one they are CPU-culled
-// into the layout. If the builder overflows, frame_build discards this pass and builds again without it.
 main_pass_build :: proc(input: FrameInput, layout: ^LayoutBuilder, cull: ^CullBuilder) -> (p: MainPass) {
 	packet := input.packet
 	view := DrawInput {
@@ -35,8 +32,6 @@ main_pass_build :: proc(input: FrameInput, layout: ^LayoutBuilder, cull: ^CullBu
 		p.draws_visible, p.meshes_culled = list.draws_visible, list.meshes_culled
 	}
 	transparent := make([dynamic]TransparentDraw, context.temp_allocator)
-	// Back to front, one draw per mesh so the order holds. Drawn after everything opaque, skybox
-	// included: these don't write depth, so anything drawn later would cover them.
 	for item in list.transparent {
 		material := pool_get(input.materials, item.mesh.material)
 		kind := PipelineKind.Mesh_Transparent_Double_Sided if material.double_sided else PipelineKind.Mesh_Transparent
@@ -56,7 +51,6 @@ main_pass_build :: proc(input: FrameInput, layout: ^LayoutBuilder, cull: ^CullBu
 }
 
 record_main :: proc(r: ^Recorder, p: ^MainPass) {
-	// A sky covers every pixel left uncovered, so its clear value never shows.
 	encoder := backend.begin_render_pass(
 		r.cmd,
 		backend.PassConfig {
@@ -70,7 +64,6 @@ record_main :: proc(r: ^Recorder, p: ^MainPass) {
 	defer backend.end_render_pass(encoder)
 	backend.cmd_bind_index_buffer(encoder, r.geometry.index)
 	pc := rec_mesh_push_constants(r)
-	// Opaque, then the sky (if any) where nothing opaque wrote depth, then transparent on top.
 	switch draws in p.opaque {
 	case DrawGroups:
 		layout_record_groups(r, encoder, draws, &pc)

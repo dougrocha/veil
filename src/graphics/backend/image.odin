@@ -20,22 +20,19 @@ image_aspect_to_vk :: proc(flags: ImageAspectFlags) -> vk.ImageAspectFlags {
 	return vk_flags
 }
 
-// Handle to a backend-owned image. The zero value means "no image". Stale handles (to a
-// destroyed image) assert on use.
 Image :: handles.Handle(ImageSlot)
 
 MAX_IMAGES :: 2048
 
-// Everything Vulkan about an image. Lives in ctx.images; only the backend sees it.
 @(private)
 ImageSlot :: struct {
 	desc:        ImageDesc,
 	image:       vk.Image,
-	view:        vk.ImageView, // whole image: D2, D2_ARRAY, CUBE or CUBE_ARRAY from desc
-	layer_views: []vk.ImageView, // one per array layer; only for multi-layer attachment images
-	mip_views:   []vk.ImageView, // one per mip level; only for multi-mip images
+	view:        vk.ImageView,
+	layer_views: []vk.ImageView,
+	mip_views:   []vk.ImageView,
 	alloc:       vma.Allocation,
-	layout:      []vk.ImageLayout, // one per (mip, layer); index with image_layout_index
+	layout:      []vk.ImageLayout,
 }
 
 image_usage_to_vk :: proc(usage: ImageUsageFlags) -> vk.ImageUsageFlags {
@@ -55,8 +52,6 @@ image_layout_index :: proc(slot: ^ImageSlot, mip, layer: u32) -> u32 {
 	return mip * slot.desc.array_layers + layer
 }
 
-// Backend-neutral description of an image; image_create takes it as-is and image_desc
-// returns it unchanged.
 ImageDesc :: struct {
 	extent:       Extent3D,
 	format:       Format,
@@ -64,7 +59,7 @@ ImageDesc :: struct {
 	mip_levels:   u32,
 	array_layers: u32,
 	samples:      u32,
-	cube:         bool, // layers are cube faces (array_layers a multiple of 6)
+	cube:         bool,
 }
 
 image_desc_default :: proc(extent: Extent3D, format: Format, usage: ImageUsageFlags) -> ImageDesc {
@@ -79,7 +74,6 @@ images_destroy :: proc(ctx: ^Context) {
 	assert(handles.pool_live_count(&ctx.images) == 0, "images_destroy: images still alive")
 }
 
-// True while the image is alive: false for the zero handle and after image_destroy.
 image_is_valid :: proc(ctx: ^Context, img: Image) -> bool {
 	return handles.pool_is_valid(&ctx.images, img)
 }
@@ -89,13 +83,10 @@ image_slot :: proc(ctx: ^Context, img: Image, loc := #caller_location) -> ^Image
 	return handles.pool_get_live(&ctx.images, img, loc)
 }
 
-// The description the image was created with.
 image_desc :: proc(ctx: ^Context, img: Image) -> ImageDesc {
 	return image_slot(ctx, img).desc
 }
 
-// Creates the image, its whole-image view, and per-layer (attachments) and per-mip (storage)
-// views.
 image_create :: proc(ctx: ^Context, desc: ImageDesc) -> Image {
 	image_info := vk.ImageCreateInfo {
 		sType         = .IMAGE_CREATE_INFO,
@@ -174,7 +165,6 @@ device_max_anisotropy :: proc(ctx: ^Context) -> f32 {
 	return vk_get_physical_device_properties(ctx).limits.maxSamplerAnisotropy
 }
 
-// Frees the handle now; the Vulkan objects are released once in-flight frames are done with them.
 image_destroy :: proc(ctx: ^Context, img: Image) {
 	release_deferred(ctx, image_slot(ctx, img)^)
 	handles.pool_free(&ctx.images, img)
@@ -191,8 +181,6 @@ image_slot_release :: proc(ctx: ^Context, slot: ImageSlot) {
 	vma.destroy_image(ctx.vma_allocator, slot.image, slot.alloc)
 }
 
-// View to render into one (layer, mip) of an image. Falls back to the whole view for
-// single-layer images.
 @(private)
 image_attachment_view :: proc(slot: ^ImageSlot, layer: u32, mip: u32 = 0) -> vk.ImageView {
 	assert(mip == 0, "mip attachment views not implemented yet")
@@ -203,7 +191,6 @@ image_attachment_view :: proc(slot: ^ImageSlot, layer: u32, mip: u32 = 0) -> vk.
 	return slot.layer_views[layer]
 }
 
-// View of one mip level for sampling or storage; single-mip images use the whole view.
 @(private)
 image_mip_view :: proc(slot: ^ImageSlot, mip: Maybe(u32)) -> vk.ImageView {
 	if m, ok := mip.?; ok && len(slot.mip_views) > 0 do return slot.mip_views[m]
@@ -279,7 +266,6 @@ image_barrier :: proc {
 	image_barrier_raw,
 }
 
-// Barriers between dispatches are legal inside a compute pass (unlike a render pass).
 image_barrier_compute :: proc(
 	enc: ComputeEncoder,
 	img: Image,
@@ -302,13 +288,6 @@ image_barrier_compute :: proc(
 	)
 }
 
-// Transitions every subresource in the range to dst from its own tracked state. Subresources
-// that share a state are grouped into as few rectangular ranges as possible (one for a uniform
-// range), and all groups go out in a single pipeline barrier. A group already in a read-only
-// dst is skipped; same-state writes keep their barrier, since it orders the previous write.
-// TODO: simplify. Uniform range -> one barrier; mixed -> one barrier per (mip, layer), still
-// one call. Drop the cross-mip group merging. Also: rename (it's the CommandBuffer variant) and
-// take image_barrier_raw out of the overload (private swapchain helper, no vk in public API).
 image_barrier_gpu :: proc(
 	cmd: CommandBuffer,
 	img: Image,
@@ -330,8 +309,6 @@ image_barrier_gpu :: proc(
 	}
 	groups := make([dynamic]Group, context.temp_allocator)
 
-	// Split each mip into runs of layers with the same layout. A mip whose runs match the
-	// previous mip's extends those groups instead of adding new ones.
 	prev_row_start := 0
 	for m in base_mip_level ..< base_mip_level + level_count {
 		row_start := len(groups)
@@ -410,8 +387,6 @@ image_state_read_only :: proc(state: ImageStateKind) -> bool {
 	return false
 }
 
-// for raw vk.Image handles with no Image slot (e.g. swapchain images), where the
-// caller must track/know the current layout itself.
 image_barrier_raw :: proc(
 	cmd: CommandBuffer,
 	img: vk.Image,
@@ -445,8 +420,6 @@ image_barrier_raw :: proc(
 	}
 	vk.CmdPipelineBarrier2(cmd.handle, &dep_info)
 }
-
-// image helpers
 
 generate_mipmaps :: proc(ctx: ^Context, img: Image) {
 	slot := image_slot(ctx, img)

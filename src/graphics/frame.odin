@@ -2,14 +2,12 @@ package graphics
 
 import "backend"
 
-// Target sizes the frame build plans against. The bindless slots and the render targets stay in the engine.
 TargetInfo :: struct {
 	extent:       backend.Extent2D,
 	bloom_extent: backend.Extent2D,
 	bloom_mips:   u32,
 }
 
-// Device addresses of the per-slot light and cluster buffers. They are written into SceneData, so the build needs them.
 UploadAddresses :: struct {
 	point_lights:    backend.GPUPtr(GpuPointLight),
 	spot_lights:     backend.GPUPtr(GpuSpotLight),
@@ -35,20 +33,17 @@ FrameInput :: struct {
 	cluster_validate: bool,
 }
 
-// Buffer handles and device addresses that the geometry draws bind to.
 GeometryBuffers :: struct {
 	index:     backend.Buffer(u32),
 	vertices:  backend.GPUPtr(Vertex),
 	materials: backend.GPUPtr(GpuMaterial),
 }
 
-// Draw and indirect calls that record emitted. Debug builds assert them against FrameCounters.
 RecordTally :: struct {
 	draw_calls:     u32,
 	indirect_calls: u32,
 }
 
-// GPU handles only: no packet, settings, pools, history or shadow cache. Built by recorder_make.
 Recorder :: struct {
 	ctx:                  ^backend.Context,
 	cmd:                  backend.CommandBuffer,
@@ -64,9 +59,6 @@ Recorder :: struct {
 	tally:                RecordTally,
 }
 
-// Host writes for this slot, already in the byte layout their buffers expect.
-// These are the frame-wide outputs that no single pass owns (every pass reads the scene data, the
-// layout spans back several passes), so they ride beside the pass list instead of inside a pass.
 FrameUploads :: struct {
 	scene:        SceneData,
 	point_lights: []GpuPointLight,
@@ -95,12 +87,6 @@ frame_build :: proc(input: FrameInput) -> (passes: []Pass, uploads: FrameUploads
 	return frame_build_passes(input, nil)
 }
 
-// Passes are appended in execution order; a skipped pass is not appended. On the CPU path the call order
-// fixes the layout's allocation order (2D shadow views, cube shadow views, main opaque, transparent), so it
-// must not change. shadow_plan is the third frame-wide output beside the list and the uploads: commit reads
-// it after submission. With a CullBuilder, main builds before the shadows because its candidates and outputs
-// come first, and the CullPass is inserted ahead of the shadow passes at the end. The layout then holds
-// only the transparent singles.
 frame_build_passes :: proc(
 	input: FrameInput,
 	cull: ^CullBuilder,

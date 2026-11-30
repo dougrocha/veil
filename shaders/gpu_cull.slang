@@ -2,8 +2,6 @@ import types;
 
 [[vk_push_constant]] CullPushConstants pc;
 
-// Dispatched three times (pc.init_commands): 1 writes one command per batch, 0 tests the candidates
-// (x covers a batch, y is the batch), 2 compacts each batch. The first and last run over x = batch.
 [shader("compute")]
 [numthreads(256,1,1)]
 void compute_main(uint3 dispatch_id : SV_DispatchThreadID) {
@@ -24,9 +22,6 @@ void compute_main(uint3 dispatch_id : SV_DispatchThreadID) {
         if (index >= pc.run_count) return;
         CullRun run = pc.runs[index];
         uint visible_count = 0;
-        // A batch holds at most 1024 candidates (GPU_CULL_BATCH_CANDIDATES). One invocation scans it in O(n),
-        // avoiding atomics and preserving candidate order. Flags and ids share the batch's output range;
-        // the write index never passes the read index.
         for (uint offset = 0; offset < run.candidate_count; ++offset) {
             if (pc.output_ids[run.first_output + offset] == 0) continue;
             pc.output_ids[run.first_output + visible_count] = pc.candidates[run.first_candidate + offset];
@@ -46,7 +41,6 @@ void compute_main(uint3 dispatch_id : SV_DispatchThreadID) {
         abs(world[0][0]) * extents.x + abs(world[0][1]) * extents.y + abs(world[0][2]) * extents.z,
         abs(world[1][0]) * extents.x + abs(world[1][1]) * extents.y + abs(world[1][2]) * extents.z,
         abs(world[2][0]) * extents.x + abs(world[2][1]) * extents.y + abs(world[2][2]) * extents.z);
-    // Through the pointer, so each thread loads only the planes it tests, not the whole view.
     CullView* view = pc.views + run.view_index;
     uint visible = 1;
     for (uint p = 0; p < 6 && visible != 0; ++p) {

@@ -2,28 +2,24 @@ package graphics
 
 import "backend"
 
-// Every pipeline the renderer creates. Graphics kinds come first so the zero value of
-// PipelineSpec.stage is Graphics.
 PipelineKind :: enum u8 {
-	Shadow, // spot + point lights
-	Shadow_Directional, // directional cascades, depth-clamped
-	Mesh, // opaque, no discard
-	Mesh_Transparent, // alpha blended, no depth write
-	Mesh_Double_Sided, // Mesh without back-face culling
+	Shadow,
+	Shadow_Directional,
+	Mesh,
+	Mesh_Transparent,
+	Mesh_Double_Sided,
 	Mesh_Transparent_Double_Sided,
-	// Alpha mask: fragments below the cutoff are discarded. Declared after the opaque kinds, so
-	// sorting runs by kind draws every opaque run before any masked one.
 	Mesh_Masked,
 	Mesh_Masked_Double_Sided,
 	Skybox,
 	UI,
-	Particle, // graphics: particles drawn as points
+	Particle,
 	Debug_View,
 	Debug_Line,
 	Debug_Line_Overlay,
 	Debug_Sector,
-	Particle_Simulate, // compute
-	Gpu_Cull, // compute
+	Particle_Simulate,
+	Gpu_Cull,
 	Tonemap,
 	Bloom_Down,
 	Bloom_Up,
@@ -31,23 +27,20 @@ PipelineKind :: enum u8 {
 }
 
 PipelineStage :: enum u8 {
-	Graphics, // vertex + fragment entry points
-	Compute, // compute entry point
+	Graphics,
+	Compute,
 }
 
-// Which attachments a graphics pipeline is compatible with. Not a render stage: several stages can
-// share one layout.
 TargetLayout :: enum u8 {
-	Main, // MSAA color (resolved into hdr) + depth: meshes, skybox, particles, lines
-	Overlay, // draw after the tonemap, no depth: UI, debug view, overlay lines
-	Shadow, // depth only, into a shadow atlas layer
+	Main,
+	Overlay,
+	Shadow,
 }
 
 PipelineSpec :: struct {
-	shader:   string, // module name in shaders/
-	fragment: string, // fragment entry point of shader (graphics only); "" means FRAGMENT_MAIN
+	shader:   string,
+	fragment: string,
 	stage:    PipelineStage,
-	// Graphics only. Ignored by compute pipelines.
 	targets:  TargetLayout,
 	topology: backend.Topology,
 	cull:     backend.CullMode,
@@ -63,8 +56,6 @@ PIPELINE_SPECS := [PipelineKind]PipelineSpec {
 		cull = .None,
 		depth = {test = true, write = true, bias = true, compare = .LessOrEqual},
 	},
-	// Cascades only cover a slice of the input along the light direction, so casters between the
-	// light and a cascade's near plane would be clipped; depth clamp flattens them onto it instead.
 	.Shadow_Directional = {
 		shader = "shadow",
 		targets = .Shadow,
@@ -109,7 +100,6 @@ PIPELINE_SPECS := [PipelineKind]PipelineSpec {
 		cull = .None,
 		depth = {test = true, write = true, compare = .Less},
 	},
-	// Drawn last, on top of everything: no depth test.
 	.Debug_Line_Overlay = {shader = "line", targets = .Main, cull = .None, blend = .Alpha},
 	.Debug_Sector = {shader = "sector", targets = .Main, cull = .None, blend = .Alpha},
 	.Particle_Simulate = {shader = "particle", stage = .Compute},
@@ -120,13 +110,10 @@ PIPELINE_SPECS := [PipelineKind]PipelineSpec {
 	.Clusters = {shader = "clusters", stage = .Compute},
 }
 
-// The fragment entry point a graphics spec links: its own, or FRAGMENT_MAIN when unset.
 spec_fragment_entry :: proc(spec: PipelineSpec) -> string {
 	return spec.fragment if spec.fragment != "" else FRAGMENT_MAIN
 }
 
-// Built from the same format constants the targets are created with, so pipelines don't depend
-// on the targets existing.
 target_layout :: proc(ctx: ^backend.Context, targets: TargetLayout) -> backend.AttachmentLayout {
 	switch targets {
 	case .Main:

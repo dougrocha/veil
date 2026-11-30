@@ -48,12 +48,13 @@ vk_get_max_usable_sample_count :: proc(ctx: ^Context) -> u32 {
 }
 
 format_aspect_mask :: proc(format: vk.Format) -> vk.ImageAspectFlags {
-	// TODO: handle more
 	#partial switch format {
-	case .D32_SFLOAT, .D16_UNORM:
+	case .D32_SFLOAT, .D16_UNORM, .X8_D24_UNORM_PACK32:
 		return {.DEPTH}
-	case .D32_SFLOAT_S8_UINT, .D24_UNORM_S8_UINT:
+	case .D32_SFLOAT_S8_UINT, .D24_UNORM_S8_UINT, .D16_UNORM_S8_UINT:
 		return {.DEPTH, .STENCIL}
+	case .S8_UINT:
+		return {.STENCIL}
 	case:
 		return {.COLOR}
 	}

@@ -16,7 +16,6 @@ float3 ACESFilm(float3 x) {
     );
 }
 
-// HDR scene color in, display-range [0, 1] linear color out (present_blit does the sRGB encode).
 float3 tonemap(float3 hdrColor, float exposure) {
     float3 color = hdrColor;
 
@@ -35,11 +34,9 @@ void compute_main(uint3 id : SV_DispatchThreadID) {
     if (id.x >= width || id.y >= height) return;
 
     float4 hdr = pc.hdr_texture.get().Load(int3(id.xy, 0));
-    // Bloom is half res, so sample it with UVs and let bilinear filtering upscale it.
     float2 uv = (float2(id.xy) + 0.5) / float2(width, height);
     float3 bloom = pc.bloom_texture.get().SampleLevel(gpu_sampler(SAMPLER_LINEAR_CLAMP), uv, 0).rgb;
 
-    // TODO: could use lerp later
     float3 scene = hdr.rgb + bloom * pc.bloom_strength;
 
     out_image[id.xy] = float4(tonemap(scene, pc.exposure), hdr.a);

@@ -1,9 +1,6 @@
 package graphics
 
-import "core:log"
 import "core:math/linalg"
-
-// right-hand rule: thumb=+X (right), index=+Y (up), middle=+Z (toward you/outside screen)
 
 CameraType :: enum {
 	FirstPerson,
@@ -13,12 +10,9 @@ CameraType :: enum {
 }
 
 Perspective_Projection :: struct {
-	fov_y: f32, // fov control for perspective, in radians
+	fov_y: f32,
 }
 
-// Fixed_Size gives explicit world-space extents; Fixed_Vertical locks the
-// vertical extent and derives width from aspect. More modes (window-relative
-// pixel matching, fit-inside/outside) can be added here for UI use later.
 Fixed_Size :: struct {
 	width, height: f32,
 }
@@ -33,10 +27,7 @@ Ortho_Scaling_Mode :: union {
 }
 
 Ortho_Projection :: struct {
-	scaling_mode:             Ortho_Scaling_Mode,
-	// Derived world-space extents; recomputed from scaling_mode each frame,
-	// not meant to be set directly.
-	left, right, bottom, top: f32,
+	scaling_mode: Ortho_Scaling_Mode,
 }
 
 Projection :: union {
@@ -44,9 +35,6 @@ Projection :: union {
 	Ortho_Projection,
 }
 
-// Computes ortho extents from a scaling mode and the current viewport aspect
-// (width / height). Shared by camera_get_projection_matrix and
-// frustum_create_from_camera so both stay in sync.
 ortho_extents_from_scaling_mode :: proc(mode: Ortho_Scaling_Mode, aspect: f32) -> (left, right, bottom, top: f32) {
 	switch m in mode {
 	case Fixed_Size:
@@ -63,33 +51,18 @@ ortho_extents_from_scaling_mode :: proc(mode: Ortho_Scaling_Mode, aspect: f32) -
 
 Camera :: struct {
 	name:              string,
-
-	// Spatial positioning and orientation vectors using right hand coordinate system
-	// These form the camera's local coordinate system in world space
 	position:          Vec3,
-	// these positions (front, up, right) are vectors that point in that
-	// direction depending on where the camera is looking
-	// not to be confused with x, y, z coordinate plane
 	front:             Vec3,
 	up:                Vec3,
 	right:             Vec3,
-	world_up:          Vec3, // acts as a reference point, typically pointing along the world y-axis
-
-	// Rotation representation using euler angles
-	yaw:               f32, // horizonal rotation around the world up-axis (left-right)
-	pitch:             f32, // vertical rotation around right-axis (up-down)
-
-	// user stuff
+	world_up:          Vec3,
+	yaw:               f32,
+	pitch:             f32,
 	movement_speed:    f32,
 	mouse_sensitivity: f32,
-
-	// orbit mode (control_type == .Orbit): position is derived from these
-	// each camera_update_vectors call, instead of being moved directly.
 	control_type:      CameraType,
 	orbit_target:      Vec3,
 	orbit_distance:    f32,
-
-	// projection stuff
 	projection:        Projection,
 	near:              f32,
 	far:               f32,
@@ -134,17 +107,10 @@ camera_update_vectors :: proc(camera: ^Camera) {
 	camera.up = linalg.normalize(linalg.cross(camera.right, camera.front))
 
 	if camera.control_type == .Orbit {
-		// front points from camera toward the target, so stepping back along
-		// it by orbit_distance places the camera on the orbit sphere.
 		camera.position = camera.orbit_target - camera.front * camera.orbit_distance
 	}
 }
 
-// Switches c into orbit mode around `target`, choosing yaw/pitch/distance so
-// the camera's position doesn't move — front is set to point at target from
-// wherever the camera currently is, rather than leaving it at its old look
-// direction (which would place position at distance-from-target along a
-// direction the camera was never actually standing in).
 camera_orbit_begin :: proc(c: ^Camera, target: Vec3) {
 	c.orbit_target = target
 
@@ -181,7 +147,7 @@ camera_get_projection_matrix :: proc(c: Camera, aspect: f32) -> Mat4x4 {
 // mouse_pos and viewport_size are both in pixels (mouse_pos: top-left origin).
 screen_to_world_ray :: proc(camera: Camera, mouse_pos: Vec2, viewport_size: Vec2) -> (origin: Vec3, dir: Vec3) {
 	ndc_xy := screen_to_ndc(mouse_pos, viewport_size)
-	ndc := Vec3{ndc_xy.x, ndc_xy.y, 1} // far plane; both backends use a [0,1] depth range
+	ndc := Vec3{ndc_xy.x, ndc_xy.y, 1}
 
 	aspect := viewport_size.x / viewport_size.y
 	inverse_proj := linalg.inverse(camera_get_projection_matrix(camera, aspect))
@@ -189,7 +155,7 @@ screen_to_world_ray :: proc(camera: Camera, mouse_pos: Vec2, viewport_size: Vec2
 
 	clip := Vec4{ndc.x, ndc.y, ndc.z, 1}
 	view_pos := inverse_proj * clip
-	view_pos.xyz /= view_pos.w // undo the perspective divide
+	view_pos.xyz /= view_pos.w
 
 	world_pos := (inverse_view * Vec4{view_pos.x, view_pos.y, view_pos.z, 1}).xyz
 

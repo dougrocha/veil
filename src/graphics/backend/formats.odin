@@ -16,7 +16,6 @@ TextureRepeat :: enum {
 	Clamp_To_Border,
 }
 
-// Backend-neutral pixel format for every image: textures, render targets, depth.
 Format :: enum {
 	Undefined,
 	Rgba8_Unorm_Srgb,
@@ -86,7 +85,6 @@ texture_filter_to_backend :: proc(filter: TextureFilter) -> vk.Filter {
 	}
 }
 
-// Sample counts are plain numbers (1, 2, 4, ...) outside the backend.
 samples_to_vk :: proc(count: u32) -> vk.SampleCountFlags {
 	switch count {
 	case 64:

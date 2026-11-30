@@ -9,7 +9,7 @@ Plane :: struct {
 }
 
 Frustum :: struct {
-	planes: [6]Plane, // order: near, far, left, right, top, bottom
+	planes: [6]Plane,
 }
 
 frustum_corners_from_camera :: proc(camera: ^Camera, aspect: f32) -> [8]Vec3 {
@@ -45,14 +45,7 @@ frustum_from_view_proj :: proc(proj: Mat4x4) -> Frustum {
 	row2 := Vec4{proj[2, 0], proj[2, 1], proj[2, 2], proj[2, 3]}
 	row3 := Vec4{proj[3, 0], proj[3, 1], proj[3, 2], proj[3, 3]}
 
-	raw_planes := [6]Vec4 {
-		row2, // near
-		row3 - row2, // far
-		row3 + row0, // left
-		row3 - row0, // right
-		row3 + row1, // bottom
-		row3 - row1, // top
-	}
+	raw_planes := [6]Vec4{row2, row3 - row2, row3 + row0, row3 - row0, row3 + row1, row3 - row1}
 
 	for raw, i in raw_planes {
 		normal := Vec3{raw.x, raw.y, raw.z}
@@ -112,8 +105,6 @@ frustum_create_from_camera :: proc(camera: ^Camera, aspect: f32) -> Frustum {
 		}
 
 	case Ortho_Projection:
-		// Ortho side planes are parallel to the view axis: normals are just
-		// ±right/±up through the offset extents, no convergence at the eye.
 		left, right, bottom, top := ortho_extents_from_scaling_mode(p.scaling_mode, aspect)
 		frustum.planes[2] = {
 			normal   = -camera.right,
@@ -141,10 +132,13 @@ BoundingSphere :: struct {
 	radius: f32,
 }
 
-// TODO: Create inits
 AABB :: struct {
 	center:  Vec3,
 	extents: Vec3,
+}
+
+aabb_from_min_max :: proc(lo, hi: Vec3) -> AABB {
+	return {(lo + hi) * 0.5, (hi - lo) * 0.5}
 }
 
 aabb_from_points :: proc(points: []Vec3) -> AABB {
@@ -154,7 +148,7 @@ aabb_from_points :: proc(points: []Vec3) -> AABB {
 		lo = linalg.min(lo, p)
 		hi = linalg.max(hi, p)
 	}
-	return AABB{(lo + hi) * 0.5, (hi - lo) * 0.5}
+	return aabb_from_min_max(lo, hi)
 }
 
 Volume :: union {
@@ -179,12 +173,9 @@ plane_is_on_or_forward :: proc(global_plane: AABB, plane: Plane) -> bool {
 	return -r <= plane_get_signed_distance_to_plane(plane, global_plane.center)
 }
 
-// planes[0] is the near plane for both frustum_from_view_proj and frustum_create_from_camera.
 @(shader_shared)
 FRUSTUM_NEAR_PLANE :: 0
 
-// skip_near ignores the near plane, for passes that clamp depth instead of clipping at it
-// (directional shadow cascades), where volumes in front of the near plane still contribute.
 volume_is_on_frustum :: proc(frustum: Frustum, volume: Volume, world: Mat4x4, skip_near := false) -> bool {
 	switch v in volume {
 	case BoundingSphere:
@@ -204,8 +195,6 @@ aabb_is_on_frustum :: proc(frustum: Frustum, volume: AABB, world: Mat4x4, skip_n
 	return global_aabb_is_on_frustum(frustum, aabb_to_global(volume, world), skip_near)
 }
 
-// The world-space sphere sphere_is_on_frustum tests. Lets a caller test one volume against many
-// frustums without recomputing it.
 sphere_to_global :: proc(volume: BoundingSphere, world: Mat4x4) -> BoundingSphere {
 	center := world * Vec4{volume.center.x, volume.center.y, volume.center.z, 1.0}
 	return BoundingSphere{center.xyz, volume.radius * matrix_max_scale(world)}
@@ -222,8 +211,6 @@ global_sphere_is_on_frustum :: proc(frustum: Frustum, global_sphere: BoundingSph
 	return true
 }
 
-// The world-space AABB aabb_is_on_frustum tests, enclosing the transformed box: each world extent
-// sums the box's extents along the absolute matrix row.
 aabb_to_global :: proc(volume: AABB, world: Mat4x4) -> AABB {
 	center := world * Vec4{volume.center.x, volume.center.y, volume.center.z, 1.0}
 	e := volume.extents

@@ -2,7 +2,6 @@ package backend
 
 import vk "vendor:vulkan"
 
-// Every pipeline shares one push constant block of this size, visible to every stage.
 // 128 bytes is the minimum maxPushConstantsSize the spec guarantees.
 PUSH_CONSTANT_SIZE :: 128
 
@@ -15,8 +14,6 @@ Pipeline :: struct {
 
 MAX_COLOR_ATTACHMENTS :: 8
 
-// What a graphics pipeline renders into. The owner of the images builds it from their formats,
-// so a pipeline can't disagree with the pass it draws in. depth = .Undefined means no depth.
 AttachmentLayout :: struct {
 	color:       [MAX_COLOR_ATTACHMENTS]Format,
 	color_count: u32,
@@ -24,7 +21,6 @@ AttachmentLayout :: struct {
 	samples:     u32,
 }
 
-// The zero value of every field is "off" or the common case.
 Topology :: enum u8 {
 	Triangles,
 	Points,
@@ -43,12 +39,11 @@ BlendMode :: enum u8 {
 	Additive,
 }
 
-// Zero value: no depth test, no depth write.
 DepthState :: struct {
 	test:    bool,
-	write:   bool, // only takes effect with test
-	bias:    bool, // values set per draw with cmd_set_depth_bias
-	clamp:   bool, // clamp instead of clipping at near/far (pancakes directional shadow casters)
+	write:   bool,
+	bias:    bool,
+	clamp:   bool,
 	compare: CompareOp,
 }
 
@@ -60,7 +55,6 @@ GraphicsPipelineDesc :: struct {
 	depth:       DepthState,
 }
 
-// Binds the pipeline and the bindless table (set 0).
 pipeline_bind :: proc(cmd: RenderEncoder, pipeline: Pipeline) {
 	vk.CmdBindPipeline(cmd.handle, .GRAPHICS, pipeline.pipeline)
 	vk.CmdBindDescriptorSets(
@@ -150,7 +144,6 @@ pipeline_create :: proc(ctx: ^Context, desc: GraphicsPipelineDesc, stages: []Sha
 		minSampleShading     = 1.0,
 	}
 
-	// Every color attachment shares the one blend state.
 	blend_attachment := blend_mode_to_vk(desc.blend)
 	blend_attachments: [MAX_COLOR_ATTACHMENTS]vk.PipelineColorBlendAttachmentState
 	for i in 0 ..< attachments.color_count {
@@ -170,7 +163,6 @@ pipeline_create :: proc(ctx: ^Context, desc: GraphicsPipelineDesc, stages: []Sha
 		maxDepthBounds   = 1,
 	}
 
-	// The backend decides what is dynamic: what Metal treats as encoder state.
 	dynamic_states := [?]vk.DynamicState{.VIEWPORT, .SCISSOR, .DEPTH_BIAS}
 	dynamic_state := vk.PipelineDynamicStateCreateInfo {
 		sType             = .PIPELINE_DYNAMIC_STATE_CREATE_INFO,
@@ -224,7 +216,6 @@ pipeline_create_compute :: proc(ctx: ^Context, stage: ShaderStageDesc) -> Pipeli
 	return Pipeline{pipeline = pipeline}
 }
 
-// Deferred like images and buffers: frames in flight may still be using it.
 pipeline_destroy :: proc(ctx: ^Context, pipeline: Pipeline) {
 	release_deferred(ctx, pipeline)
 }

@@ -9,7 +9,7 @@ Vulkan 1.4 renderer in Odin with SDL3 and Slang. macOS runs through MoltenVK.
   - `just build-debug` builds with `-debug -sanitize:address`. `just debug` runs it with `lsan.supp`, which hides third-party leaks (dbus, NVIDIA driver), so a clean run exits 0.
   - `just run`, `just debug` and `just release` build their binary, then run it.
   - `just build-release` builds with `-o:speed` and validation layers off (`-define:VEIL_VALIDATION=false`).
-- There are no tests and no linter. Check your work by building, and by running when behavior changes.
+- `just vet` fails on unused imports and variables. `just frame-checks` runs the CPU-side checks in `tools/frame_checks` (no window, no GPU device). Check your work by building, running `just frame-checks`, and running the app when behavior changes. New pure logic gets a check there.
 - On first build, Linux compiles VMA in `shared/odin-vma`. This needs `premake5` and `make`.
 - On first build, `just` downloads `libslang-glslang` (spirv-opt) into `shared/odin-slang/slang/lib`, from the Slang release that matches the vendored `libslang`. The `odin-slang` submodule does not ship it.
 
@@ -27,6 +27,12 @@ Vulkan 1.4 renderer in Odin with SDL3 and Slang. macOS runs through MoltenVK.
   - Its API uses backend-neutral types (`ImageUsage`, `CompareOp`, `ImageStateKind`, `RenderEncoder`, ...) defined in `types.odin`, mapped to Vulkan inside the backend.
 - Bindless textures are a `Texture2D[]` plus a fixed `SamplerState[]` (`shaders/bindless.slang`). Shaders sample through the typed indices (`TextureIndex.get()`, `CubeIndex.get()`) and `gpu_sampler` with the `SAMPLER_*` constants.
 - Slang shaders in `shaders/` compile at runtime, not offline. `src/watcher` hot-reloads them. Any `*.spv` files are only debug output.
+- Functional core, imperative shell. Decisions live in pure procs; IO lives at the edges.
+  - A core proc takes values, slices, read-only pointers and an `allocator`, and returns its result (a plan, a report, a value). It may write only into state the caller passes for that purpose (a builder, a history, an output slice). It must not take `^Engine`, `^Recorder`, `backend.*` handles, SDL or `os`, and must not read globals or the clock.
+  - IO means GPU recording, uploads and readbacks, swapchain and sync, file and shader loads, the watcher, SDL input and window calls, and time. The shell gathers inputs (`frame_input`, `movement_keys`, buffer readbacks), calls the core, then applies the result (`frame_record`, `frame_commit`, logging).
+  - Renderer: `frame_build` is the core, and `Recorder` plus `engine_render` are the shell. Debug validators read back in the shell and compare in a pure proc (`gpu_cull_compare`, `cluster_validate`).
+  - Game: `app_key` and the gizmo procs edit `App` and `World` and return effects (`AppEffects`). `main` owns SDL and the engine, and passes in queries such as the viewport and entity bounds.
+  - GPU readbacks are async. Feed them into the next frame's core as input, never wait on them inside it.
 - `shared/` is a vendored Odin collection (Slang, VMA, tinyobj bindings). Do not edit it.
 - `docs/` holds design notes. Read them before you change the related systems.
 

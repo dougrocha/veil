@@ -14,7 +14,7 @@ import sp "shared:odin-slang/slang"
 
 VERTEX_ENTRY :: "vertex_main"
 FRAGMENT_MAIN :: "fragment_main"
-FRAGMENT_MASKED :: "fragment_masked" // mesh.slang only: FRAGMENT_MAIN plus the alpha-mask discard
+FRAGMENT_MASKED :: "fragment_masked"
 COMPUTE_MAIN :: "compute_main"
 
 log_slang_diagnostics :: proc(diagnostics: ^sp.IBlob, failed: bool) {
@@ -29,8 +29,6 @@ log_slang_diagnostics :: proc(diagnostics: ^sp.IBlob, failed: bool) {
 }
 
 ShaderSystem :: struct {
-	// The loaded map with its name keys and entry point lists. Modules are added once and reloads reuse
-	// their entry, so none of it is freed before shader_system_destroy.
 	arena:                  virtual.Arena,
 	global_session:         ^sp.IGlobalSession,
 	// Slang's ISession caches loaded modules by name; reusing one session
@@ -38,11 +36,10 @@ ShaderSystem :: struct {
 	// of recompiling changed source, so shader_load creates a fresh session
 	// per call instead of reusing a stored one.
 	bindless_texture_count: u32,
-	loaded:                 map[string]LoadedShader, // by module name
+	loaded:                 map[string]LoadedShader,
 	fw:                     watcher.Watcher,
 }
 
-// What a module was loaded with, so a reload can recompile it the same way.
 LoadedShader :: struct {
 	shader:       backend.Shader,
 	entry_points: []backend.ShaderEntryPoint,
@@ -99,17 +96,6 @@ shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool
 		return false
 	}
 
-	// fail fast if a session can't be created with this config, even though
-	// shader_load creates its own short-lived session per call
-	session, ok := shader_create_session(
-		ss.global_session,
-		bindless_texture_count,
-		backend.shader_target(&self.vk_ctx),
-	)
-	if !ok {
-		return false
-	}
-	session->release()
 	ss.bindless_texture_count = bindless_texture_count
 
 	if err := virtual.arena_init_growing(&ss.arena); err != nil {
@@ -131,10 +117,6 @@ shader_system_destroy :: proc(self: ^Engine) {
 	ss.global_session->release()
 }
 
-// TODO: rewrite to learn the Slang API. COM boilerplate, three diagnostics blobs (diagnostics,
-// diag, diag2).
-// Compiles a Slang module to code for the given target. Pure Slang: no GPU objects, so an
-// offline tool or a shader cache can produce the same bytes. The caller owns the result.
 shader_compile :: proc(
 	ss: ^ShaderSystem,
 	module_name: string,
@@ -218,8 +200,6 @@ shader_compile :: proc(
 		true
 }
 
-// Compiles the module and creates its backend shader. Loading a name again recompiles it into
-// the same handle, so pipelines keep referring to it; rebuild them to pick up the new code.
 shader_load :: proc(
 	self: ^Engine,
 	module_name: string,
@@ -250,8 +230,6 @@ shader_load :: proc(
 	return shader, true
 }
 
-// Recompiles one loaded module and rebuilds the pipelines that use it. A failed compile keeps
-// the old pipelines.
 shader_reload :: proc(self: ^Engine, module_name: string) {
 	loaded := self.shader_system.loaded[module_name]
 	if _, load_ok := shader_load(self, module_name, loaded.entry_points); !load_ok {
@@ -261,9 +239,6 @@ shader_reload :: proc(self: ^Engine, module_name: string) {
 	if pipelines_rebuild_for_shader(self, loaded.shader) do shadow_cache_invalidate(&self.shadows.cache)
 }
 
-// Reloads from one poll batch. A changed loaded entry module recompiles alone. A changed .slang
-// file that is not a loaded module may be imported by any of them, so every loaded module
-// recompiles once for the batch instead of once per event.
 shader_poll_hotreload :: proc(self: ^Engine) {
 	ss := &self.shader_system
 
@@ -277,25 +252,17 @@ shader_poll_hotreload :: proc(self: ^Engine) {
 
 		filename := filepath.base(ev.path)
 
-		// Editor temp files (".foo.slang.swp", "#foo.slang#") are not shader sources.
 		if strings.has_prefix(filename, ".") || strings.has_prefix(filename, "#") {
 			continue
 		}
 
-		// The generated types.slang only matches the Odin side this binary was built with.
 		if filename == "types.slang" {
 			types_changed = true
 			continue
 		}
 
-		// TODO: strings.trim_suffix instead of manual slicing.
-		// strip ".slang" suffix to get module name
-		module_name: string
-		if len(filename) > 6 && filename[len(filename) - 6:] == ".slang" {
-			module_name = filename[:len(filename) - 6]
-		} else {
-			continue
-		}
+		if !strings.has_suffix(filename, ".slang") || filename == ".slang" do continue
+		module_name := strings.trim_suffix(filename, ".slang")
 
 		if _, ok := ss.loaded[module_name]; ok {
 			changed[module_name] = true

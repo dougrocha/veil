@@ -37,17 +37,12 @@ VSOutput vertex_main(VSInput input) {
     float3x3 normal_mat = (float3x3)transform.normal_matrix;
     float3 N            = normalize(mul(normal_mat, v.normal_uv_y.xyz));
 
-    // Meshes without tangents (primitives, glTF without a TANGENT attribute)
-    // store a zero tangent. Normalizing that yields NaN, and a NaN basis makes
-    // the fragment's `length(frag_tangent) > 0` test pick the TBN path anyway,
-    // which poisons the shaded normal and kills every light. Emit a zero basis
-    // instead so the fragment falls back to the geometric normal.
     float3 T = float3(0.0);
     float3 B = float3(0.0);
     float3 tangent_ws = mul(normal_mat, v.tangent.xyz);
     if (dot(tangent_ws, tangent_ws) > 1e-12) {
         T = normalize(tangent_ws);
-        T = T - dot(T, N) * N; // Gram-Schmidt re-orthogonalize
+        T = T - dot(T, N) * N;
         if (dot(T, T) > 1e-12) {
             T = normalize(T);
             B = cross(N, T) * v.tangent.w;
@@ -63,20 +58,13 @@ VSOutput vertex_main(VSInput input) {
     return output;
 }
 
-// TODO: replace with PBR
 static const float MAX_SHININESS = 256.0;
 
 float3 calc_base_lighting(float3 normal, float3 view_dir, float3 to_light, float diffuse_int, float specular_int, float3 color, float shininess = MAX_SHININESS, float smoothness = 1.0) {
-    // measures the angle betwen the normal of the frag and the light direction
-    // will always be positive
     float diffuse_factor = max(dot(normal, to_light), 0.0);
-    // gets the "bounce" direction from the light, used so that if this points in the cameras direction
-    // you get that specular highlight
-    // float3 reflect_dir = reflect(-to_light, normal);
 
     float3 halfway_dir = normalize(to_light + view_dir);
 
-    // gets the angle between the view direaction and the reflection
     float specular_factor = pow(max(dot(normal, halfway_dir), 0.0), shininess);
 
 
@@ -87,7 +75,6 @@ float calc_attenuation(float distance, float constant, float linear, float quadr
     return 1.0 / (constant + linear * distance + quadratic * (distance * distance));
 }
 
-// smoothly fades to 0 at range instead of hard-clipping, avoiding a visible pop at the cutoff
 float calc_range_attenuation(float distance, float range) {
     return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
 }
@@ -136,20 +123,16 @@ float4 sample_occlusion(TextureIndex texture, float2 uv) {
     return texture.get().Sample(gpu_sampler(SAMPLER_LINEAR_REPEAT), uv);
 }
 
-// Normal offset bias: move the lookup point along the geometric normal by about one shadow texel,
-// measured in world units at the fragment's distance. A fixed depth bias can't cover a texel that
-// grows with distance and view angle, which shows as stripes (acne) on lit faces.
 static const float NORMAL_OFFSET_TEXELS = 1.5;
 
 float3 normal_offset(float3 frag_pos, float3 geo_normal, float3 to_light, float texel_world) {
-    float slope = saturate(1.0 - dot(geo_normal, to_light)); // grazing light needs more
+    float slope = saturate(1.0 - dot(geo_normal, to_light));
     return frag_pos + geo_normal * texel_world * NORMAL_OFFSET_TEXELS * (0.5 + slope);
 }
 
 float calc_point_shadow_factor(PointLight light, uint light_index, float3 frag_pos, float3 normal) {
     if (light_index >= MAX_POINT_SHADOW_LIGHTS) return 1.0;
     float3 light_pos = light.position_range.xyz;
-    // A 90 degree cube face: one texel spans 2 * distance / face size.
     float texel_world = 2.0 * length(frag_pos - light_pos) / POINT_SHADOW_MAP_SIZE;
     frag_pos = normal_offset(frag_pos, normal, normalize(light_pos - frag_pos), texel_world);
     float3 light_to_frag = frag_pos - light_pos;
@@ -162,7 +145,6 @@ float calc_point_shadow_factor(PointLight light, uint light_index, float3 frag_p
     return shadow_cubes.SampleCmpLevelZero(float4(light_to_frag, float(light_index)), current_depth - bias);
 }
 
-// dynamic (runtime-index) subscript into a float4 isn't reliable here; select via compile-time swizzles instead
 float select_component(float4 v, uint idx) {
     if (idx == 0) return v.x;
     if (idx == 1) return v.y;
@@ -170,7 +152,6 @@ float select_component(float4 v, uint idx) {
     return v.w;
 }
 
-// The y-flip is already in the light's projection matrix (see math.odin).
 float2 shadow_uv_from_ndc(float2 ndc) {
     return ndc * 0.5 + 0.5;
 }
@@ -186,8 +167,6 @@ float sample_cascade(float3 frag_pos, float3 normal, float3 to_light, uint light
     float3 proj_coords = light_space_pos.xyz / light_space_pos.w;
     proj_coords.xy = shadow_uv_from_ndc(proj_coords.xy);
 
-    // Clamp-to-edge is useful for filtering, but must not turn geometry outside
-    // a cascade into a repeated edge shadow.
     if (outside_shadow_map(proj_coords.xy, proj_coords.z)) return 1.0;
 
     float cascade_bias = select_component(pc.scene_data.shadow_cascade_data[light_index].bias, cascade);
@@ -195,9 +174,6 @@ float sample_cascade(float3 frag_pos, float3 normal, float3 to_light, uint light
 
     float half_texel = 0.5 / pc.scene_data.cam_pos_shadow_map_size.w;
     float depth = proj_coords.z - bias;
-    // Each compare tap is already bilinear, so four taps at half-texel offsets give a 2-texel box
-    // over a 3x3 texel footprint (penumbra ~30% narrower than the old 9-tap grid). Kept as explicit
-    // taps: a loop form of the same pattern measured slower.
     float shadow = shadow_2d_maps.SampleCmpLevelZero(
         float3(proj_coords.xy + float2(-half_texel, -half_texel), float(slot)), depth);
     shadow += shadow_2d_maps.SampleCmpLevelZero(
@@ -210,7 +186,6 @@ float sample_cascade(float3 frag_pos, float3 normal, float3 to_light, uint light
 }
 
 float calc_dir_shadow_factor(float3 frag_pos, float3 normal, float3 to_light, uint light_index, out uint cascade_out) {
-    // view space in this engine looks down -Z, so distance from the camera is -view_z
     float view_depth = -mul(pc.scene_data.view, float4(frag_pos, 1.0)).z;
 
     float4 splits = pc.scene_data.shadow_cascade_data[light_index].split;
@@ -222,7 +197,6 @@ float calc_dir_shadow_factor(float3 frag_pos, float3 normal, float3 to_light, ui
 
     cascade_out = cascade;
 
-    // fragment is beyond the last cascade split; leave it unshadowed rather than sampling garbage
     if (cascade == SHADOW_MAP_CASCADE_COUNT) return 1.0;
 
     return sample_cascade(frag_pos, normal, to_light, light_index, cascade);
@@ -233,7 +207,6 @@ uint spot_shadow_slot(uint light_index) {
 }
 
 float calc_spot_shadow_factor(SpotLight light, uint slot, float3 frag_pos, float3 normal, float3 geo_normal, float3 to_light) {
-    // The view spans 2 * tan(half angle) * distance; color_outer.w is cos(half angle).
     float cos_outer = clamp(light.color_outer.w, 0.01, 0.9999);
     float tan_outer = sqrt(1.0 - cos_outer * cos_outer) / cos_outer;
     float texel_world = 2.0 * tan_outer * length(frag_pos - light.position_range.xyz) / pc.scene_data.cam_pos_shadow_map_size.w;
@@ -250,9 +223,6 @@ float calc_spot_shadow_factor(SpotLight light, uint slot, float3 frag_pos, float
     return shadow_2d_maps.SampleCmpLevelZero(float3(uv, float(slot)), current_depth - bias);
 }
 
-// Split so fragment_masked can discard between sampling and lighting while fragment_main has no
-// discard in its call graph. Any OpKill in the module can keep early depth off for the opaque
-// pipeline, and a bool flag does not fold away in the emitted SPIR-V.
 struct MeshSurface {
     float4 tex_color;
     float3 normal;
@@ -265,7 +235,6 @@ struct MeshSurface {
 MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
     let mat = pc.material_buffer[vert.material_index];
 
-    // Double-sided back faces are lit as if they faced the viewer (only those pipelines skip culling).
     float3 geo_normal = (mat.double_sided != 0 && !is_front) ? -vert.frag_normal : vert.frag_normal;
 
     float4 tex_color = sample_base_color(mat.base_color_texture, vert.frag_uv) * mat.base_color;
@@ -274,7 +243,7 @@ MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
     if (length(vert.frag_tangent) > 0.001) {
         float3x3 TBN = float3x3(vert.frag_tangent, vert.frag_bitangent, geo_normal);
         float3 normal_sample = sample_normal_map(mat.normal_map_texture, vert.frag_uv).rgb;
-        normal_sample.g = 1.0 - normal_sample.g; // convert OpenGL (nor_gl) to Vulkan/DX convention
+        normal_sample.g = 1.0 - normal_sample.g;
         normal = normalize(mul(normal_sample * 2.0 - 1.0, TBN));
     } else {
         normal = normalize(geo_normal);
@@ -291,12 +260,10 @@ MeshSurface sample_mesh_surface(VSOutput vert, bool is_front) {
     return {tex_color, normal, ao, smoothness, shininess};
 }
 
-// Range attenuation clamp(1 - pow(d/r, 4), 0, 1) is exactly zero at d >= range.
 bool point_light_out_of_range(PointLight light, float3 frag_pos) {
     return length(light.position_range.xyz - frag_pos) >= light.position_range.w;
 }
 
-// Cone intensity is exactly zero at theta <= outer; inner > outer preserves reversed or equal cutoffs.
 bool spot_light_out_of_range(SpotLight light, float3 frag_pos) {
     if (length(light.position_range.xyz - frag_pos) >= light.position_range.w) return true;
     float3 to_light = normalize(light.position_range.xyz - frag_pos);
@@ -306,7 +273,6 @@ bool spot_light_out_of_range(SpotLight light, float3 frag_pos) {
     return inner > outer && theta <= outer;
 }
 
-// Lighting only. Material textures are read in sample_mesh_surface; the shadow lookups here run after the masked discard.
 float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     let mat = pc.material_buffer[vert.material_index];
     float4 tex_color = surf.tex_color;
@@ -319,11 +285,11 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
     float3 total_light = pc.scene_data.ambient_light.color_brightness.rgb * pc.scene_data.ambient_light.color_brightness.w * ao;
 
     static const float3 CASCADE_DEBUG_COLORS[5] = {
-        float3(1.0, 0.0, 0.0), // cascade 0
-        float3(0.0, 1.0, 0.0), // cascade 1
-        float3(0.0, 0.0, 1.0), // cascade 2
-        float3(1.0, 1.0, 0.0), // cascade 3
-        float3(1.0, 1.0, 1.0), // past last split, unshadowed
+        float3(1.0, 0.0, 0.0),
+        float3(0.0, 1.0, 0.0),
+        float3(0.0, 0.0, 1.0),
+        float3(1.0, 1.0, 0.0),
+        float3(1.0, 1.0, 1.0),
     };
     float3 cascade_tint = float3(1.0, 1.0, 1.0);
     bool shadows_disabled = pc.scene_data.debug_settings.disable_shadows != 0;
@@ -331,7 +297,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
 
     for (uint i = 0; i < ((light_mask & (1u << LIGHT_TYPE_DIRECTIONAL)) != 0 ? pc.scene_data.directional_light_count : 0); i++) {
         float3 to_light = normalize(-pc.scene_data.directional_lights[i].direction_diffuse.xyz);
-        uint cascade = SHADOW_MAP_CASCADE_COUNT; // 'past last split' tint when shadows are bypassed
+        uint cascade = SHADOW_MAP_CASCADE_COUNT;
         float shadow = shadows_disabled ? 1.0 : calc_dir_shadow_factor(vert.frag_pos, normal, to_light, i, cascade);
         total_light += calc_dir_light(pc.scene_data.directional_lights[i], normal, view_dir, shininess, smoothness) * shadow;
         if (i == 0) cascade_tint = CASCADE_DEBUG_COLORS[cascade];
@@ -386,9 +352,7 @@ float4 light_mesh_surface(VSOutput vert, MeshSurface surf) {
         }
     }
 
-    // 0 = opaque, 1 = mask, 2 = blend; matches AlphaMode in Odin.
     float output_alpha = mat.alpha_mode == ALPHA_MODE_BLEND ? tex_color.a : 1.0;
-    // Emission is light the surface gives off itself, so no lighting, shadow, AO or albedo scales it.
     float3 color = tex_color.rgb * total_light + mat.emissive.rgb;
     return float4(color, output_alpha);
 }
@@ -402,7 +366,6 @@ float4 fragment_main(VSOutput vert, bool is_front : SV_IsFrontFace) : SV_TARGET 
 float4 fragment_masked(VSOutput vert, bool is_front : SV_IsFrontFace) : SV_TARGET {
     MeshSurface surf = sample_mesh_surface(vert, is_front);
     let mat = pc.material_buffer[vert.material_index];
-    // Masked texels skip lighting. Runs after every implicit-LOD sample in sample_mesh_surface.
     if (mat.alpha_mode == ALPHA_MODE_MASK && surf.tex_color.a < mat.alpha_cutoff) discard;
     return light_mesh_surface(vert, surf);
 }

@@ -2,10 +2,6 @@ package backend
 
 import vk "vendor:vulkan"
 
-// Copies a color image back to CPU memory as tightly packed RGBA8. The caller
-// owns the returned slice. Only used by the frame dump, so it takes the simple
-// route: a blocking blit into an RGBA8 image (handles format conversion from
-// the HDR draw target), then a copy into a mapped staging buffer.
 image_read_rgba8 :: proc(ctx: ^Context, img: Image, allocator := context.allocator) -> []u8 {
 	extent := image_desc(ctx, img).extent
 	width := extent.width

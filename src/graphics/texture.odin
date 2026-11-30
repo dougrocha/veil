@@ -9,7 +9,6 @@ import "backend"
 
 import stbi "vendor:stb/image"
 
-// Bindless slots as the shaders see them: index.get() returns the resource (bindless.slang).
 @(shader_shared)
 TextureIndex :: distinct u32
 @(shader_shared)
@@ -32,10 +31,9 @@ INVALID_TEXTURE :: TextureHandle{}
 TextureFlags :: distinct bit_set[TextureFlag;u8]
 TextureFlag :: enum u8 {
 	Transparent,
-	External, // image owned elsewhere (e.g. a render target); never destroyed by the texture system
+	External,
 }
 
-// Which cache map a texture is registered in. None: builtin and external textures, not cached.
 TextureCache :: enum u8 {
 	None,
 	Srgb,
@@ -45,15 +43,13 @@ TextureCache :: enum u8 {
 
 Texture :: struct {
 	image:         backend.Image,
-	extent:        backend.Extent3D, // set before upload; texture_upload sizes the image from it
-
-	// Texture metadata
+	extent:        backend.Extent3D,
 	channel_count: u8,
 	flags:         TextureFlags,
-	view_mip:      Maybe(u32), // External only: the slot shows just this mip
-	cube_slot:     u32, // cube images only: index into the bindless cube array
+	view_mip:      Maybe(u32),
+	cube_slot:     u32,
 	cache:         TextureCache,
-	key:           string, // owned copy, also the cache map key; empty when cache is None
+	key:           string,
 }
 
 DefaultTexture :: enum u8 {
@@ -61,26 +57,19 @@ DefaultTexture :: enum u8 {
 	Flat_Normal,
 	Metallic_Roughness,
 	Occlusion,
-	// 1x1 opaque black cube; texture_load_cubemap's fallback, so cube bindings never get a 2D view.
 	Black_Cube,
 }
 
 TextureSystem :: struct {
-	// Pool slices, cache maps and the cube free list. Cache keys are not here: texture_unload frees
-	// them one by one.
 	arena:              virtual.Arena,
 	config:             TextureSystemConfig,
-	// Fixed samplers shared by every bindless texture, indexed by the SAMPLER_* constants.
 	samplers:           [BINDLESS_SAMPLER_COUNT]backend.Sampler,
-
-	// storage pool
 	textures:           Pool(Texture),
 	srgb_texture_map:   map[string]TextureHandle,
 	linear_texture_map: map[string]TextureHandle,
 	cubemap_map:        map[string]TextureHandle,
 	defaults:           [DefaultTexture]TextureHandle,
-	// Cubes live in their own small bindless array, so they don't eat the 2D texture budget.
-	cube_count:         u32, // high-water mark
+	cube_count:         u32,
 	cube_free:          [dynamic]u32,
 }
 
@@ -97,14 +86,14 @@ texture_system_create :: proc(engine: ^Engine, config: TextureSystemConfig) {
 	ts.srgb_texture_map = make(map[string]TextureHandle, allocator)
 	ts.linear_texture_map = make(map[string]TextureHandle, allocator)
 	ts.cubemap_map = make(map[string]TextureHandle, allocator)
-	ts.cube_free = make([dynamic]u32, allocator) // at most BINDLESS_CUBE_COUNT entries
+	ts.cube_free = make([dynamic]u32, allocator)
 
 	backend.bindless_init(
 		&engine.vk_ctx,
 		{
-			texture_count = config.max_textures_count + 1, // slot 0 is the nil texture
+			texture_count = config.max_textures_count + 1,
 			sampler_count = BINDLESS_SAMPLER_COUNT,
-			cube_count    = BINDLESS_CUBE_COUNT,
+			cube_count = BINDLESS_CUBE_COUNT,
 			storage_count = BINDLESS_STORAGE_IMAGE_COUNT,
 		},
 	)
@@ -135,10 +124,6 @@ texture_system_has_capacity :: proc(ts: ^TextureSystem) -> bool {
 	return !pool_is_full(&ts.textures)
 }
 
-// Unloads an owned texture: removes its cache entry, frees its key and bindless slot, releases the
-// image through the deferred path, and invalidates the handle. Returns false, with an error log, for
-// external and builtin textures and for textures a live material still references. A stale handle
-// logs a warning and returns false.
 texture_unload :: proc(engine: ^Engine, handle: TextureHandle) -> bool {
 	ts := &engine.texture_system
 	if !pool_is_valid(&ts.textures, handle) {
@@ -164,7 +149,7 @@ texture_unload :: proc(engine: ^Engine, handle: TextureHandle) -> bool {
 	}
 
 	// Idle first, so the slot rewrite in texture_retire_slot never races an in-flight frame that
-	// samples this slot. The image itself is retired by image_destroy's deferred release.
+	// samples this slot.
 	backend.device_wait_idle(&engine.vk_ctx)
 
 	key := t.key
@@ -181,9 +166,6 @@ texture_unload :: proc(engine: ^Engine, handle: TextureHandle) -> bool {
 	return true
 }
 
-// Registers t under cache and returns its handle. The texture owns a copy of key, so callers may
-// pass temp-allocated strings. The key must be new: a map set on an existing key keeps the old key
-// memory, which would leave two textures pointing at one owned key. Check texture_cache_check first.
 texture_register :: proc(engine: ^Engine, cache: TextureCache, key: string, t: Texture) -> TextureHandle {
 	ts := &engine.texture_system
 	assert(cache != .None, "texture_register needs a cache kind")
@@ -216,7 +198,6 @@ texture_cache_map :: proc(ts: ^TextureSystem, cache: TextureCache) -> ^map[strin
 	return nil
 }
 
-// Name of the first live material that samples handle through any of its texture slots.
 @(private = "file")
 texture_referenced_by_material :: proc(engine: ^Engine, handle: TextureHandle) -> (name: string, found: bool) {
 	ms := &engine.material_system
@@ -235,8 +216,6 @@ texture_referenced_by_material :: proc(engine: ^Engine, handle: TextureHandle) -
 	return "", false
 }
 
-// Points a retired slot at a valid default so no descriptor keeps the freed image. Cube slots go
-// back on cube_free for reuse.
 @(private = "file")
 texture_retire_slot :: proc(engine: ^Engine, handle: TextureHandle, is_cube: bool, cube_slot: u32) {
 	ts := &engine.texture_system
@@ -250,16 +229,10 @@ texture_retire_slot :: proc(engine: ^Engine, handle: TextureHandle, is_cube: boo
 	}
 }
 
-// Gives an image owned outside the texture system (a render target) a bindless texture slot.
-// When the owner recreates the image (new handle), call texture_update_external; the texture
-// handle and slot stay the same. With a mip, the slot samples only that level of img.
 texture_register_external :: proc(engine: ^Engine, img: backend.Image, mip: Maybe(u32) = nil) -> TextureHandle {
 	return texture_add(engine, Texture{image = img, flags = {.External}, view_mip = mip})
 }
 
-// Points an external texture's slot at the recreated image. The caller must make sure no
-// in-flight frame still uses the old one (render_targets_resize waits for idle). Passing a mip
-// replaces the stored one; nil keeps it.
 texture_update_external :: proc(engine: ^Engine, handle: TextureHandle, img: backend.Image, mip: Maybe(u32) = nil) {
 	ts := &engine.texture_system
 	t := pool_get(&ts.textures, handle)
@@ -269,8 +242,6 @@ texture_update_external :: proc(engine: ^Engine, handle: TextureHandle, img: bac
 	texture_write_slot(engine, handle)
 }
 
-// Frees an external texture's handle. The image stays with its owner; the slot is left stale until
-// reused by a future registration.
 texture_unregister_external :: proc(engine: ^Engine, handle: TextureHandle) {
 	ts := &engine.texture_system
 	assert(.External in pool_get(&ts.textures, handle).flags, "texture_unregister_external on an owned texture")
@@ -288,7 +259,6 @@ texture_create_builtin :: proc(engine: ^Engine) {
 		pixels: rawptr,
 		format: TextureFormat = .Rgba8_Unorm_Srgb,
 	) -> TextureHandle {
-		ts := &engine.texture_system
 		t := t
 		texture_upload(&engine.vk_ctx, pixels, &t, format)
 		return texture_add(engine, t)
@@ -299,7 +269,6 @@ texture_create_builtin :: proc(engine: ^Engine) {
 		Texture{extent = backend.extent3d(1, 1, 1), channel_count = 4},
 		&white,
 	)
-	// The zero handle samples white, so an unset texture slot needs no branch.
 	white_tex := pool_get(&ts.textures, ts.defaults[.White])^
 	pool_set_nil(&ts.textures, white_tex)
 	backend.bindless_write_texture(&engine.vk_ctx, 0, white_tex.image)
@@ -323,7 +292,6 @@ texture_create_builtin :: proc(engine: ^Engine) {
 	{
 		staging := backend.buffer_create([4]u8, &engine.vk_ctx, 6, {.Transfer_Src}, .Upload)
 		defer backend.buffer_destroy(&engine.vk_ctx, staging)
-		// Scoped so the flush runs before cubemap_upload submits the copy.
 		{
 			texels := backend.buffer_map_write(&engine.vk_ctx, staging, 0, 6)
 			for &texel in texels do texel = {0, 0, 0, 0xFF}
@@ -373,11 +341,9 @@ texture_load_from_memory :: proc(engine: ^Engine, name: string, data: []byte, is
 @(private = "file")
 DecodedImage :: struct {
 	pixels:                  [^]u8, // always RGBA8; free with stbi.image_free
-	width, height, channels: i32, // channels is the source count, before expansion to 4
+	width, height, channels: i32,
 }
 
-// Returns (handle, true) when the load is already resolved: key is cached, or the pool is full
-// and fallback is returned instead.
 @(private = "file")
 texture_cache_check :: proc(
 	ts: ^TextureSystem,
@@ -417,7 +383,6 @@ decode_rgba8_memory :: proc(name: string, data: []byte) -> (img: DecodedImage, o
 	return img, true
 }
 
-// Shared tail of texture_load_from_file/_from_memory: transparency scan, upload, and registration.
 @(private = "file")
 texture_register_rgba8 :: proc(
 	engine: ^Engine,
@@ -445,7 +410,6 @@ texture_register_rgba8 :: proc(
 	return texture_register(engine, cache, key, texture)
 }
 
-// Uploads a texture to the GPU buffer
 texture_upload :: proc(
 	ctx: ^backend.Context,
 	pixels: rawptr,
@@ -490,7 +454,6 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	defer stbi.image_free(img.pixels)
 	width, height, pixels := img.width, img.height, img.pixels
 
-	// Horizontal cross: 4x3 grid of square faces.
 	if width <= 0 || width % 4 != 0 || height % 3 != 0 || width / 4 != height / 3 {
 		log.errorf("Cubemap '%s' is %dx%d, expected a 4:3 horizontal cross of square faces", path, width, height)
 		return ts.defaults[.Black_Cube]
@@ -503,21 +466,12 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	face_size := face_w * face_h * 4
 
 	// Vulkan cubemap face order: +X, -X, +Y, -Y, +Z, -Z
-	// Horizontal cross layout (col, row):
-	face_positions := [6][2]u32 {
-		{2, 1}, // +X
-		{0, 1}, // -X
-		{1, 0}, // +Y
-		{1, 2}, // -Y
-		{1, 1}, // +Z
-		{3, 1}, // -Z
-	}
+	face_positions := [6][2]u32{{2, 1}, {0, 1}, {1, 0}, {1, 2}, {1, 1}, {3, 1}}
 
 	staging := backend.buffer_create(u8, &engine.vk_ctx, int(face_size * 6), {.Transfer_Src}, .Upload)
 	defer backend.buffer_destroy(&engine.vk_ctx, staging)
 
 	src := ([^]u8)(pixels)
-	// Scoped so the flush runs before cubemap_upload submits the copy.
 	{
 		dst := backend.buffer_map_write(&engine.vk_ctx, staging, 0, int(face_size * 6))
 		for face, i in face_positions {
@@ -535,8 +489,6 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	return texture_register(engine, .Cube, path, t)
 }
 
-// Uploads six tightly packed RGBA8 sRGB faces (+X, -X, +Y, -Y, +Z, -Z) of size x size
-// texels from staging into a cube image with a cube view.
 @(private = "file")
 cubemap_upload :: proc(ctx: ^backend.Context, staging: backend.Buffer($T), size: u32) -> Texture {
 	face_size := size * size * 4
@@ -584,8 +536,6 @@ texture_samplers_create :: proc(engine: ^Engine) {
 }
 
 
-// Adds a texture to the pool and writes its bindless slot. 2D textures use the pool index as
-// their slot; cubes get a slot in the cube array.
 @(private = "file")
 texture_add :: proc(engine: ^Engine, t: Texture) -> TextureHandle {
 	ts := &engine.texture_system
@@ -609,7 +559,6 @@ texture_is_cube :: proc(engine: ^Engine, t: Texture) -> bool {
 	return backend.image_desc(&engine.vk_ctx, t.image).cube
 }
 
-// Writes the texture's bindless slot: the cube array for cubes, the 2D array otherwise.
 @(private = "file")
 texture_write_slot :: proc(engine: ^Engine, handle: TextureHandle) {
 	t := pool_get(&engine.texture_system.textures, handle)
@@ -620,14 +569,12 @@ texture_write_slot :: proc(engine: ^Engine, handle: TextureHandle) {
 	}
 }
 
-// Bindless cube slot of a cube texture, for SceneData.skybox_cube and friends.
 texture_cube_slot :: proc(engine: ^Engine, handle: TextureHandle) -> CubeIndex {
 	t := pool_get(&engine.texture_system.textures, handle)
 	assert(texture_is_cube(engine, t^), "texture_cube_slot: not a cube texture")
 	return CubeIndex(t.cube_slot)
 }
 
-// The bindless slot a 2D texture's shader reads it through.
 texture_index :: proc(handle: TextureHandle) -> TextureIndex {
 	return TextureIndex(handle.index)
 }

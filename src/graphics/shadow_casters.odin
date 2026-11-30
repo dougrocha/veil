@@ -2,22 +2,16 @@ package graphics
 
 import "core:slice"
 
-// Every shadow caster in the input, built once and filtered per shadow view, so a view doesn't walk
-// and sort every draw. One id per mesh of each live, shadow-casting draw, grouped into one run per
-// mesh (by mesh range, ids in order). Transforms are read from the draw history each frame,
-// so the list only changes with the set of casters: spawns, despawns, model replacements and
-// casts_shadow toggles. Model meshes never change once added, so the mesh pointers stay valid.
 ShadowCasters :: struct {
-	built:  bool, // false before the first build
-	runs:   [dynamic]DrawRun, // ids slice into ids
+	built:  bool,
+	runs:   [dynamic]DrawRun,
 	ids:    [dynamic]u32,
-	bounds: [dynamic]CasterBounds, // parallel to ids, current after sync
+	bounds: [dynamic]CasterBounds,
 }
 
-// The world-space volumes the culling tests check, computed once per frame and shared by every view.
 CasterBounds :: struct {
-	sphere: BoundingSphere, // the draw's
-	aabb:   AABB, // the mesh's
+	sphere: BoundingSphere,
+	aabb:   AABB,
 }
 
 shadow_casters_destroy :: proc(casters: ^ShadowCasters) {
@@ -26,8 +20,6 @@ shadow_casters_destroy :: proc(casters: ^ShadowCasters) {
 	delete(casters.bounds)
 }
 
-// Rebuilds the list when the casters changed since the last recorded frame. Call once per recorded
-// frame, before the draw changes are cleared, shadow passes on or off.
 shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: []DrawChange) {
 	if casters.built && !caster_set_changed(changes) {
 		shadow_casters_update_bounds(casters, view.draws)
@@ -56,11 +48,6 @@ shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: [
 	shadow_casters_update_bounds(casters, view.draws)
 }
 
-// The casters a shadow view draws, temp-allocated, in list order. An id is kept when its draw's
-// bounding sphere and its mesh's AABB both pass at least one of frustums (the culling rules of
-// build_draw_list). skip_near ignores the near plane, for passes that clamp depth (directional
-// cascades). Transparent meshes cast solid shadows, like the rest (as in Bevy; opt out per draw
-// with casts_shadow).
 shadow_casters_filter :: proc(casters: ^ShadowCasters, frustums: []Frustum, skip_near: bool) -> []DrawRun {
 	runs := make([dynamic]DrawRun, 0, len(casters.runs), context.temp_allocator)
 	ids := make([]u32, len(casters.ids), context.temp_allocator)
@@ -83,8 +70,6 @@ shadow_casters_filter :: proc(casters: ^ShadowCasters, frustums: []Frustum, skip
 	return runs[:]
 }
 
-// Whether any change adds, removes or swaps the mesh of a caster. Updates that keep casts_shadow
-// only move one.
 @(private = "file")
 caster_set_changed :: proc(changes: []DrawChange) -> bool {
 	for change in changes {
@@ -93,7 +78,6 @@ caster_set_changed :: proc(changes: []DrawChange) -> bool {
 	return false
 }
 
-// Refreshes every caster's bounds from its draw's current transform, so filtering stays read-only.
 @(private = "file")
 shadow_casters_update_bounds :: proc(casters: ^ShadowCasters, draws: []DrawRecord) {
 	entry := 0

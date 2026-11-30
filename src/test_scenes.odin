@@ -5,7 +5,6 @@ import "core:math/linalg"
 
 import gfx "veil:graphics"
 
-// 4K scanned PBR models with their texture sets.
 load_pbr_showcase :: proc(engine: ^gfx.Engine, world: ^World) {
 	wood_gate_mat := gfx.material_create(
 		engine,
@@ -83,34 +82,26 @@ load_pbr_showcase :: proc(engine: ^gfx.Engine, world: ^World) {
 load_sponza :: proc(engine: ^gfx.Engine, world: ^World) {
 	world.background = gfx.texture_load_cubemap(engine, "assets/textures/StandardCubeMap.png")
 
-	// The file is one mesh with a primitive per material, so splitting primitives is the only way to
-	// get separately pickable pieces. The root node's 0.008 scale brings it to meters.
 	sponza := gfx.model_load_parts(engine, "assets/models/sponza-gltf-pbr/sponza.glb", split_primitives = true)
 	entity_spawn_parts(world, sponza, gfx.transform_create())
 
-	// West end of the atrium, looking down its long (+x) axis.
 	world.active_camera = entity_spawn_camera(world, gfx.camera_create({-9.6, 1.44, 0}, yaw = 0, pitch = 5))
 
-	// No GI, so the arcades rely on ambient to stay readable.
 	world.lights.ambient_light = gfx.AmbientLight {
 		color      = {0.6, 0.7, 1.0, 1},
 		brightness = 0.3,
 	}
-	// Steep sun through the open roof, tilted across the short (z) axis so one arcade is lit
-	// and the gallery columns cast long shadows on the floor.
 	light_spawn_directional(
 		&world.lights,
 		gfx.DirectionalLight {
-			direction               = linalg.normalize(gfx.Vec3{0.2, -1.0, 0.35}),
-			color                   = {1.0, 0.92, 0.8},
-			diffuse_intensity       = 1.2,
-			specular_intensity      = 0.3,
-			// atrium is ~24 m long
+			direction = linalg.normalize(gfx.Vec3{0.2, -1.0, 0.35}),
+			color = {1.0, 0.92, 0.8},
+			diffuse_intensity = 1.2,
+			specular_intensity = 0.3,
 			shadow_maximum_distance = 32.0,
 		},
 	)
 
-	// Fire light above the four wall-mounted torch bowls on the inner columns.
 	torches := [?]gfx.Vec3{{3.9, 1.92, -1.6}, {-4.95, 1.92, -1.6}, {3.9, 1.92, 1.0}, {-4.95, 1.92, 1.0}}
 	for pos in torches {
 		light_spawn_point(
@@ -130,8 +121,6 @@ load_sponza :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// Neon spheres and cubes over a plain floor, dim ambient. The left three carry a matching point light
-// so they light the floor; the right three only emit, so they glow (bloom) without lighting anything.
 load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	NeonShape :: enum {
 		Sphere,
@@ -140,7 +129,7 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	Neon :: struct {
 		name:  string,
 		shape: NeonShape,
-		color: gfx.Vec3, // display color, scaled by NEON_STRENGTH for the HDR emission
+		color: gfx.Vec3,
 		lit:   bool,
 	}
 	NEON_STRENGTH :: 15.0
@@ -154,7 +143,6 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 	xs := [len(neons)]f32{-6, -4, -2, 2, 4, 6}
 
-	// Primitive shapes are cached by size, so each shape is built once and bound to each material.
 	for neon, i in neons {
 		mat := gfx.material_create(engine, neon.name, base_color = {0, 0, 0, 1}, emissive = neon.color * NEON_STRENGTH)
 		model: gfx.ModelHandle
@@ -168,8 +156,6 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 		shape := entity_spawn_model(world, model, gfx.transform_create(translation = pos))
 
 		if !neon.lit do continue
-		// shadow_near is past the shape's extent (cube corner ~0.61) so it clips out of its own
-		// shadow map instead of blocking its light.
 		light := light_spawn_point(
 			&world.lights,
 			gfx.PointLight {
@@ -184,7 +170,6 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 				specular_intensity = 1.0,
 			},
 		)
-		// The light moves with its shape.
 		light_attach_point(world, light, shape)
 	}
 
@@ -204,8 +189,6 @@ load_bloom_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// Transparent meshes in front of opaque ones, overlapping each other at different depths, so the
-// back-to-front order and the depth test against opaque geometry are both visible.
 load_transparency_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	floor_mat := gfx.material_create(
 		engine,
@@ -217,7 +200,6 @@ load_transparency_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	floor := gfx.model_with_material(engine, gfx.primitive_plane(engine, half_size = {12, 12}), floor_mat)
 	entity_spawn_model(world, floor, gfx.transform_create())
 
-	// Opaque shapes behind the glass.
 	solid_mat := gfx.material_create(
 		engine,
 		"transparency_solid",
@@ -275,8 +257,6 @@ load_transparency_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// A cube, a sphere and a tall box on a floor, lit by one point light inside the sphere,
-// so each shadow's shape is easy to read. Drag objects with the gizmo to check the shadow cache.
 load_shadow_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	floor_mat := gfx.material_create(
 		engine,
@@ -303,14 +283,14 @@ load_shadow_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	light_spawn_point(
 		&world.lights,
 		gfx.PointLight {
-			pos                = {0, 0.5, 0}, // sphere center
-			range              = 12,
-			shadow_near        = 0.6, // past the sphere radius (0.5), so the sphere clips out of its own map
-			color              = {1, 1, 1},
-			constant           = 1,
-			linear             = 0.09,
-			quadratic          = 0.032,
-			diffuse_intensity  = 2,
+			pos = {0, 0.5, 0},
+			range = 12,
+			shadow_near = 0.6,
+			color = {1, 1, 1},
+			constant = 1,
+			linear = 0.09,
+			quadratic = 0.032,
+			diffuse_intensity = 2,
 			specular_intensity = 0.5,
 		},
 	)
@@ -322,10 +302,6 @@ load_shadow_test :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// Cornell box, ported from 3DWorld (cornell_box/coll_objs_box.txt). 3DWorld is Z-up; positions are
-// converted as (x, y, z) -> (x, z + 0.9, -y), so the floor top is at y = 0. The front wall is left
-// out so the camera can see in, and the glass sphere is opaque. One spot light under the ceiling
-// points down.
 load_cornell_box :: proc(engine: ^gfx.Engine, world: ^World) {
 	Wall :: struct {
 		name:         string,
@@ -385,12 +361,10 @@ load_cornell_box :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// Capacity stress test: a floor plus cubes and spheres on a 64 x 64 grid, using 4096 entities, and 8 point lights, 4 spots, and 2 suns. Point lights are in a ring over the
-// grid, spots at its corners pointing down, both directional lights cast cascades.
 load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 	GRID :: 64
 	SPACING :: f32(1.25)
-	#assert(GRID * GRID < MAX_ENTITIES) // plus the camera
+	#assert(GRID * GRID < MAX_ENTITIES)
 	half_extent := f32(GRID - 1) * SPACING / 2
 
 	floor_mat := gfx.material_create(engine, "max_floor", base_color = {0.5, 0.5, 0.5, 1}, perceptual_roughness = 0.8)
@@ -401,7 +375,6 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 	)
 	entity_spawn_model(world, floor, gfx.transform_create())
 
-	// One cube and one sphere model per color, bound to the shared base shapes.
 	colors := [?]gfx.Vec3 {
 		{0.9, 0.2, 0.2},
 		{0.2, 0.8, 0.3},
@@ -424,7 +397,6 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 		spheres[i] = gfx.model_with_material(engine, gfx.primitive_sphere(engine, radius = 0.3), mat)
 	}
 
-	// The floor takes one slot, so the last grid cell stays empty.
 	for cell in 0 ..< GRID * GRID - 1 {
 		x, z := cell % GRID, cell / GRID
 		color := (x / 4 + z / 4) % len(colors)
@@ -494,8 +466,6 @@ load_max_instances :: proc(engine: ^gfx.Engine, world: ^World) {
 	}
 }
 
-// Validation: one mesh fills the id budget, so a single GPU cull run spans 32 batches of 1024.
-// The camera takes one entity slot, so the cubes fill the rest of MAX_ENTITIES.
 load_cull_32k_single_run :: proc(engine: ^gfx.Engine, world: ^World) {
 	COUNT :: MAX_ENTITIES - 1
 	mat := gfx.material_create(engine, "cull_single_run", base_color = {0.8, 0.6, 0.3, 1}, perceptual_roughness = 0.5)
@@ -508,20 +478,13 @@ load_cull_32k_single_run :: proc(engine: ^gfx.Engine, world: ^World) {
 	world.active_camera = entity_spawn_camera(world, gfx.camera_create({0, 0, 60}, yaw = -90, pitch = 0))
 }
 
-// Validation: 2048 red cubes in one run across two batches. Every third candidate is culled (x = 500), so
-// each batch holds kept and culled ids, and batch 2 starts on a kept id (1024 % 3 == 1). Visible cubes sit
-// on distinct cells, so a dropped or duplicated id shows as a hole or an extra cube in the image.
-// The double-sided green run follows red, so its pipeline group starts after red's commands.
-// Green and blue share one spot in front of the grid. Each is its own run, so their coplanar winner comes
-// from run order. This image does not observe order within a run. Same-run coplanar pairs can differ in
-// transform or texture, and the ordered match in gpu_cull_validate_frame covers that order.
 load_cull_batch_boundary :: proc(engine: ^gfx.Engine, world: ^World) {
 	red := gfx.model_with_material(
 		engine,
 		gfx.primitive_cube(engine, half_size = {0.2, 0.2, 0.2}),
 		gfx.material_create(engine, "cull_boundary_red", base_color = {0.9, 0.1, 0.1, 1}, perceptual_roughness = 0.5),
 	)
-	for i in 0 ..< 2048 {
+	for i in 0 ..< 2 * gfx.GPU_CULL_BATCH_CANDIDATES {
 		pos := gfx.Vec3{f32(i % 64) * 0.5 - 15.75, f32(i / 64) * 0.5 - 7.75, 0}
 		if i % 3 == 0 do pos = {500, 0, 0}
 		entity_spawn_model(world, red, gfx.transform_create(translation = pos))
@@ -566,7 +529,6 @@ load_cull_validation_lighting :: proc(world: ^World) {
 	}
 }
 
-// Hundreds of deterministic, short-range lights over simple geometry for clustered-culling work.
 load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 	floor_mat := gfx.material_create(engine, "many_lights_floor", base_color = {0.55, 0.55, 0.55, 1})
 	floor := gfx.model_with_material(engine, gfx.primitive_plane(engine, half_size = {12, 12}), floor_mat)

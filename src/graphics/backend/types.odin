@@ -10,10 +10,8 @@ import "../../handles"
 
 MAX_FRAMES_IN_FLIGHT :: 2
 
-// Validation layers cost CPU on every command; release builds pass -define:VEIL_VALIDATION=false.
 VEIL_VALIDATION :: #config(VEIL_VALIDATION, true)
 
-// Timestamp queries per frame slot (GpuTimer).
 MAX_GPU_TIMESTAMPS :: 64
 
 ImageUsage :: enum {
@@ -45,7 +43,7 @@ ImageStateKind :: enum {
 	Transfer_Dst,
 	Present,
 	Shader_Read,
-	General, // compute storage-image read/write
+	General,
 }
 
 BorderColor :: enum {
@@ -71,9 +69,6 @@ LoadOp :: enum u8 {
 	Dont_Care,
 }
 
-// Fifo is vsync and always supported; swapchain_create falls back to it when the surface lacks
-// the requested mode. Mailbox and Immediate don't wait for vblank (Immediate tears), so frame
-// times show the real cost instead of the refresh interval.
 PresentMode :: enum {
 	Fifo,
 	Mailbox,
@@ -92,15 +87,10 @@ Extent3D :: struct {
 	width, height, depth: u32,
 }
 
-// Recording target for GPU commands. Carries the context so calls like image_barrier can
-// look up image state from a handle; its fields are backend-only.
 CommandBuffer :: struct {
 	handle: vk.CommandBuffer,
 	ctx:    ^Context,
 }
-// Recording inside a render pass (draws) or a compute pass (dispatches). Distinct types so a
-// draw can't be recorded in a compute pass, a dispatch in a render pass, or a barrier in either
-// render pass (image_barrier accepts CommandBuffer and ComputeEncoder only).
 RenderEncoder :: distinct CommandBuffer
 ComputeEncoder :: distinct CommandBuffer
 Sampler :: distinct vk.Sampler
@@ -117,15 +107,14 @@ load_op_to_vk :: proc(op: LoadOp) -> vk.AttachmentLoadOp {
 	return .DONT_CARE
 }
 
-// Device capabilities the engine sizes things by.
 Limits :: struct {
 	max_bindless_textures_per_stage: u32,
-	msaa_samples:                    u32, // highest count usable for color + depth
+	msaa_samples:                    u32,
 	max_draw_indirect_count:         u32,
 }
 
 Context :: struct {
-	arena:                           virtual.Arena, // handle pools and the release queue; freed by context_destroy
+	arena:                           virtual.Arena,
 	instance:                        vk.Instance,
 	surface:                         vk.SurfaceKHR,
 	physical_device:                 vk.PhysicalDevice,
@@ -135,16 +124,16 @@ Context :: struct {
 	debug_messenger:                 vk.DebugUtilsMessengerEXT,
 	gfx_queue_fam_idx:               u32,
 	graphics_queue:                  vk.Queue,
-	msaa_samples:                    u32, // highest count usable for color + depth
+	msaa_samples:                    u32,
 	max_draw_indirect_count:         u32,
 	upload_pool:                     vk.CommandPool,
 	max_bindless_textures_per_stage: u32,
 	timeline_semaphore:              vk.Semaphore,
 	frame_sync:                      [MAX_FRAMES_IN_FLIGHT]FrameSync,
-	frame_index:                     u64, // frames submitted; the frame being recorded signals frame_index + 1
+	frame_index:                     u64,
 	images:                          handles.Pool(ImageSlot),
 	buffers:                         handles.Pool(BufferSlot),
 	shaders:                         handles.Pool(ShaderSlot),
 	bindless:                        BindlessTable,
-	pending_releases:                [dynamic]PendingRelease, // destroyed handles awaiting GPU completion
+	pending_releases:                [dynamic]PendingRelease,
 }

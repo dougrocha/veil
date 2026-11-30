@@ -4,8 +4,6 @@ import "core:math"
 import "core:math/linalg"
 import gfx "veil:graphics"
 
-// TODO: redesign the gizmo. The line-based handles look ugly; rethink how they are drawn and picked.
-
 GIZMO_SCREEN_SCALE :: 0.15
 GIZMO_HEAD_LENGTH :: 0.18
 GIZMO_HEAD_WIDTH :: 0.08
@@ -13,6 +11,8 @@ GIZMO_END_ON_THRESHOLD :: 0.94
 GIZMO_HIT_RADIUS_PX :: 9.0
 GIZMO_RING_SEGMENTS :: 48
 GIZMO_RING_SCALE :: 0.9
+GIZMO_RING_GAP :: 0.012
+GIZMO_RING_MIN_RADIUS :: 0.035
 
 GizmoMode :: enum {
 	Translate,
@@ -87,10 +87,9 @@ gizmo_rotation_radius :: proc(cam: gfx.Camera, transform: gfx.Transform, bounds:
 	scale := transform.scale
 	max_scale := max(math.abs(scale.x), math.abs(scale.y), math.abs(scale.z))
 	model_reach := (bounds.radius + linalg.length(bounds.center)) * max_scale
-	// Keep a small screen-space gap while keeping small models' rings close.
 	return min(
 		gizmo_length(cam, transform.translation) * f32(GIZMO_RING_SCALE),
-		max(model_reach + depth * 0.012, depth * 0.035),
+		max(model_reach + depth * f32(GIZMO_RING_GAP), depth * f32(GIZMO_RING_MIN_RADIUS)),
 	)
 }
 
@@ -112,8 +111,6 @@ gizmo_point_segment_distance_sq :: proc(point, a, b: gfx.Vec2) -> f32 {
 	return linalg.dot(delta, delta)
 }
 
-// Parameter of the closest point on an axis line to the mouse ray. Using
-// the same fixed line throughout a drag avoids accumulating mouse deltas.
 gizmo_drag_parameter :: proc(
 	cam: gfx.Camera,
 	axis_origin, axis_direction: gfx.Vec3,
@@ -126,7 +123,6 @@ gizmo_drag_parameter :: proc(
 	ray_origin, ray_dir := gfx.screen_to_world_ray(cam, mouse_pos, viewport)
 	axis_ray_dot := linalg.dot(axis_direction, ray_dir)
 	denominator := 1 - axis_ray_dot * axis_ray_dot
-	// A nearly end-on axis has no stable screen-space movement direction.
 	if denominator < 0.01 do return 0, false
 	from_axis := ray_origin - axis_origin
 	parameter := (linalg.dot(axis_direction, from_axis) - axis_ray_dot * linalg.dot(ray_dir, from_axis)) / denominator
@@ -150,8 +146,6 @@ gizmo_ring_point :: proc(transform: gfx.Transform, axis: GizmoAxis, radius, angl
 	return transform.translation + radius * (first * math.cos(angle) + second * math.sin(angle))
 }
 
-// Clip a ring segment to the camera-facing half. When viewed face-on there
-// is no geometric near side, so use screen up to keep a stable half-ring.
 gizmo_visible_ring_segment :: proc(
 	cam: gfx.Camera,
 	transform: gfx.Transform,
@@ -184,7 +178,6 @@ gizmo_visible_ring_segment :: proc(
 }
 
 gizmo_pick_rotation :: proc(
-	engine: ^gfx.Engine,
 	cam: gfx.Camera,
 	transform: gfx.Transform,
 	bounds: gfx.BoundingSphere,
@@ -217,7 +210,6 @@ gizmo_pick_rotation :: proc(
 	return result
 }
 
-// The radial direction where the mouse ray meets the selected rotation plane.
 gizmo_rotation_radial :: proc(
 	cam: gfx.Camera,
 	center, axis: gfx.Vec3,
@@ -304,7 +296,6 @@ gizmo_draw_rotation :: proc(
 }
 
 gizmo_pick_translation :: proc(
-	engine: ^gfx.Engine,
 	cam: gfx.Camera,
 	transform: gfx.Transform,
 	mouse_pos, viewport: gfx.Vec2,
@@ -379,165 +370,142 @@ gizmo_draw_translation :: proc(
 	}
 }
 
-// Editor state for manipulating the selected entity. The zero value is translate mode in
-// world space with no active axis.
-GizmoController :: struct {
-	mode:                                    GizmoMode,
-	space:                                   GizmoSpace, // translate only
-	active_axis:                             GizmoAxis,
-	dragging:                                bool,
+TranslateDrag :: struct {
+	origin, direction: gfx.Vec3,
+	start_parameter:   f32,
+}
 
-	// Drag state, only meaningful while dragging.
-	drag_origin, drag_direction:             gfx.Vec3,
-	drag_start_parameter:                    f32, // translate
-	drag_start_radial, drag_previous_radial: gfx.Vec3, // rotate
-	drag_sweep_angle:                        f32, // rotate
+RotateDrag :: struct {
+	origin, axis:                  gfx.Vec3,
+	start_radial, previous_radial: gfx.Vec3,
+	sweep_angle:                   f32,
+}
+
+GizmoDrag :: union {
+	TranslateDrag,
+	RotateDrag,
+}
+
+GizmoController :: struct {
+	mode:        GizmoMode,
+	space:       GizmoSpace,
+	active_axis: GizmoAxis,
+	drag:        GizmoDrag,
+}
+
+gizmo_dragging :: proc(gc: GizmoController) -> bool {
+	return gc.drag != nil
 }
 
 gizmo_set_mode :: proc(gc: ^GizmoController, mode: GizmoMode) {
-	gc.dragging = false
+	gc.drag = nil
 	gc.active_axis = .None
 	gc.mode = mode
 }
 
-// Toggles world/local translation. Does nothing in rotate mode.
 gizmo_toggle_space :: proc(gc: ^GizmoController) {
 	if gc.mode != .Translate do return
-	gc.dragging = false
+	gc.drag = nil
 	gc.active_axis = .None
 	gc.space = .Local if gc.space == .World else .World
 }
 
-// Stops an in-progress drag, leaving the highlighted axis as is.
 gizmo_cancel :: proc(gc: ^GizmoController) {
-	gc.dragging = false
+	gc.drag = nil
 }
 
-// Picks an axis of the selected entity's gizmo and starts dragging it. Returns false when
-// nothing was hit (or nothing is selected), so the caller can fall back to selecting an object.
 gizmo_mouse_down :: proc(
 	gc: ^GizmoController,
-	engine: ^gfx.Engine,
 	world: ^World,
 	cam: gfx.Camera,
-	mouse_pos: gfx.Vec2,
+	mouse_pos, viewport: gfx.Vec2,
+	bounds: gfx.BoundingSphere,
 ) -> bool {
-	viewport := gfx.render_viewport(engine)
 	axis: GizmoAxis = .None
 	if entity_alive(world, world.selected) {
 		transform := entity_world_transform(world, world.selected)
 		if gc.mode == .Translate {
-			axis = gizmo_pick_translation(engine, cam, transform, mouse_pos, viewport, gc.space)
+			axis = gizmo_pick_translation(cam, transform, mouse_pos, viewport, gc.space)
 		} else {
-			bounds := gizmo_bounds(engine, world, world.selected)
-			axis = gizmo_pick_rotation(engine, cam, transform, bounds, mouse_pos, viewport)
+			axis = gizmo_pick_rotation(cam, transform, bounds, mouse_pos, viewport)
 		}
 	}
 
-	if axis == .None {
-		gc.dragging = false
-		gc.active_axis = .None
-		return false
-	}
-
+	gc.drag = nil
 	gc.active_axis = axis
+	if axis == .None do return false
+
 	selected := entity_world_transform(world, world.selected)
-	gc.drag_origin = selected.translation
+	origin := selected.translation
 	if gc.mode == .Translate {
-		gc.drag_direction = gizmo_translation_axis_direction(selected, axis, gc.space)
-		gc.drag_start_parameter, gc.dragging = gizmo_drag_parameter(
-			cam,
-			gc.drag_origin,
-			gc.drag_direction,
-			mouse_pos,
-			viewport,
-		)
+		direction := gizmo_translation_axis_direction(selected, axis, gc.space)
+		if start, ok := gizmo_drag_parameter(cam, origin, direction, mouse_pos, viewport); ok {
+			gc.drag = TranslateDrag{origin, direction, start}
+		}
 	} else {
-		gc.drag_direction = gizmo_axis_direction(selected, axis)
-		gc.drag_previous_radial, gc.dragging = gizmo_rotation_radial(
-			cam,
-			gc.drag_origin,
-			gc.drag_direction,
-			mouse_pos,
-			viewport,
-		)
-		if gc.dragging {
-			gc.drag_start_radial = gc.drag_previous_radial
-			gc.drag_sweep_angle = 0
+		normal := gizmo_axis_direction(selected, axis)
+		if radial, ok := gizmo_rotation_radial(cam, origin, normal, mouse_pos, viewport); ok {
+			gc.drag = RotateDrag{origin, normal, radial, radial, 0}
 		}
 	}
 	return true
 }
 
-// Applies an in-progress drag to the selected entity. Does nothing when not dragging.
-gizmo_mouse_move :: proc(
-	gc: ^GizmoController,
-	engine: ^gfx.Engine,
-	world: ^World,
-	cam: gfx.Camera,
-	mouse_pos: gfx.Vec2,
-) {
-	viewport := gfx.render_viewport(engine)
-	if !gc.dragging do return
+gizmo_mouse_move :: proc(gc: ^GizmoController, world: ^World, cam: gfx.Camera, mouse_pos, viewport: gfx.Vec2) {
+	if gc.drag == nil do return
 	handle := world.selected
-	// Destroying the selected entity ends the drag.
 	if !entity_alive(world, handle) {
-		gc.dragging = false
+		gc.drag = nil
 		return
 	}
 	transform := entity_world_transform(world, handle)
 
-	if gc.mode == .Translate {
-		parameter, ok := gizmo_drag_parameter(cam, gc.drag_origin, gc.drag_direction, mouse_pos, viewport)
+	switch &d in gc.drag {
+	case TranslateDrag:
+		parameter, ok := gizmo_drag_parameter(cam, d.origin, d.direction, mouse_pos, viewport)
 		if !ok do return
-		transform.translation = gc.drag_origin + gc.drag_direction * (parameter - gc.drag_start_parameter)
+		transform.translation = d.origin + d.direction * (parameter - d.start_parameter)
 		entity_set_world_transform(world, handle, transform)
-		return
+	case RotateDrag:
+		radial, ok := gizmo_rotation_radial(cam, d.origin, d.axis, mouse_pos, viewport)
+		if !ok do return
+		angle := math.atan2(
+			linalg.dot(d.axis, linalg.cross(d.previous_radial, radial)),
+			linalg.dot(d.previous_radial, radial),
+		)
+		step := linalg.quaternion_angle_axis_f32(angle, d.axis)
+		transform.rotation = linalg.normalize(step * transform.rotation)
+		entity_set_world_transform(world, handle, transform)
+		d.sweep_angle += angle
+		if d.sweep_angle >= 2 * math.PI do d.sweep_angle -= 2 * math.PI
+		if d.sweep_angle <= -2 * math.PI do d.sweep_angle += 2 * math.PI
+		d.previous_radial = radial
 	}
-
-	radial, ok := gizmo_rotation_radial(cam, gc.drag_origin, gc.drag_direction, mouse_pos, viewport)
-	if !ok do return
-	angle := math.atan2(
-		linalg.dot(gc.drag_direction, linalg.cross(gc.drag_previous_radial, radial)),
-		linalg.dot(gc.drag_previous_radial, radial),
-	)
-	step := linalg.quaternion_angle_axis_f32(angle, gc.drag_direction)
-	transform.rotation = linalg.normalize(step * transform.rotation)
-	entity_set_world_transform(world, handle, transform)
-	gc.drag_sweep_angle += angle
-	if gc.drag_sweep_angle >= 2 * math.PI do gc.drag_sweep_angle -= 2 * math.PI
-	if gc.drag_sweep_angle <= -2 * math.PI do gc.drag_sweep_angle += 2 * math.PI
-	gc.drag_previous_radial = radial
 }
 
 gizmo_mouse_up :: proc(gc: ^GizmoController) {
-	gc.dragging = false
+	gc.drag = nil
 }
 
-// Queues the gizmo for the selected entity into this frame's debug lines. No-op without a selection.
-gizmo_draw :: proc(gc: ^GizmoController, engine: ^gfx.Engine, overlay: ^gfx.Overlay, world: ^World, cam: gfx.Camera) {
+gizmo_draw :: proc(
+	gc: ^GizmoController,
+	overlay: ^gfx.Overlay,
+	world: ^World,
+	cam: gfx.Camera,
+	bounds: gfx.BoundingSphere,
+) {
 	if !entity_alive(world, world.selected) do return
 	transform := entity_world_transform(world, world.selected)
-	if gc.mode == .Translate {
-		gizmo_draw_translation(overlay, cam, transform, gc.active_axis, gc.dragging, gc.space)
-	} else {
-		gizmo_draw_rotation(
-			overlay,
-			cam,
-			transform,
-			gizmo_bounds(engine, world, world.selected),
-			gc.active_axis,
-			gc.dragging,
-			gc.drag_start_radial,
-			gc.drag_sweep_angle,
-		)
+	switch d in gc.drag {
+	case nil:
+		if gc.mode == .Translate {
+			gizmo_draw_translation(overlay, cam, transform, gc.active_axis, false, gc.space)
+		} else {
+			gizmo_draw_rotation(overlay, cam, transform, bounds, gc.active_axis)
+		}
+	case TranslateDrag:
+		gizmo_draw_translation(overlay, cam, transform, gc.active_axis, true, gc.space)
+	case RotateDrag:
+		gizmo_draw_rotation(overlay, cam, transform, bounds, gc.active_axis, true, d.start_radial, d.sweep_angle)
 	}
-}
-
-// The rotation rings' size: the model's bounds, or a unit sphere for an entity without one.
-@(private = "file")
-gizmo_bounds :: proc(engine: ^gfx.Engine, world: ^World, h: EntityHandle) -> gfx.BoundingSphere {
-	e := entity_get(world, h)
-	if .Renderable not_in e.flags do return {radius = 1}
-	return gfx.model_bounds(engine, e.model)
 }

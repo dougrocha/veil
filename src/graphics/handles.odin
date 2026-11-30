@@ -2,7 +2,6 @@ package graphics
 
 import "../handles"
 
-// The pool lives in its own package so the backend can use it too; these keep graphics call sites short.
 Index :: handles.Index
 Generation :: handles.Generation
 Handle :: handles.Handle

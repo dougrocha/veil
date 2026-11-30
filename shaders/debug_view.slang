@@ -22,12 +22,12 @@ VSOutput vertex_main(uint vertex_index : SV_VertexID) {
 float3 face_dir(uint face, float2 uv) {
     uv.y = -uv.y;
     switch (face) {
-        case 0: return normalize(float3( 1.0,  uv.y,  uv.x)); // +X
-        case 1: return normalize(float3(-1.0,  uv.y, -uv.x)); // -X
-        case 2: return normalize(float3( uv.x,  1.0,  uv.y)); // +Y
-        case 3: return normalize(float3( uv.x, -1.0,  uv.y)); // -Y
-        case 4: return normalize(float3( uv.x,  uv.y,  1.0)); // +Z
-        default: return normalize(float3(-uv.x,  uv.y, -1.0)); // -Z
+        case 0: return normalize(float3( 1.0,  uv.y,  uv.x));
+        case 1: return normalize(float3(-1.0,  uv.y, -uv.x));
+        case 2: return normalize(float3( uv.x,  1.0,  uv.y));
+        case 3: return normalize(float3( uv.x, -1.0,  uv.y));
+        case 4: return normalize(float3( uv.x,  uv.y,  1.0));
+        default: return normalize(float3(-uv.x,  uv.y, -1.0));
     }
 }
 

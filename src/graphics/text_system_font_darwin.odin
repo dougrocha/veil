@@ -4,11 +4,6 @@ package graphics
 
 import "core:strings"
 
-// Asks CoreText for whatever the OS currently uses as its UI font (SF Pro on
-// modern macOS) and resolves it to a file path stb_truetype can read, instead of
-// guessing at well-known paths. Returns ok = false if the lookup fails, and the
-// caller falls back to DEFAULT_SYSTEM_FONT_CANDIDATES.
-//
 // SFNS.ttf is a variable font; stb_truetype ignores the variation axes and bakes
 // the default instance, which is the regular weight.
 

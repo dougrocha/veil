@@ -3,21 +3,20 @@ package backend
 import vk "vendor:vulkan"
 
 AttachmentInfo :: struct {
-	image: Image, // zero handle = no attachment
+	image: Image,
 	layer: u32,
 	mip:   u32,
 }
 
 PassConfig :: struct {
 	color:       AttachmentInfo,
-	resolve:     AttachmentInfo, // no image = no MSAA resolve
-	depth:       AttachmentInfo, // no image = no depth attachment
+	resolve:     AttachmentInfo,
+	depth:       AttachmentInfo,
 	clear_color: [4]f32,
 	load_op:     LoadOp,
 	store_depth: bool,
 }
 
-// Attachments must already be in their attachment states; passes_record owns frame-resource layouts.
 begin_render_pass :: proc(cmd: CommandBuffer, config: PassConfig) -> RenderEncoder {
 	color_attach_info: vk.RenderingAttachmentInfo
 	if config.color.image != {} {

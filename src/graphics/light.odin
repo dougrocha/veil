@@ -1,8 +1,5 @@
 package graphics
 
-import "core:log"
-import "core:math/linalg"
-
 @(shader_shared)
 MAX_POINT_LIGHTS :: 512
 @(shader_shared)
@@ -46,7 +43,6 @@ GpuSpotLight :: struct #max_field_align(16) {
 	intensity:       Vec4,
 }
 
-// CPU world state. The renderer uploads it and caches derived shadow data separately.
 LightData :: struct {
 	ambient_light:           AmbientLight,
 	point_lights:            [MAX_POINT_LIGHTS]PointLight,

@@ -4,10 +4,9 @@ import "core:log"
 
 import vk "vendor:vulkan"
 
-// One query pool per frame slot, so a slot's results are read only after its fence has passed.
 GpuTimer :: struct {
 	pools:      [MAX_FRAMES_IN_FLIGHT]vk.QueryPool,
-	written:    [MAX_FRAMES_IN_FLIGHT]u32, // timestamps recorded into each slot's last submission
+	written:    [MAX_FRAMES_IN_FLIGHT]u32,
 	period_ns:  f64,
 	valid_mask: u64,
 	supported:  bool,
@@ -49,8 +48,6 @@ gpu_timer_destroy :: proc(ctx: ^Context, timer: ^GpuTimer) {
 	timer^ = {}
 }
 
-// Reads the slot's previous submission as milliseconds on the GPU clock. Call after the slot's
-// frame fence has been waited on. Returns 0 when there is nothing to read.
 gpu_timer_read :: proc(ctx: ^Context, timer: ^GpuTimer, slot: int, out_ms: []f64) -> int {
 	count := min(int(timer.written[slot]), len(out_ms))
 	if !timer.supported || count == 0 do return 0
@@ -74,14 +71,12 @@ gpu_timer_read :: proc(ctx: ^Context, timer: ^GpuTimer, slot: int, out_ms: []f64
 	return count
 }
 
-// Resets the slot's queries at the start of its command buffer.
 gpu_timer_reset :: proc(cmd: CommandBuffer, timer: ^GpuTimer, slot: int) {
 	timer.written[slot] = 0
 	if !timer.supported do return
 	vk.CmdResetQueryPool(cmd.handle, timer.pools[slot], 0, MAX_GPU_TIMESTAMPS)
 }
 
-// Writes a timestamp once all prior work completes. Returns false when out of queries or unsupported.
 gpu_timer_write :: proc(cmd: CommandBuffer, timer: ^GpuTimer, slot: int) -> (index: u32, ok: bool) {
 	if !timer.supported || timer.written[slot] >= MAX_GPU_TIMESTAMPS do return 0, false
 	index = timer.written[slot]

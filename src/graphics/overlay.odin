@@ -3,7 +3,6 @@ package graphics
 import "backend"
 import "core:mem"
 
-// Tested = depth-tested lines, Sector = filled triangles, On_Top = drawn over everything.
 LineBatch :: enum {
 	Tested,
 	Sector,
@@ -15,7 +14,7 @@ LineBatch :: enum {
 Overlay :: struct {
 	lines:       [LineBatch][dynamic]LineVertex,
 	ui:          map[u32][dynamic]UIVertex,
-	// Atlases in first-use order. Map iteration order is unspecified, and draw order decides which text is on top.
+	// Odin map iteration order is unspecified, and draw order decides which text is on top.
 	ui_order:    [dynamic]u32,
 	debug_views: [dynamic]DebugViewRequest,
 	allocator:   mem.Allocator,
@@ -32,7 +31,6 @@ OverlayDebugView :: struct {
 	clip: Rect2D,
 }
 
-// Clamped to buffer capacities; dropped_* count what didn't fit.
 OverlayPass :: struct {
 	lines:               [LineBatch][]LineVertex,
 	ui:                  []OverlayUIBatch,
@@ -54,14 +52,12 @@ UploadedUIBatch :: struct {
 	count:         u32,
 }
 
-// This frame's vertices as GPU addresses, read by record_lines and record_overlay.
 UploadedOverlay :: struct {
 	lines:       [LineBatch]UploadedLineBatch,
 	ui:          []UploadedUIBatch,
 	debug_views: []OverlayDebugView,
 }
 
-// Starts an empty overlay for one tick of game code.
 overlay_make :: proc(allocator := context.temp_allocator) -> Overlay {
 	o := Overlay {
 		allocator = allocator,
@@ -73,13 +69,11 @@ overlay_make :: proc(allocator := context.temp_allocator) -> Overlay {
 	return o
 }
 
-// Appends one line segment to the Tested batch, or to On_Top when on_top is set.
 overlay_line :: proc(o: ^Overlay, from, to: Vec3, color: Vec4, on_top := false) {
 	batch := &o.lines[.On_Top] if on_top else &o.lines[.Tested]
 	append(batch, LineVertex{position = from, color = color}, LineVertex{position = to, color = color})
 }
 
-// Appends one filled triangle to the Sector batch.
 overlay_sector_triangle :: proc(o: ^Overlay, a, b, c: Vec3, color: Vec4) {
 	append(
 		&o.lines[.Sector],
@@ -89,8 +83,6 @@ overlay_sector_triangle :: proc(o: ^Overlay, a, b, c: Vec3, color: Vec4) {
 	)
 }
 
-// One batch per font atlas, keyed by the atlas's bindless texture index, so multiple
-// fonts/sizes in one frame don't clobber each other's vertices.
 overlay_ui_batch :: proc(o: ^Overlay, atlas: u32) -> ^[dynamic]UIVertex {
 	if atlas not_in o.ui {
 		o.ui[atlas] = make([dynamic]UIVertex, o.allocator)
@@ -105,14 +97,10 @@ overlay_texture_view :: proc(o: ^Overlay, texture: TextureHandle, rect: Rect2D) 
 	append(&o.debug_views, DebugViewRequest{mode = .Texture_2D, index = u32(texture.index), rect = rect})
 }
 
-// Shows a shadow layer in a screen-space pixel rect for this frame.
-// Requests past MAX_DEBUG_VIEWS are dropped.
 overlay_shadow_view :: proc(o: ^Overlay, mode: DebugViewMode, index, face: u32, rect: Rect2D) {
 	append(&o.debug_views, DebugViewRequest{mode = mode, index = index, face = face, rect = rect})
 }
 
-// Clamps game geometry to buffer capacities and clips debug views to the target.
-// The cluster heatmap view is generated here and always goes last.
 overlay_pass_build :: proc(o: ^Overlay, settings: RenderSettings, extent: Extent2D) -> OverlayPass {
 	pass: OverlayPass
 	views := make([dynamic]OverlayDebugView, context.temp_allocator)
@@ -143,7 +131,6 @@ overlay_pass_build :: proc(o: ^Overlay, settings: RenderSettings, extent: Extent
 				pass.dropped_debug_views += 1
 				continue
 			}
-			// Clip to the target; a zero-size or off-screen scissor is invalid.
 			x0, y0 := max(i64(req.rect.offset.x), 0), max(i64(req.rect.offset.y), 0)
 			x1 := min(i64(req.rect.offset.x) + i64(req.rect.extent.x), i64(extent.width))
 			y1 := min(i64(req.rect.offset.y) + i64(req.rect.extent.y), i64(extent.height))
@@ -173,7 +160,6 @@ overlay_pass_build :: proc(o: ^Overlay, settings: RenderSettings, extent: Extent
 	return pass
 }
 
-// Writes this frame's vertices into the per-slot buffers. An atlas's UI buffers are created on first use.
 overlay_upload :: proc(ctx: ^backend.Context, lr: ^LineRenderer, ur: ^UIRenderer, p: ^OverlayPass) -> UploadedOverlay {
 	uploaded := UploadedOverlay {
 		debug_views = p.debug_views,
@@ -207,7 +193,6 @@ overlay_upload :: proc(ctx: ^backend.Context, lr: ^LineRenderer, ur: ^UIRenderer
 	return uploaded
 }
 
-// Draws each non-empty line batch with its own pipeline.
 record_lines :: proc(r: ^Recorder, encoder: backend.RenderEncoder) {
 	kinds := [LineBatch]PipelineKind {
 		.Tested = .Debug_Line,
@@ -230,7 +215,6 @@ record_lines :: proc(r: ^Recorder, encoder: backend.RenderEncoder) {
 	}
 }
 
-// Draws debug views, then UI, over the tonemapped draw target.
 record_overlay :: proc(r: ^Recorder, _: ^OverlayPass) {
 	if len(r.overlay.debug_views) > 0 {
 		encoder := backend.begin_render_pass(
@@ -239,7 +223,6 @@ record_overlay :: proc(r: ^Recorder, _: ^OverlayPass) {
 		)
 		backend.pipeline_bind(encoder, rec_pipeline(r, .Debug_View))
 		for view in r.overlay.debug_views {
-			// Viewport keeps the full rect so a clipped view is cropped, not squashed.
 			backend.pipeline_set_viewport(
 				encoder,
 				f32(view.rect.extent.x),

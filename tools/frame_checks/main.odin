@@ -22,12 +22,14 @@ main :: proc() {
 	check_main_pass_choice()
 	check_overlay_counters()
 	check_pool_nil()
+	check_history_sync()
+	check_pick_ray()
+	check_gpu_cull_compare()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare",
 	)
 }
 
-// frame_build's outputs and the counters planned from its pass list.
 Built :: struct {
 	passes:   []gfx.Pass,
 	uploads:  gfx.FrameUploads,
@@ -38,7 +40,7 @@ Built :: struct {
 build_frame :: proc(input: gfx.FrameInput) -> Built {
 	b: Built
 	b.passes, b.uploads, b.plan = gfx.frame_build(input)
-	b.counters = gfx.passes_counters(b.passes, &b.plan)
+	b.counters = gfx.passes_counters(b.passes, &b.plan, &b.uploads.layout)
 	return b
 }
 
@@ -49,7 +51,6 @@ find_shadow :: proc(passes: []gfx.Pass, atlas: gfx.ShadowAtlasKind) -> (gfx.Shad
 	return {}, false
 }
 
-// The pass kinds in list order, for example "main bloom tonemap overlay".
 pass_order :: proc(passes: []gfx.Pass) -> string {
 	names := make([dynamic]string, context.temp_allocator)
 	for pass in passes {
@@ -189,7 +190,6 @@ check_cull_batches :: proc() {
 	assert(few_ids.overflow)
 }
 
-// A frame with main and shadow views culls in one pass: main first, shadows over one shared candidate range.
 check_cull_pass :: proc() {
 	history: gfx.DrawHistory
 	gfx.draw_history_create(&history)
@@ -252,7 +252,6 @@ check_cull_pass :: proc() {
 		budget = {instance_ids = 64, indirect_commands = 64},
 		cull_readback = true,
 	}
-	// Main's 3 candidates, the 3 shared casters, and 10 shadow views (4 cascades, 6 cube faces).
 	built := build_frame(input)
 	assert(pass_order(built.passes) == "cull shadow:2d shadow:cube clusters main bloom tonemap overlay")
 	cull, has_cull := gfx.pass_find(built.passes, gfx.CullPass)
@@ -265,13 +264,11 @@ check_cull_pass :: proc() {
 	assert(upload.runs[0].first_candidate == 0 && upload.runs[0].first_output == 0 && upload.runs[0].view_index == 0)
 	assert(len(upload.candidates) == int(cull.main_candidates) + len(casters.ids), "casters are uploaded once")
 	assert(len(upload.runs) == 11 && len(upload.views) == 11)
-	// Main, then the cascades (directional: near plane skipped), then the cube faces.
 	cascades_end := 1 + gfx.SHADOW_MAP_CASCADE_COUNT
 	assert(upload.views[0].skip_near == 0)
 	for view in upload.views[1:cascades_end] do assert(view.skip_near == 1)
 	for view in upload.views[cascades_end:] do assert(view.skip_near == 0)
 
-	// Every batch belongs to one view, and no two batches share an output.
 	claimed := make([]bool, len(upload.runs), context.temp_allocator)
 	used := make([]bool, 64, context.temp_allocator)
 	claim :: proc(
@@ -311,11 +308,8 @@ check_cull_pass :: proc() {
 	for c in claimed do assert(c)
 	assert(view_index == 11 && shadow_candidates == 30)
 	assert(built.counters.shadow_views == 10 && built.counters.indirect_calls == 11 && built.counters.draw_calls == 11)
-	// Candidate counts are main's only: gpu_visible reads back main's commands.
 	assert(built.counters.candidate_instances == cull.main_candidates)
 
-	// Outputs overflow the id budget while the candidates fit, or the batches overflow the command budget: main
-	// and every shadow view go back to the CPU.
 	for budget in ([2]gfx.FrameBudget{{6, 64}, {64, 7}}) {
 		input.budget = budget
 		fallback := build_frame(input)
@@ -463,7 +457,7 @@ check_packet_settings :: proc() {
 	assert(first.counters == gfx.FrameCounters{shadow_views = 6} && second.counters == first.counters)
 	assert(first.uploads.scene == second.uploads.scene)
 	assert(len(first.plan.views) == 6 && len(second.plan.views) == 6)
-	shadow_2d, has_2d := find_shadow(first.passes, .Atlas_2D)
+	_, has_2d := find_shadow(first.passes, .Atlas_2D)
 	shadow_cube, has_cube := find_shadow(first.passes, .Cube)
 	assert(!has_2d && has_cube && len(shadow_cube.views) == 6)
 	assert(
@@ -505,7 +499,6 @@ check_packet_settings :: proc() {
 	assert(first_bloom^ == second_bloom^ && first_tonemap^ == second_tonemap^)
 	assert(history.high == 0 && len(history.changes) == 0 && history.dirty[0][0] == 0 && cache == gfx.ShadowCache{})
 
-	// Execution order: particles, shadows, clusters, then the always-present tail.
 	assert(pass_order(first.passes) == "shadow:cube clusters main bloom tonemap overlay")
 
 	packet.settings.gpu_cull = false
@@ -570,7 +563,6 @@ check_packet_settings :: proc() {
 	assert(small_tonemap.size == [2]u32{320, 180})
 }
 
-// The bloom and tonemap passes must agree on the level count: strength is divided by it.
 check_post_levels :: proc() {
 	targets := gfx.TargetInfo {
 		extent       = {1280, 720},
@@ -590,7 +582,6 @@ check_post_levels :: proc() {
 	assert(bloom.levels == 1 && tonemap.bloom_strength == post.bloom_strength)
 }
 
-// Main and Overlay must declare both atlases readable so they stay valid when the shadow passes are skipped.
 check_pass_uses :: proc() {
 	has_use :: proc(uses: []gfx.PassUse, use: gfx.PassUse) -> bool {
 		for u in uses do if u == use do return true
@@ -609,8 +600,6 @@ check_pass_uses :: proc() {
 	)
 }
 
-// One opaque mesh in the scene: the main pass takes the GPU path when it fits the budget and falls back to
-// the CPU list when it does not.
 check_main_pass_choice :: proc() {
 	history: gfx.DrawHistory
 	gfx.draw_history_create(&history)
@@ -662,7 +651,6 @@ check_main_pass_choice :: proc() {
 	cull_pass, _ = gfx.pass_find(build_frame(input).passes, gfx.CullPass)
 	assert(!cull_pass.readback)
 
-	// Too small for the cull layout: falls back to the CPU list, which then draws what fits.
 	input.cull_readback = true
 	input.budget = {
 		instance_ids      = 1,
@@ -687,7 +675,6 @@ check_main_pass_choice :: proc() {
 	assert(is_cpu && !has_cull && cpu_main.draws_visible == 1)
 }
 
-// Overlay draws and drops flow into the frame counters next to the main pass's.
 check_overlay_counters :: proc() {
 	o := gfx.overlay_make()
 	gfx.overlay_line(&o, {0, 0, 0}, {1, 0, 0}, {1, 1, 1, 1})
@@ -701,13 +688,15 @@ check_overlay_counters :: proc() {
 	plan := gfx.ShadowPlan {
 		views_cached = 2,
 	}
-	counters := gfx.passes_counters({main, overlay}, &plan)
-	assert(overlay.draw_calls == 3)
+	layout := gfx.FrameLayout {
+		dropped_runs = 4,
+	}
+	counters := gfx.passes_counters({main, overlay}, &plan, &layout)
+	assert(overlay.draw_calls == 3 && counters.dropped_runs == 4)
 	assert(counters.draw_calls == 6 && counters.indirect_calls == 1 && counters.triangles == 12)
 	assert(counters.shadow_views_cached == 2 && counters.shadow_views == 0)
 }
 
-// A point light whose shadow faces lost casters to the budget must stay uncached, so it renders again.
 check_shadow_overflow_commit :: proc() {
 	history: gfx.DrawHistory
 	gfx.draw_history_create(&history)
@@ -767,6 +756,8 @@ check_shadow_overflow_commit :: proc() {
 	input.budget = {}
 	starved := build_frame(input)
 	assert(starved.plan.dropped_point[0] && starved.uploads.layout.dropped_runs > 0)
+	assert(starved.counters.dropped_runs == u32(starved.uploads.layout.dropped_runs))
+	assert(fitting.counters.dropped_runs == 0)
 	gfx.shadow_cache_commit(&cache, &starved.plan, &lights)
 	assert(!cache.point[0].valid)
 	assert(len(build_frame(input).plan.views) == 6)
@@ -780,7 +771,6 @@ check_pool_nil :: proc() {
 	defer handles.pool_destroy(&pool)
 	handles.pool_set_nil(&pool, Item{value = 7})
 
-	// The zero handle reads as the nil value, and pool_set_nil changes it.
 	assert(handles.pool_get(&pool, {}).value == 7)
 	handles.pool_set_nil(&pool, Item{value = 9})
 	assert(handles.pool_get(&pool, {}).value == 9)
@@ -788,14 +778,12 @@ check_pool_nil :: proc() {
 	assert(!handles.pool_is_valid(&pool, {}))
 	assert(handles.pool_live_count(&pool) == 0 && handles.pool_capacity(&pool) == 2)
 
-	// Slot 0 is never handed out, and max_capacity slots stay usable.
 	a := handles.pool_alloc(&pool, Item{value = 1})
 	b := handles.pool_alloc(&pool, Item{value = 2})
 	assert(a.index == 1 && b.index == 2 && handles.pool_is_full(&pool))
 	assert(handles.pool_live_count(&pool) == 2)
 	assert(handles.pool_get(&pool, a).value == 1 && handles.pool_get(&pool, {}).value == 7)
 
-	// A freed handle is no longer valid (pool_get on it asserts), and the slot is reused.
 	handles.pool_free(&pool, a)
 	assert(!handles.pool_is_valid(&pool, a) && handles.pool_live_count(&pool) == 1)
 	c := handles.pool_alloc(&pool, Item{value = 3})
@@ -803,4 +791,98 @@ check_pool_nil :: proc() {
 	handles.pool_free(&pool, b)
 	handles.pool_free(&pool, c)
 	assert(handles.pool_live_count(&pool) == 0)
+}
+
+check_history_sync :: proc() {
+	history: gfx.DrawHistory
+	gfx.draw_history_create(&history)
+	defer gfx.draw_history_destroy(&history)
+	models := gfx.pool_init(2, gfx.Model)
+	defer gfx.pool_destroy(&models)
+	a := gfx.pool_alloc(&models, gfx.Model{bounds = {radius = 1}})
+	b := gfx.pool_alloc(&models, gfx.Model{bounds = {radius = 2}})
+	identity := gfx.Mat4x4(1)
+	moved := linalg.matrix4_translate_f32({5, 0, 0})
+
+	gfx.draw_history_sync(
+		&history,
+		&models,
+		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
+	)
+	assert(len(history.changes) == 2 && history.changes[0].kind == .Spawn && history.high == 4)
+	assert(history.records[3].bounds.radius == 1)
+	for slot in history.dirty do assert(slot[0] == 0b1001)
+	clear(&history.changes)
+
+	gfx.draw_history_sync(
+		&history,
+		&models,
+		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
+	)
+	assert(len(history.changes) == 0)
+
+	gfx.draw_history_sync(
+		&history,
+		&models,
+		{{id = 0, model = a, world = moved}, {id = 3, model = b, world = identity}},
+	)
+	assert(len(history.changes) == 2)
+	assert(history.changes[0].kind == .Update && history.changes[0].new.bounds.center == {5, 0, 0})
+	assert(history.changes[1].kind == .Replace && history.records[3].bounds.radius == 2)
+	clear(&history.changes)
+
+	gfx.draw_history_sync(&history, &models, {{id = 0, model = a, world = moved}})
+	assert(len(history.changes) == 1 && history.changes[0].kind == .Despawn && history.changes[0].id == 3)
+	assert(history.records[3].model == gfx.INVALID_MODEL)
+}
+
+check_pick_ray :: proc() {
+	models := gfx.pool_init(1, gfx.Model)
+	defer gfx.pool_destroy(&models)
+	model := gfx.Model {
+		meshes = make([dynamic]gfx.Mesh),
+		bounds = {radius = 2},
+	}
+	defer delete(model.meshes)
+	positions := []gfx.Vec3{{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}}
+	indices := []u32{0, 1, 2}
+	append(&model.meshes, gfx.Mesh{positions = positions, indices = indices})
+	quad := gfx.pool_alloc(&models, model)
+	draws := []gfx.DrawRecord {
+		{},
+		{model = quad, bounds = model.bounds, world = linalg.matrix4_translate_f32({0, 0, -10})},
+		{model = quad, bounds = model.bounds, world = linalg.matrix4_translate_f32({0, 0, -4})},
+		{model = quad, bounds = model.bounds, world = linalg.matrix4_translate_f32({8, 0, -4})},
+	}
+	id, hit := gfx.pick_ray(draws, &models, {0, 0, 0}, {0, 0, -1})
+	assert(hit && id == 2)
+	_, hit = gfx.pick_ray(draws, &models, {0, 0, 0}, {0, 0, 1})
+	assert(!hit)
+}
+
+check_gpu_cull_compare :: proc() {
+	mesh := gfx.Mesh {
+		index_count = 3,
+		material = {index = 2, generation = 1},
+	}
+	candidates := []u32{1, 2, 3}
+	visible := []u32{1, 3}
+	candidate_runs := []gfx.DrawRun{{mesh = &mesh, ids = candidates}}
+	cpu_runs := []gfx.DrawRun{{mesh = &mesh, ids = visible}}
+	packed := []u32{gfx.instance_id_pack(1, mesh.material), gfx.instance_id_pack(3, mesh.material), 0}
+	commands := []gfx.DrawIndexedIndirectCommand{{index_count = 3, instance_count = 2}}
+
+	ok := gfx.gpu_cull_compare(candidate_runs, cpu_runs, commands, packed)
+	assert(ok.structural == 0 && ok.false_negatives == 0 && ok.extras == 0 && ok.kept == 2)
+	assert(len(ok.issues) == 0 && len(ok.mismatches) == 0)
+
+	dropped := []gfx.DrawIndexedIndirectCommand{{index_count = 3, instance_count = 1}}
+	missing := gfx.gpu_cull_compare(candidate_runs, cpu_runs, dropped, packed)
+	assert(missing.false_negatives == 1 && len(missing.false_negative_runs) == 1 && missing.structural == 0)
+
+	wrong := []gfx.DrawIndexedIndirectCommand{{index_count = 6, instance_count = 2}}
+	assert(gfx.gpu_cull_compare(candidate_runs, cpu_runs, wrong, packed).structural == 1)
+
+	visible_sum := gfx.gpu_visible_sum(commands)
+	assert(visible_sum.valid && visible_sum.instances == 2 && visible_sum.triangles == 2)
 }

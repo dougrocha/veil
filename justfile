@@ -1,8 +1,7 @@
-# Linux x86_64
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
-# Binaries live in build/, one level below the shared libraries.
-build_flags := "-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared -extra-linker-flags:'-rpath $ORIGIN/../shared/odin-slang/slang/lib'"
+check_flags := "-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
+build_flags := check_flags + " -extra-linker-flags:'-rpath $ORIGIN/../shared/odin-slang/slang/lib'"
 debug_flags := "-debug -sanitize:address"
 release_flags := "-o:speed -define:VEIL_VALIDATION=false"
 
@@ -15,18 +14,33 @@ build-debug: prepare
 build-release: prepare
     odin build src {{build_flags}} {{release_flags}} -out:build/veil-release
 
-run: build
-    ./build/veil
+run *args: build
+    ./build/veil {{args}}
 
-debug: build-debug
-    bash tools/run-debug.sh ./build/veil-debug
+debug *args: build-debug
+    bash tools/run-debug.sh ./build/veil-debug {{args}}
 
-release: build-release
-    ./build/veil-release
+release *args: build-release
+    ./build/veil-release {{args}}
+
+check:
+    odin check src {{check_flags}}
+
+# Fails on unused imports and variables. -debug, so imports used only under ODIN_DEBUG count.
+vet:
+    odin check src {{check_flags}} -debug -vet-unused
+    odin check tools/frame_checks {{check_flags}} -debug -vet-unused
 
 # Format sources, excluding vendored and generated files.
 format:
     rg --files src tools -g '*.odin' -g '!*_generated.odin' | xargs -n1 odinfmt -w
+
+clean:
+    rm -rf build
+
+# Generate ctags for Odin's core and vendor plus this project.
+tags:
+    odin-tags --output-path tags "$(odin root)/core" "$(odin root)/vendor" src shared
 
 [private]
 prepare: gpu-types vma slang-glslang
@@ -40,6 +54,10 @@ gpu-types: gpu-types-tool
 # Fails when the generated GPU types are stale.
 gpu-types-check: gpu-types-tool
     ./build/gpu_types_gen --check
+
+# Fails on chained literal indexing like m[1][3]. On an Odin matrix that is column 1, row 3; write m[r, c].
+matrix-index-check:
+    @! rg -n '\w\[[0-3]\]\[[0-3]\]' src -g '*.odin' -g '!*_generated.odin'
 
 [private]
 gpu-types-tool:

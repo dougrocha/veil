@@ -8,16 +8,13 @@ import "backend"
 
 import stbtt "vendor:stb/truetype"
 
-// Makes each atlas cache key unique. Keys are per-load, not per path, so no two live textures share one.
 @(private = "file")
 font_bake_serial: u32
 
 FONT_ATLAS_SIZE :: 512
-FONT_FIRST_CHAR :: 32 // ' '
-FONT_NUM_CHARS :: 95 // ASCII 32..126, printable range
+FONT_FIRST_CHAR :: 32
+FONT_NUM_CHARS :: 95
 
-// Well-known sans-serif TTFs, checked in order, first hit wins. No bundled
-// fallback asset — if none of these exist, the caller gets `ok = false`.
 when ODIN_OS == .Linux {
 	DEFAULT_SYSTEM_FONT_CANDIDATES :: []string {
 		"/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -51,12 +48,7 @@ font_destroy :: proc(engine: ^Engine, font: ^Baked_Font) {
 	font.texture = INVALID_TEXTURE
 }
 
-// Loads the first available well-known system sans-serif font — for UI text
-// that doesn't need a specific bundled typeface. Returns ok = false if none
-// of DEFAULT_SYSTEM_FONT_CANDIDATES exist on this machine.
 font_load_default_system :: proc(engine: ^Engine, pixel_height: f32) -> (font: Baked_Font, ok: bool) {
-	// Prefer whatever the OS reports as its UI font; the candidate list is only
-	// a fallback for platforms with no query wired up (or if it fails).
 	if sys_path, sys_ok := system_ui_font_path(context.temp_allocator); sys_ok {
 		if os.exists(sys_path) {
 			if font, ok = font_load_from_file(engine, sys_path, pixel_height); ok {
@@ -114,7 +106,6 @@ font_load_from_file :: proc(engine: ^Engine, path: string, pixel_height: f32) ->
 	}
 	texture_upload(&engine.vk_ctx, raw_data(atlas_pixels), &texture, .R8_Unorm)
 
-	// Every load owns its atlas, so font_destroy can unload it without touching other fonts.
 	font_bake_serial += 1
 	key := fmt.tprintf("%s@%v#%d", path, pixel_height, font_bake_serial)
 	font.texture = texture_register(engine, .Linear, key, texture)
@@ -131,8 +122,6 @@ font_load_from_file :: proc(engine: ^Engine, path: string, pixel_height: f32) ->
 	return font, true
 }
 
-// Appends `text`'s glyph quads to the game overlay, in screen-pixel
-// space (top-left origin, y-down — matches stb_truetype's baked-quad convention).
 overlay_text :: proc(overlay: ^Overlay, font: ^Baked_Font, text: string, x, y: f32, color: [4]u8) {
 	batch := overlay_ui_batch(overlay, u32(font.texture.index))
 

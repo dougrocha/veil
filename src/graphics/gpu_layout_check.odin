@@ -7,21 +7,13 @@ import "core:strings"
 import "backend"
 import sp "shared:odin-slang/slang"
 
-// Asks Slang how it actually laid out each shared struct a compiled module uses, and compares that
-// with Odin's layout. gpu_layout_generated.odin asserts the layout the generator expects; this
-// catches the generator's model of Slang being wrong. Off in release builds, with the validation
-// layers.
 GPU_LAYOUT_CHECK :: backend.VEIL_VALIDATION
 
-// A gpu_types.odin struct and the name the generator gives it in Slang.
 GpuSharedType :: struct {
 	slang_name: string,
 	type:       typeid,
 }
 
-// Walks the module's global parameters (push constants) down through constant buffers, pointers,
-// arrays and struct fields, checking every shared struct it reaches. Logs each mismatch; false if
-// any.
 gpu_layout_check :: proc(layout: ^sp.ProgramLayout, module_name: string) -> bool {
 	visited := make(map[string]struct{}, allocator = context.temp_allocator)
 	ok := true
@@ -56,12 +48,8 @@ check_type_layout :: proc(
 	return true
 }
 
-// Shader-local structs (VSOutput, ...) aren't shared and pass. A shared struct passes when every
-// Slang field exists in Odin at the same offset and Odin's size matches Slang's stride. Stride, not
-// size: Slang's scalar layout ends a struct at its last field (a push constant block of three
+// Stride, not size: Slang's scalar layout ends a struct at its last field (a push constant block of three
 // pointers and a float is 28 bytes), while its stride, like Odin's size, rounds up to the alignment.
-// Fields Slang doesn't have, such as the _pad after a Vec3 the generator folds into a float4,
-// aren't checked.
 @(private = "file")
 check_struct :: proc(type_layout: ^sp.TypeLayoutReflection, name, module_name: string) -> bool {
 	odin_type: typeid

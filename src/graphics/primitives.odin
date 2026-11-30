@@ -10,17 +10,13 @@ PrimitiveKind :: enum u32 {
 	Sphere,
 }
 
-// Base shapes are cached by these parameters, not by caller name, so each shape is built once and
-// every material binds to it with model_with_material. Fields a kind does not use stay zero.
 PrimitiveKey :: struct {
-	size:          Vec3, // half extents; {radius, 0, 0} for spheres
+	size:          Vec3,
 	kind:          PrimitiveKind,
-	segments:      [2]u32, // plane subdivisions; sphere sectors and stacks
+	segments:      [2]u32,
 	with_tangents: b32,
 }
 
-// Builds a base shape with the default material and caches it under key. Base models are not
-// indexed by name, so they never shadow an asset path.
 primitive_cache_add :: proc(
 	engine: ^Engine,
 	key: PrimitiveKey,
@@ -101,32 +97,26 @@ primitive_cube :: proc(engine: ^Engine, half_size: Vec3 = {0.5, 0.5, 0.5}, with_
 	max := half_size
 
 	vertices := []MeshVertex {
-		// front (+Z)
 		{pos = {min.x, min.y, max.z}, uv = {0, 0}, normal = {0, 0, 1}},
 		{pos = {max.x, min.y, max.z}, uv = {1, 0}, normal = {0, 0, 1}},
 		{pos = {max.x, max.y, max.z}, uv = {1, 1}, normal = {0, 0, 1}},
 		{pos = {min.x, max.y, max.z}, uv = {0, 1}, normal = {0, 0, 1}},
-		// back (-Z)
 		{pos = {max.x, min.y, min.z}, uv = {0, 0}, normal = {0, 0, -1}},
 		{pos = {min.x, min.y, min.z}, uv = {1, 0}, normal = {0, 0, -1}},
 		{pos = {min.x, max.y, min.z}, uv = {1, 1}, normal = {0, 0, -1}},
 		{pos = {max.x, max.y, min.z}, uv = {0, 1}, normal = {0, 0, -1}},
-		// right (+X)
 		{pos = {max.x, min.y, min.z}, uv = {0, 0}, normal = {1, 0, 0}},
 		{pos = {max.x, max.y, min.z}, uv = {1, 0}, normal = {1, 0, 0}},
 		{pos = {max.x, max.y, max.z}, uv = {1, 1}, normal = {1, 0, 0}},
 		{pos = {max.x, min.y, max.z}, uv = {0, 1}, normal = {1, 0, 0}},
-		// left (-X)
 		{pos = {min.x, min.y, max.z}, uv = {1, 0}, normal = {-1, 0, 0}},
 		{pos = {min.x, max.y, max.z}, uv = {0, 0}, normal = {-1, 0, 0}},
 		{pos = {min.x, max.y, min.z}, uv = {0, 1}, normal = {-1, 0, 0}},
 		{pos = {min.x, min.y, min.z}, uv = {1, 1}, normal = {-1, 0, 0}},
-		// top (+Y)
 		{pos = {max.x, max.y, min.z}, uv = {1, 0}, normal = {0, 1, 0}},
 		{pos = {min.x, max.y, min.z}, uv = {0, 0}, normal = {0, 1, 0}},
 		{pos = {min.x, max.y, max.z}, uv = {0, 1}, normal = {0, 1, 0}},
 		{pos = {max.x, max.y, max.z}, uv = {1, 1}, normal = {0, 1, 0}},
-		// bottom (-Y)
 		{pos = {max.x, min.y, max.z}, uv = {0, 0}, normal = {0, -1, 0}},
 		{pos = {min.x, min.y, max.z}, uv = {1, 0}, normal = {0, -1, 0}},
 		{pos = {min.x, min.y, min.z}, uv = {1, 1}, normal = {0, -1, 0}},
@@ -138,37 +128,37 @@ primitive_cube :: proc(engine: ^Engine, half_size: Vec3 = {0.5, 0.5, 0.5}, with_
 		2,
 		2,
 		3,
-		0, // front
+		0,
 		4,
 		5,
 		6,
 		6,
 		7,
-		4, // back
+		4,
 		8,
 		9,
 		10,
 		10,
 		11,
-		8, // right
+		8,
 		12,
 		13,
 		14,
 		14,
 		15,
-		12, // left
+		12,
 		16,
 		17,
 		18,
 		18,
 		19,
-		16, // top
+		16,
 		20,
 		21,
 		22,
 		22,
 		23,
-		20, // bottom
+		20,
 	}
 
 	if with_tangents do compute_tangents(vertices[:], indices[:])
@@ -181,8 +171,8 @@ primitive_cube :: proc(engine: ^Engine, half_size: Vec3 = {0.5, 0.5, 0.5}, with_
 primitive_sphere :: proc(
 	engine: ^Engine,
 	radius: f32 = 0.5,
-	sectors: u32 = 32, // number of longitudinal sectors, horizontal resolution
-	stacks: u32 = 18, // number of latitudinal stacks, vertical resolution
+	sectors: u32 = 32,
+	stacks: u32 = 18,
 	with_tangents := false,
 ) -> ModelHandle {
 	key := PrimitiveKey {
@@ -191,7 +181,6 @@ primitive_sphere :: proc(
 		segments      = {sectors, stacks},
 		with_tangents = b32(with_tangents),
 	}
-	// from bevy: https://www.songho.ca/opengl/gl_sphere.html#sphere
 	if handle, ok := engine.model_system.primitive_map[key]; ok do return handle
 
 	vertices_count := stacks * sectors
@@ -225,14 +214,9 @@ primitive_sphere :: proc(
 		}
 	}
 
-	// indices
-	//  k1--k1+1
-	//  |  / |
-	//  | /  |
-	//  k2--k2+1
 	for i in 0 ..< stacks {
-		k1 := i * (sectors + 1) // beginning of the current stack
-		k2 := k1 + sectors + 1 // beginning of the next stack
+		k1 := i * (sectors + 1)
+		k2 := k1 + sectors + 1
 
 		for _ in 0 ..< sectors {
 			if i != 0 {
@@ -259,15 +243,6 @@ primitive_sphere :: proc(
 	return primitive_cache_add(engine, key, name, vertices[:], indices[:])
 }
 
-// Computes per-vertex tangents from positions, UVs and normals, matching the
-// convention mesh.slang expects: xyz is the tangent direction, w is the
-// bitangent handedness. Primitives ship without tangents (a zero tangent makes
-// the shader fall back to the geometric normal), so this is opt-in per mesh,
-// the same way Bevy's with_computed_tangents works.
-//
-// Degenerate UVs (a zero-area triangle in UV space, or a seam) contribute
-// nothing rather than a NaN, and any vertex left without a usable tangent keeps
-// its zero so the fallback still applies.
 compute_tangents :: proc(vertices: []MeshVertex, indices: []u32) {
 	tangents := make([]Vec3, len(vertices), context.temp_allocator)
 	bitangents := make([]Vec3, len(vertices), context.temp_allocator)
@@ -282,7 +257,7 @@ compute_tangents :: proc(vertices: []MeshVertex, indices: []u32) {
 		duv2 := v2.uv - v0.uv
 
 		det := duv1.x * duv2.y - duv2.x * duv1.y
-		if abs(det) < 1e-12 do continue // degenerate in UV space
+		if abs(det) < 1e-12 do continue
 		inv_det := 1 / det
 
 		tangent := (edge1 * duv2.y - edge2 * duv1.y) * inv_det
@@ -298,7 +273,6 @@ compute_tangents :: proc(vertices: []MeshVertex, indices: []u32) {
 		n := vertex.normal
 		t := tangents[i]
 
-		// Gram-Schmidt against the normal, then reject anything that collapsed.
 		t -= n * linalg.dot(n, t)
 		if linalg.dot(t, t) < 1e-12 {
 			vertex.tangent = {}

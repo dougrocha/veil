@@ -16,7 +16,7 @@ AlphaMode :: enum u32 {
 @(shader_shared)
 GpuMaterial :: struct #max_field_align(16) {
 	base_color:                 Vec4,
-	emissive:                   Vec4, // rgb: unbounded HDR emitted color, added after lighting; w unused
+	emissive:                   Vec4,
 	perceptual_roughness:       f32,
 	metallic:                   f32,
 	base_color_texture:         TextureIndex,
@@ -25,7 +25,7 @@ GpuMaterial :: struct #max_field_align(16) {
 	occlusion_texture:          TextureIndex,
 	alpha_mode:                 AlphaMode,
 	alpha_cutoff:               f32,
-	double_sided:               u32, // back faces are drawn and lit with the normal flipped
+	double_sided:               u32,
 	_pad0:                      u32,
 	_pad1:                      u32,
 	_pad2:                      u32,
@@ -33,7 +33,7 @@ GpuMaterial :: struct #max_field_align(16) {
 
 DEFAULT_MATERIAL_NAME :: "default"
 
-MAX_MATERIALS :: (1 << INSTANCE_MATERIAL_BITS) - 1 // indices run 1..MAX_MATERIALS; 0 is the nil slot
+MAX_MATERIALS :: (1 << INSTANCE_MATERIAL_BITS) - 1
 
 Material :: struct {
 	name:                       string,
@@ -47,7 +47,7 @@ Material :: struct {
 	alpha_mode:                 AlphaMode,
 	alpha_cutoff:               f32,
 	emissive:                   Vec3,
-	double_sided:               bool, // no back-face culling; back faces lit with the normal flipped
+	double_sided:               bool,
 }
 
 MaterialHandle :: Handle(Material)
@@ -58,7 +58,6 @@ MaterialSystemConfig :: struct {
 }
 
 MaterialSystem :: struct {
-	// Pool, map and the owned key and name strings. Materials have no unload, so all of it lives to destroy.
 	arena:        virtual.Arena,
 	materials:    Pool(Material),
 	material_map: map[string]MaterialHandle,
@@ -77,7 +76,7 @@ material_system_create :: proc(engine: ^Engine, config: MaterialSystemConfig) {
 	engine.material_system.buffer = backend.buffer_create(
 		GpuMaterial,
 		&engine.vk_ctx,
-		int(config.max_material_count) + 1, // slot 0 mirrors the nil material
+		int(config.max_material_count) + 1,
 		{.Storage},
 		.Shared,
 	)
@@ -112,7 +111,6 @@ material_create :: proc(
 	}
 
 	log.debugf("Creating material: %s", key)
-	// Owned copies: the map key lives until material_system_destroy; callers pass temp strings.
 	allocator := virtual.arena_allocator(&engine.material_system.arena)
 	map_key := strings.clone(key, allocator)
 	name := strings.clone(display_name if display_name != "" else key, allocator)
@@ -171,7 +169,6 @@ material_create_default :: proc(engine: ^Engine) {
 		normal_map_texture = texture_load(engine, DefaultTexture.Flat_Normal),
 		occlusion_texture = texture_load(engine, DefaultTexture.Occlusion),
 	)
-	// The zero handle reads as the default material, so a mesh without one needs no branch.
 	default := pool_get(&engine.material_system.materials, handle)^
 	pool_set_nil(&engine.material_system.materials, default)
 	material_write_gpu(engine, 0, default)

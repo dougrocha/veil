@@ -2,21 +2,16 @@ package backend
 
 import vk "vendor:vulkan"
 
-// The bindless table: one descriptor set, bound at set 0 by every pipeline_bind, that holds
-// every resource shaders reach by index. The caller allocates the indices; the backend only
-// writes slots. Must match the declarations in shaders/bindless.slang and storage.slang.
-//
 // Every binding is update-after-bind, so a slot can be written while frames are in flight as
 // long as no in-flight frame uses that slot (a fresh slot, or after device_wait_idle).
 
 BindlessDesc :: struct {
-	texture_count: u32, // Texture2D[]
-	sampler_count: u32, // SamplerState[]
-	cube_count:    u32, // TextureCube[]
-	storage_count: u32, // RWTexture2D[] (compute only)
+	texture_count: u32,
+	sampler_count: u32,
+	cube_count:    u32,
+	storage_count: u32,
 }
 
-// Single images with their own sampler, for resources there is exactly one of.
 BindlessFixed :: enum {
 	Depth_Cube_Array,
 	Depth_2D_Array,
@@ -38,7 +33,7 @@ BindlessTable :: struct {
 	layout:          vk.DescriptorSetLayout,
 	pool:            vk.DescriptorPool,
 	set:             vk.DescriptorSet,
-	pipeline_layout: vk.PipelineLayout, // shared by every pipeline: this set + the push constant block
+	pipeline_layout: vk.PipelineLayout,
 }
 
 bindless_init :: proc(ctx: ^Context, desc: BindlessDesc) {
@@ -128,7 +123,6 @@ bindless_destroy :: proc(ctx: ^Context) {
 	ctx.bindless = {}
 }
 
-// Texture2D slot. With a mip, the slot sees only that level instead of the whole image.
 bindless_write_texture :: proc(ctx: ^Context, index: u32, img: Image, mip: Maybe(u32) = nil) {
 	assert(index < ctx.bindless.desc.texture_count, "bindless_write_texture: index out of range")
 	info := vk.DescriptorImageInfo {
@@ -138,7 +132,6 @@ bindless_write_texture :: proc(ctx: ^Context, index: u32, img: Image, mip: Maybe
 	bindless_write(ctx, .Textures, index, .SAMPLED_IMAGE, info)
 }
 
-// TextureCube slot. The image must be a cube (its whole view is a cube view).
 bindless_write_cube :: proc(ctx: ^Context, index: u32, img: Image) {
 	assert(index < ctx.bindless.desc.cube_count, "bindless_write_cube: index out of range")
 	slot := image_slot(ctx, img)
@@ -150,7 +143,6 @@ bindless_write_cube :: proc(ctx: ^Context, index: u32, img: Image) {
 	bindless_write(ctx, .Cubes, index, .SAMPLED_IMAGE, info)
 }
 
-// RWTexture2D slot. Multi-mip images bind a single mip; others the full view.
 bindless_write_storage :: proc(ctx: ^Context, index: u32, img: Image, mip: u32 = 0) {
 	assert(index < ctx.bindless.desc.storage_count, "bindless_write_storage: index out of range")
 	info := vk.DescriptorImageInfo {
@@ -165,7 +157,6 @@ bindless_write_sampler :: proc(ctx: ^Context, index: u32, sampler: Sampler) {
 	bindless_write(ctx, .Samplers, index, .SAMPLER, {sampler = vk.Sampler(sampler)})
 }
 
-// Fixed slots are sampled in the Depth_Read state.
 bindless_write_fixed :: proc(ctx: ^Context, fixed: BindlessFixed, img: Image, sampler: Sampler) {
 	info := vk.DescriptorImageInfo {
 		sampler     = vk.Sampler(sampler),

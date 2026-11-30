@@ -2,12 +2,10 @@ package graphics
 
 import "core:fmt"
 
-// Lights live in fixed arrays on LightData, so they are addressed by index.
 PointLightIndex :: distinct u32
 SpotLightIndex :: distinct u32
 DirectionalLightIndex :: distinct u32
 
-// nil means nothing is selected.
 Selection :: union {
 	ModelHandle,
 	PointLightIndex,
@@ -15,14 +13,11 @@ Selection :: union {
 	DirectionalLightIndex,
 }
 
-// A texture tied to an entity, ready to pass to overlay_texture_view.
 EntityTexture :: struct {
 	label: string,
 	view:  DebugViewPushConstants,
 }
 
-// Lists the textures tied to an entity: material textures for a model (once per distinct
-// material), shadow-map views for a light. Labels are allocated with `allocator`.
 entity_textures :: proc(
 	engine: ^Engine,
 	lights: ^LightData,

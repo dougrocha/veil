@@ -9,8 +9,6 @@ import vk "vendor:vulkan"
 
 import "../../handles"
 
-// Handle to a backend-owned shader: compiled code plus the entry points it declares.
-// The zero value means "no shader".
 Shader :: handles.Handle(ShaderSlot)
 
 MAX_SHADERS :: 256
@@ -21,7 +19,6 @@ ShaderStage :: enum u8 {
 	Compute,
 }
 
-// The code format shader_create expects. The compiler asks for this instead of assuming it.
 ShaderTarget :: enum {
 	SPIRV,
 }
@@ -32,11 +29,10 @@ ShaderEntryPoint :: struct {
 }
 
 ShaderDesc :: struct {
-	code:         []byte, // compiled for shader_target(ctx)
+	code:         []byte,
 	entry_points: []ShaderEntryPoint,
 }
 
-// One pipeline stage: an entry point of a shader. The stage comes from the shader's desc.
 ShaderStageDesc :: struct {
 	shader: Shader,
 	entry:  string,
@@ -45,7 +41,7 @@ ShaderStageDesc :: struct {
 @(private)
 ShaderSlot :: struct {
 	module:       vk.ShaderModule,
-	entry_points: []ShaderEntryPoint, // owned copies of the desc's
+	entry_points: []ShaderEntryPoint,
 }
 
 shader_target :: proc(ctx: ^Context) -> ShaderTarget {
@@ -64,8 +60,6 @@ shader_create :: proc(ctx: ^Context, desc: ShaderDesc) -> Shader {
 	return handles.pool_alloc(&ctx.shaders, shader_slot_make(ctx, desc))
 }
 
-// Swaps in new code under the same handle (hot reload). Pipelines built from the old code
-// keep working; rebuild them to pick up the new one.
 shader_replace :: proc(ctx: ^Context, shader: Shader, desc: ShaderDesc, loc := #caller_location) {
 	slot := handles.pool_get_live(&ctx.shaders, shader, loc)
 	release_deferred(ctx, slot^)
@@ -116,7 +110,6 @@ shader_stage_to_vk :: proc(stage: ShaderStage) -> vk.ShaderStageFlags {
 	return {}
 }
 
-// Resolves the entry point by name; panics if the shader doesn't declare it.
 @(private)
 shader_stage_info :: proc(
 	ctx: ^Context,

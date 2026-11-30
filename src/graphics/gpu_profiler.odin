@@ -5,13 +5,11 @@ import "backend"
 MAX_GPU_SCOPES :: backend.MAX_GPU_TIMESTAMPS / 2
 
 GpuScope :: struct {
-	name:       string, // must outlive the frame; use string literals
-	begin, end: u32, // timestamp indices
+	name:       string,
+	begin, end: u32,
 	ok:         bool,
 }
 
-// Named GPU time ranges. Results come back MAX_FRAMES_IN_FLIGHT frames late, when the slot is reused.
-// A submitted frame's GPU duration, delivered after its fence completes.
 GpuFrameSample :: #type proc(frame: u32, ms: f64, user_context: rawptr)
 
 GpuProfiler :: struct {
@@ -32,7 +30,6 @@ gpu_profiler_destroy :: proc(engine: ^Engine) {
 	backend.gpu_timer_destroy(&engine.vk_ctx, &engine.gpu_profiler.timer)
 }
 
-// Feeds this slot's previous results into stats. Call after the slot's frame fence wait.
 gpu_profiler_collect :: proc(engine: ^Engine) {
 	gpu_profiler_collect_slot(engine, backend.frame_slot(&engine.vk_ctx))
 }
@@ -54,7 +51,6 @@ gpu_profiler_collect_slot :: proc(engine: ^Engine, slot: int) {
 	}
 }
 
-// Starts this slot's recording. Call at the top of the command buffer, outside any pass.
 gpu_profiler_reset :: proc(r: ^Recorder, frame_count: u32) {
 	p := r.profiler
 	slot := r.slot
@@ -90,7 +86,6 @@ gpu_scope_end :: proc(r: ^Recorder, id: int) {
 	scope.ok = scope.ok && ok
 }
 
-// Drain final in-flight samples without submitting extra benchmark frames.
 gpu_profiler_flush :: proc(engine: ^Engine) {
 	backend.device_wait_idle(&engine.vk_ctx)
 	for slot in 0 ..< backend.MAX_FRAMES_IN_FLIGHT do gpu_profiler_collect_slot(engine, slot)
