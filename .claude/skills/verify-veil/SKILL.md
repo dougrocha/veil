@@ -1,46 +1,63 @@
 ---
 name: verify-veil
-description: Show that a veil UI change draws and behaves correctly, and take before and after pictures of the widget gallery. Use after changing src/draw, src/text, src/ui, src/uitest or tools/gallery.
+description: Drive veil's real drawing, text, widgets and window code through the widget gallery and the probes, without opening a window on the user's screen, and keep proof. Use after changing src/draw, src/text, src/ui, src/input, src/platform, src/uitest, src/graphics/backend or tools/gallery, to reproduce a bug there, or to take before and after pictures for a pull request. The 3D renderer runs on Linux and macOS only.
 ---
 
 # Verify veil
 
-Windows, Git Bash, from the repo root. Pictures are never a test and never committed.
+Run everything from the repo root through one script, `python .claude/skills/verify-veil/veil.py`.
 
 ```sh
-mkdir -p build
-F="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
-(for p in draw input platform text ui uitest; do odin test src/$p $F -out:build/t_$p.exe || exit; done) &&
-odin build tools/gallery $F -o:speed -out:build/gallery.exe &&
-./build/gallery.exe --check
+python .claude/skills/verify-veil/veil.py doctor             # is this PC ready? changes nothing
+python .claude/skills/verify-veil/veil.py prove widgets      # build, drive the feature, check it, keep evidence
+python .claude/skills/verify-veil/veil.py prove all          # every feature this system can run
 ```
 
-`--check` opens no window. It plays the scripts, draws every widget page in both themes at three scales, and fails on a blank page, validation errors, slow frames or drawing while idle. It does not judge how a page looks. It needs the Vulkan validation layers; set `VK_ADD_LAYER_PATH` to their folder if they aren't installed with the Vulkan SDK.
+Pick the feature from [features/README.md](features/README.md). A change to `src/graphics/backend` can break all of them: prove `all`. `prove` exits 0 only when every check held, and prints the lines that failed.
 
-After a change to `src/draw` or `src/text`, also run the four offscreen probes. Run them alone: `probe_draw` fails on a slow frame, and a busy PC causes that too. Don't run `probe_present` or `probe_window`; they open windows.
+`just check` runs the tests and decides whether a change is ready (AGENTS.md). `prove` drives more of the real code, and keeps pictures and output to show.
+
+Some checks measure frame times. Run them with nothing else busy on the PC, and never two at once. A command that missed only the frame time limit is repeated up to twice, and the output says so. Pass that on to the user; if it still fails, treat it as real.
+
+## Drive it by hand
+
+For behaviour that no feature covers, write a script and play it:
+
+```sh
+python .claude/skills/verify-veil/veil.py script tests/gallery/core.kscript
+```
+
+A script starts with `page NAME` and then clicks, types, and checks what is on the page. `tools/gallery/README.md` lists the steps. Its pictures land in `build/gallery/<script>/`. A script worth keeping goes in `tests/gallery`; add its name to the feature's `gallery(...)` call in `veil.py`.
+
+`gallery` with no arguments opens a window, and so do `probe_present` and `probe_window`. Don't run them unless the user asks.
+
+## Calling Odin yourself on Windows
+
+Except for `just check`, the `just` recipes are for Linux and macOS. On Windows use these flags:
 
 ```sh
 F="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
-(for p in draw text glyphs ui; do odin build tools/probe_$p $F -o:speed -out:build/probe_$p.exe && ./build/probe_$p.exe || exit; done)
+odin test src/ui $F -out:build/t_ui.exe
+odin build tools/gallery $F -o:speed -out:build/gallery.exe
 ```
 
-## Pictures, before and after
+The gallery and the probes need the Vulkan validation layer. The script finds it in `~/tools/vulkan-validation-layers` or the Vulkan SDK; otherwise set `VK_ADD_LAYER_PATH` to its folder.
 
-1. Before editing (or with the change stashed), build the gallery as above, then:
-   `rm -rf build/gallery/* build/before build/changed && ./build/gallery.exe --check && mv build/gallery build/before`
-2. With the change, build the gallery again, then:
-   `rm -rf build/gallery/* build/changed && ./build/gallery.exe --check && python .claude/skills/verify-veil/before_after.py build/before build/gallery build/changed`
+## Evidence
 
-`--check` never deletes old pictures, so both steps clear them first. Keep the `/*`: without it, Git Bash deletes `gallery.exe` when the folder is missing.
+`build/verify/<time>/<feature>/` keeps the checks, each command with its output, and the pictures. Nothing removes it, and nothing the script starts stays running.
 
-After any visual change, take both sets, read every picture in `build/changed`, and tell the user which screens you looked at and what you saw. No test judges looks, so this is the only check. The script needs Pillow (`pip install pillow`).
+## Pictures for a pull request
 
-`gallery` with no arguments opens a real window. Don't run it unless the user asks.
+Pictures are never a test and never committed. Take them only when a pull request needs a before and after for a visible change; otherwise skip them.
 
-## In a pull request
+1. Before editing, or with the change stashed: `python .claude/skills/verify-veil/veil.py pictures before`
+2. With the change: `python .claude/skills/verify-veil/veil.py pictures after`. It lists what changed and writes each side by side into `build/shots/changed`.
+3. Look at every picture in `changed`, and tell the user which screens you looked at and what you saw.
+4. The agent that opens the pull request attaches the ones that show the change: `gh pr create ... --attach 'build/shots/changed/NAME.png#Before and after: settings page'`, or `gh pr comment NUMBER --attach ...` on an open one. If nothing visible changed, write `No visible change: <reason>` instead.
 
-The agent that opens the pull request adds the pictures itself. Attach the side-by-side files from `build/changed`, only the ones that show the change:
+Push or open a pull request only when the user asked for it.
 
-`gh pr create --title "..." --body-file body.md --attach 'build/changed/NAME.png#Before and after: settings page'`
+## Not covered
 
-For an open pull request use `gh pr comment NUMBER --attach ...`. GitHub hosts the files, so nothing is committed. Up to 50 per command. If nothing visible changed, write `No visible change: <reason>` instead. Only push or open a pull request when the user asked for it.
+How a page looks, which no check judges, a real screen's refresh and ClearType, touch and pen, and the 3D renderer on Windows.
