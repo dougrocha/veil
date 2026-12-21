@@ -2,9 +2,18 @@
 
 Vulkan 1.4 renderer in Odin with SDL3 and Slang. macOS runs through MoltenVK.
 
+## Before you call a change ready
+
+Nothing runs on GitHub. `just check` runs every check this computer can, here.
+
+- Say a change is ready to commit, push, review or merge only after `just check` printed `ready`, and say so with that line.
+- It covers uncommitted files too. Commit all of what it checked: `just check passed` tells whether HEAD is covered, and `git push` refuses a commit that isn't.
+- Repeat what it lists under "Not checked here" when your change touches it. That part is ready only after `just check` on the other computer.
+- If a check fails and then passes on the same files, tell the user which one. Never push with `--no-verify`.
+
 ## Build
 
-- Always build through `just`. Do not call `odin build` or `odin check` directly. The justfile sets `-collection:shared=shared` and the Slang rpath. On Windows, call `odin` directly with the commands in `.claude/skills/verify-veil`; the 3D app and `just` are for Linux and macOS.
+- Always build through `just`. Do not call `odin build` or `odin check` directly. The justfile sets `-collection:shared=shared` and the Slang rpath. On Windows, call `odin` directly with the commands in `.claude/skills/verify-veil`; the 3D app and every `just` recipe except `just check` are for Linux and macOS.
   - `just build` builds `build/veil`. `just build-debug` and `just build-release` write `build/veil-debug` and `build/veil-release`.
   - `just build-debug` builds with `-debug -sanitize:address`. `just debug` runs it with `lsan.supp`, which hides third-party leaks (dbus, NVIDIA driver), so a clean run exits 0.
   - `just run`, `just debug` and `just release` build their binary, then run it.

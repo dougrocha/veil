@@ -1,9 +1,14 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+set windows-shell := ["sh", "-eu", "-c"]
 
 check_flags := "-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
 build_flags := check_flags + " -extra-linker-flags:'-rpath $ORIGIN/../shared/odin-slang/slang/lib'"
 debug_flags := "-debug -sanitize:address"
 release_flags := "-o:speed -define:VEIL_VALIDATION=false"
+
+# Every check this computer can run. It must say "ready" before a change is called ready
+check *args:
+    ./check.sh {{args}}
 
 build: prepare
     odin build src {{build_flags}} -out:build/veil
@@ -23,7 +28,7 @@ debug *args: build-debug
 release *args: build-release
     ./build/veil-release {{args}}
 
-check:
+typecheck:
     odin check src {{check_flags}}
 
 # Fails on unused imports and variables. -debug, so imports used only under ODIN_DEBUG count.
@@ -67,6 +72,7 @@ shaders-check: gpu-types-check slang-glslang
 
 # Fails on chained literal indexing like m[1][3]. On an Odin matrix that is column 1, row 3; write m[r, c].
 matrix-index-check:
+    @rg --version >/dev/null
     @! rg -n '\w\[[0-3]\]\[[0-3]\]' src -g '*.odin' -g '!*_generated.odin'
 
 [private]
