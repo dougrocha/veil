@@ -18,6 +18,7 @@ Extent2D :: backend.Extent2D
 
 Engine :: struct {
 	vk_ctx:                   backend.Context,
+	surface:                  backend.Surface,
 	swapchain:                backend.Swapchain,
 	render_targets:           RenderTargets,
 	shader_system:            ShaderSystem,

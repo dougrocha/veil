@@ -8,6 +8,7 @@ Releasable :: union {
 	BufferSlot,
 	ShaderSlot,
 	Pipeline,
+	RetiredSwapchain,
 }
 
 PendingRelease :: struct {
@@ -43,6 +44,8 @@ release_up_to :: proc(ctx: ^Context, value: u64) {
 			shader_slot_release(ctx, resource)
 		case Pipeline:
 			vk.DestroyPipeline(ctx.device, resource.pipeline, nil)
+		case RetiredSwapchain:
+			retired_swapchain_release(ctx, resource)
 		}
 		done += 1
 	}

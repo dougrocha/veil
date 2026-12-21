@@ -4,45 +4,71 @@ import "base:runtime"
 
 import "core:log"
 import "core:mem/virtual"
+import "core:slice"
+import "core:strings"
 
 import vma "shared:odin-vma"
-import sdl "vendor:sdl3"
 import vk "vendor:vulkan"
 
 VALIDATION_LAYER_NAME :: "VK_LAYER_KHRONOS_validation"
 
-context_init :: proc(ctx: ^Context, window: ^sdl.Window) -> bool {
-	ctx.logger = context.logger
+InstanceDesc :: struct {
+	app_name:    cstring,
+	api_version: u32,
+	loader:      rawptr,
+	extensions:  []cstring,
+}
 
+DeviceProfile :: enum {
+	Engine,
+	UI,
+}
+
+GpuPreference :: enum {
+	High_Performance,
+	Low_Power,
+}
+
+DeviceDesc :: struct {
+	profile:     DeviceProfile,
+	prefer:      GpuPreference,
+	present_to:  Surface,
+	max_images:  u32,
+	max_buffers: u32,
+}
+
+instance_init :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
+	ctx.logger = context.logger
+	if desc.loader == nil {
+		log.errorf("instance_init: no vkGetInstanceProcAddr to load Vulkan from")
+		return false
+	}
+	vk.load_proc_addresses_global(desc.loader)
+	if vk.CreateInstance == nil {
+		log.errorf("instance_init: the Vulkan loader returned no vkCreateInstance")
+		return false
+	}
+
+	ctx.api_version = desc.api_version if desc.api_version != 0 else vk.API_VERSION_1_3
+	ctx.presentable = extension_listed(desc.extensions, vk.KHR_SURFACE_EXTENSION_NAME)
+	return instance_create(ctx, desc)
+}
+
+device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
+	physical_device, family, dual_source_blend := physical_device_pick(ctx, desc) or_return
+	ctx.physical_device = physical_device
+	ctx.gfx_queue_fam_idx = family
+	ctx.dual_source_blend = dual_source_blend
+
+	logical_device_create(ctx, desc.profile) or_return
+	vma_init(ctx)
 	if err := virtual.arena_init_growing(&ctx.arena); err != nil {
 		log.errorf("Failed to create backend arena: %v", err)
 		return false
 	}
 	allocator := virtual.arena_allocator(&ctx.arena)
-
-	instance_create(ctx)
-
-	surface, surface_ok := surface_create(ctx.instance, window)
-	if !surface_ok {
-		return false
-	}
-	ctx.surface = surface
-
-	physical_device, pd_ok := physical_device_find(ctx)
-	if !pd_ok {
-		return false
-	}
-	ctx.physical_device = physical_device
-
-	if !graphics_queue_find(ctx) {
-		return false
-	}
-	if !logical_device_create(ctx) {
-		return false
-	}
-	vma_init(ctx)
-	images_init(ctx, allocator)
-	buffers_init(ctx, allocator)
+	images_init(ctx, desc.max_images if desc.max_images != 0 else MAX_IMAGES, allocator)
+	buffers_init(ctx, desc.max_buffers if desc.max_buffers != 0 else MAX_BUFFERS, allocator)
 	shaders_init(ctx, allocator)
 	ctx.pending_releases = make([dynamic]PendingRelease, allocator)
 	upload_pool_create(ctx)
@@ -58,11 +84,16 @@ context_init :: proc(ctx: ^Context, window: ^sdl.Window) -> bool {
 	return true
 }
 
+instance_handle :: proc(ctx: ^Context) -> rawptr {
+	return rawptr(ctx.instance)
+}
+
 limits :: proc(ctx: ^Context) -> Limits {
 	return {
 		max_bindless_textures_per_stage = ctx.max_bindless_textures_per_stage,
 		msaa_samples = ctx.msaa_samples,
 		max_draw_indirect_count = ctx.max_draw_indirect_count,
+		dual_source_blend = ctx.dual_source_blend,
 	}
 }
 
@@ -82,7 +113,6 @@ context_destroy :: proc(ctx: ^Context) {
 	shaders_destroy(ctx)
 	vma.destroy_allocator(ctx.vma_allocator)
 	vk.DestroyDevice(ctx.device, nil)
-	vk.DestroySurfaceKHR(ctx.instance, ctx.surface, nil)
 	vk.DestroyDebugUtilsMessengerEXT(ctx.instance, ctx.debug_messenger, nil)
 	vk.DestroyInstance(ctx.instance, nil)
 	virtual.arena_destroy(&ctx.arena)
@@ -107,24 +137,26 @@ validation_layer_available :: proc() -> bool {
 	return false
 }
 
-instance_create :: proc(ctx: ^Context) {
-	vk.load_proc_addresses_global(rawptr(sdl.Vulkan_GetVkGetInstanceProcAddr()))
-	assert(vk.CreateInstance != nil, "vulkan function pointers not loaded")
+@(private = "file")
+extension_listed :: proc(extensions: []cstring, name: cstring) -> bool {
+	for extension in extensions {
+		if extension == name do return true
+	}
+	return false
+}
 
+@(private = "file")
+instance_create :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
 	app_info := vk.ApplicationInfo {
 		sType            = .APPLICATION_INFO,
-		pApplicationName = "First Triangle",
-		apiVersion       = vk.API_VERSION_1_4,
+		pApplicationName = desc.app_name,
+		apiVersion       = ctx.api_version,
 		pEngineName      = "Veil",
 	}
 
-	extension_count: u32 = 0
-	sdl_extensions := sdl.Vulkan_GetInstanceExtensions(&extension_count)
 	extensions := make([dynamic]cstring, context.temp_allocator)
 	append(&extensions, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
-	for i in 0 ..< int(extension_count) {
-		append(&extensions, sdl_extensions[i])
-	}
+	append(&extensions, ..desc.extensions)
 
 	instance_flags: vk.InstanceCreateFlags
 	when ODIN_OS == .Darwin {
@@ -163,144 +195,174 @@ instance_create :: proc(ctx: ^Context) {
 		ppEnabledExtensionNames = raw_data(extensions),
 	}
 
-	vk_check(vk.CreateInstance(&create_info, nil, &ctx.instance))
+	if result := vk.CreateInstance(&create_info, nil, &ctx.instance); result != .SUCCESS {
+		log.errorf("vkCreateInstance failed: %v", result)
+		return false
+	}
 	vk.load_proc_addresses_instance(ctx.instance)
 
 	if has_validation_layer {
 		vk_check(vk.CreateDebugUtilsMessengerEXT(ctx.instance, &dbg_create_info, nil, &ctx.debug_messenger))
 	}
+	return true
 }
 
-surface_create :: proc(instance: vk.Instance, window: ^sdl.Window) -> (vk.SurfaceKHR, bool) {
-	surface: vk.SurfaceKHR
-	if !sdl.Vulkan_CreateSurface(window, instance, nil, &surface) {
-		log.errorf("Failed to create vulkan surface: %s", sdl.GetError())
-		return {}, false
+@(private = "file")
+DeviceFeatures :: struct {
+	v13:           vk.PhysicalDeviceVulkan13Features,
+	v12:           vk.PhysicalDeviceVulkan12Features,
+	v11:           vk.PhysicalDeviceVulkan11Features,
+	dynamic_state: vk.PhysicalDeviceExtendedDynamicStateFeaturesEXT,
+	core:          vk.PhysicalDeviceFeatures2,
+}
+
+@(private = "file")
+device_features_query :: proc(physical_device: vk.PhysicalDevice, features: ^DeviceFeatures) {
+	features.v13 = {
+		sType = .PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
 	}
-	return surface, true
-
+	features.v12 = {
+		sType = .PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
+		pNext = &features.v13,
+	}
+	features.v11 = {
+		sType = .PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
+		pNext = &features.v12,
+	}
+	features.dynamic_state = {
+		sType = .PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
+		pNext = &features.v11,
+	}
+	features.core = {
+		sType = .PHYSICAL_DEVICE_FEATURES_2,
+		pNext = &features.dynamic_state,
+	}
+	vk.GetPhysicalDeviceFeatures2(physical_device, &features.core)
 }
 
-physical_device_find :: proc(ctx: ^Context) -> (vk.PhysicalDevice, bool) {
+@(private = "file")
+device_profile_supported :: proc(features: ^DeviceFeatures, profile: DeviceProfile) -> bool {
+	common := bool(
+		features.v13.dynamicRendering &&
+		features.v13.synchronization2 &&
+		features.v12.timelineSemaphore &&
+		features.v12.bufferDeviceAddress &&
+		features.v12.scalarBlockLayout &&
+		features.v12.descriptorBindingPartiallyBound &&
+		features.v12.runtimeDescriptorArray &&
+		features.v12.descriptorBindingSampledImageUpdateAfterBind &&
+		features.v12.descriptorBindingStorageImageUpdateAfterBind &&
+		features.v12.descriptorBindingUpdateUnusedWhilePending &&
+		features.v11.shaderDrawParameters,
+	)
+	switch profile {
+	case .Engine:
+		return common && bool(
+			features.dynamic_state.extendedDynamicState &&
+			features.core.features.samplerAnisotropy &&
+			features.core.features.sampleRateShading &&
+			features.core.features.depthClamp &&
+			features.core.features.multiDrawIndirect &&
+			features.core.features.drawIndirectFirstInstance,
+		)
+	case .UI:
+		return common && bool(features.v12.shaderSampledImageArrayNonUniformIndexing)
+	}
+	return false
+}
+
+@(private = "file")
+physical_device_rank :: proc(physical_device: vk.PhysicalDevice, prefer: GpuPreference) -> int {
+	props: vk.PhysicalDeviceProperties
+	vk.GetPhysicalDeviceProperties(physical_device, &props)
+	#partial switch props.deviceType {
+	case .DISCRETE_GPU:
+		return 0 if prefer == .High_Performance else 1
+	case .INTEGRATED_GPU:
+		return 1 if prefer == .High_Performance else 0
+	case .VIRTUAL_GPU:
+		return 2
+	}
+	return 3
+}
+
+@(private = "file")
+physical_device_name :: proc(physical_device: vk.PhysicalDevice) -> string {
+	props: vk.PhysicalDeviceProperties
+	vk.GetPhysicalDeviceProperties(physical_device, &props)
+	return strings.clone_from_cstring(cstring(raw_data(props.deviceName[:])), context.temp_allocator)
+}
+
+@(private = "file")
+physical_device_pick :: proc(
+	ctx: ^Context,
+	desc: DeviceDesc,
+) -> (
+	physical_device: vk.PhysicalDevice,
+	family: u32,
+	dual_source_blend: bool,
+	ok: bool,
+) {
 	device_count: u32 = 0
 	vk.EnumeratePhysicalDevices(ctx.instance, &device_count, nil)
 	if device_count == 0 {
 		log.errorf("No Vulkan physical devices found")
-		return nil, false
+		return
 	}
 
 	physical_devices := make([]vk.PhysicalDevice, device_count, context.temp_allocator)
 	vk.EnumeratePhysicalDevices(ctx.instance, &device_count, raw_data(physical_devices))
+	Ranked :: struct {
+		device: vk.PhysicalDevice,
+		rank:   int,
+	}
+	ranked := make([]Ranked, device_count, context.temp_allocator)
+	for device, i in physical_devices do ranked[i] = {device, physical_device_rank(device, desc.prefer)}
+	slice.stable_sort_by(ranked, proc(a, b: Ranked) -> bool {
+		return a.rank < b.rank
+	})
 
-	physical_device := physical_devices[0]
-	for device in physical_devices {
-		props: vk.PhysicalDeviceProperties
-		vk.GetPhysicalDeviceProperties(device, &props)
-		if props.deviceType == .DISCRETE_GPU {
-			physical_device = device
-			break
+	for entry in ranked {
+		candidate := entry.device
+		candidate_family, family_ok := graphics_queue_find(ctx, candidate, desc.present_to)
+		if !family_ok {
+			log.warnf("%s: no queue family does graphics, compute and present", physical_device_name(candidate))
+			continue
 		}
-	}
-
-	format_count: u32 = 0
-	vk.GetPhysicalDeviceSurfaceFormatsKHR(physical_device, ctx.surface, &format_count, nil)
-	surface_formats := make([]vk.SurfaceFormatKHR, format_count, context.temp_allocator)
-	vk.GetPhysicalDeviceSurfaceFormatsKHR(physical_device, ctx.surface, &format_count, raw_data(surface_formats))
-
-	format_supported := false
-	for surface_format in surface_formats {
-		if surface_format.format == SWAPCHAIN_FORMAT {
-			format_supported = true
-			break
+		features: DeviceFeatures
+		device_features_query(candidate, &features)
+		if !device_profile_supported(&features, desc.profile) {
+			log.warnf("%s: missing features the %v profile requires", physical_device_name(candidate), desc.profile)
+			continue
 		}
+		return candidate, candidate_family, bool(features.core.features.dualSrcBlend), true
 	}
 
-	if !format_supported {
-		log.errorf("Requested swapchain format is not supported by surface")
-		return nil, false
-	}
-
-	return physical_device, true
+	log.errorf("No Vulkan device meets the %v profile's requirements", desc.profile)
+	return
 }
 
-
-graphics_queue_find :: proc(ctx: ^Context) -> bool {
+@(private = "file")
+graphics_queue_find :: proc(ctx: ^Context, physical_device: vk.PhysicalDevice, present_to: Surface) -> (u32, bool) {
 	queue_fam_count: u32 = 0
-	vk.GetPhysicalDeviceQueueFamilyProperties2(ctx.physical_device, &queue_fam_count, nil)
+	vk.GetPhysicalDeviceQueueFamilyProperties2(physical_device, &queue_fam_count, nil)
 	queue_fam_props := make([]vk.QueueFamilyProperties2, queue_fam_count, context.temp_allocator)
 	for &p in queue_fam_props {p.sType = .QUEUE_FAMILY_PROPERTIES_2}
-	vk.GetPhysicalDeviceQueueFamilyProperties2(ctx.physical_device, &queue_fam_count, raw_data(queue_fam_props))
+	vk.GetPhysicalDeviceQueueFamilyProperties2(physical_device, &queue_fam_count, raw_data(queue_fam_props))
 
 	for i in 0 ..< queue_fam_count {
-		has_present_support: b32
-		vk.GetPhysicalDeviceSurfaceSupportKHR(ctx.physical_device, i, ctx.surface, &has_present_support)
-
-		props := queue_fam_props[i]
-		if .GRAPHICS in props.queueFamilyProperties.queueFlags &&
-		   .COMPUTE in props.queueFamilyProperties.queueFlags &&
-		   has_present_support {
-			ctx.gfx_queue_fam_idx = i
-			return true
+		flags := queue_fam_props[i].queueFamilyProperties.queueFlags
+		if .GRAPHICS in flags && .COMPUTE in flags && queue_family_presents(ctx, physical_device, i, present_to) {
+			return i, true
 		}
 	}
-
-	log.errorf("Unable to find a graphics queue")
-	return false
+	return 0, false
 }
 
-logical_device_create :: proc(ctx: ^Context) -> bool {
-	features_14 := vk.PhysicalDeviceVulkan14Features {
-		sType = .PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
-	}
-	features_13 := vk.PhysicalDeviceVulkan13Features {
-		sType = .PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-		pNext = &features_14,
-	}
-	features_12 := vk.PhysicalDeviceVulkan12Features {
-		sType = .PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-		pNext = &features_13,
-	}
-	features_11 := vk.PhysicalDeviceVulkan11Features {
-		sType = .PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
-		pNext = &features_12,
-	}
-	extended_dynamic_state_features := vk.PhysicalDeviceExtendedDynamicStateFeaturesEXT {
-		sType = .PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT,
-		pNext = &features_11,
-	}
-	supported_features := vk.PhysicalDeviceFeatures2 {
-		sType = .PHYSICAL_DEVICE_FEATURES_2,
-		pNext = &extended_dynamic_state_features,
-	}
-	vk.GetPhysicalDeviceFeatures2(ctx.physical_device, &supported_features)
-
-	if !features_13.dynamicRendering ||
-	   !features_13.synchronization2 ||
-	   !features_12.timelineSemaphore ||
-	   !features_12.bufferDeviceAddress ||
-	   !features_12.scalarBlockLayout ||
-	   !features_12.descriptorBindingPartiallyBound ||
-	   !features_12.runtimeDescriptorArray ||
-	   !features_12.descriptorBindingSampledImageUpdateAfterBind ||
-	   !features_12.descriptorBindingStorageImageUpdateAfterBind ||
-	   !features_12.descriptorBindingUpdateUnusedWhilePending ||
-	   !features_11.shaderDrawParameters ||
-	   !extended_dynamic_state_features.extendedDynamicState ||
-	   !supported_features.features.samplerAnisotropy ||
-	   !supported_features.features.sampleRateShading ||
-	   !supported_features.features.depthClamp ||
-	   !supported_features.features.multiDrawIndirect ||
-	   !supported_features.features.drawIndirectFirstInstance {
-		log.errorf("Physical Device does not meet feature requirement")
-		return false
-	}
-
-	enabled_features_14 := vk.PhysicalDeviceVulkan14Features {
-		sType = .PHYSICAL_DEVICE_VULKAN_1_4_FEATURES,
-	}
+@(private = "file")
+logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 	enabled_features_13 := vk.PhysicalDeviceVulkan13Features {
 		sType            = .PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-		pNext            = &enabled_features_14,
 		dynamicRendering = true,
 		synchronization2 = true,
 	}
@@ -328,15 +390,25 @@ logical_device_create :: proc(ctx: ^Context) -> bool {
 	}
 	enabled_features := vk.PhysicalDeviceFeatures2 {
 		sType = .PHYSICAL_DEVICE_FEATURES_2,
-		pNext = &enabled_extended_dynamic_state_features,
-		features = {
-			samplerAnisotropy = true,
-			sampleRateShading = true,
-			imageCubeArray = true,
-			depthClamp = true,
-			multiDrawIndirect = true,
-			drawIndirectFirstInstance = true,
-		},
+		pNext = &enabled_features_11,
+		features = {dualSrcBlend = b32(ctx.dual_source_blend)},
+	}
+
+	device_extensions := make([dynamic]cstring, context.temp_allocator)
+	if ctx.presentable do append(&device_extensions, vk.KHR_SWAPCHAIN_EXTENSION_NAME)
+
+	switch profile {
+	case .Engine:
+		enabled_features.pNext = &enabled_extended_dynamic_state_features
+		enabled_features.features.samplerAnisotropy = true
+		enabled_features.features.sampleRateShading = true
+		enabled_features.features.imageCubeArray = true
+		enabled_features.features.depthClamp = true
+		enabled_features.features.multiDrawIndirect = true
+		enabled_features.features.drawIndirectFirstInstance = true
+		append(&device_extensions, vk.EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME)
+	case .UI:
+		enabled_features_12.shaderSampledImageArrayNonUniformIndexing = true
 	}
 
 	queue_priorities := []f32{1.0}
@@ -347,9 +419,6 @@ logical_device_create :: proc(ctx: ^Context) -> bool {
 		pQueuePriorities = raw_data(queue_priorities),
 	}
 
-	device_extensions := make([dynamic]cstring, context.temp_allocator)
-	append(&device_extensions, vk.KHR_SWAPCHAIN_EXTENSION_NAME)
-	append(&device_extensions, vk.EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME)
 	when ODIN_OS == .Darwin {
 		// Required by the spec whenever the device advertises it, which MoltenVK does.
 		append(&device_extensions, vk.KHR_PORTABILITY_SUBSET_EXTENSION_NAME)
@@ -365,7 +434,10 @@ logical_device_create :: proc(ctx: ^Context) -> bool {
 		pEnabledFeatures        = nil,
 	}
 
-	vk_check(vk.CreateDevice(ctx.physical_device, &dev_create_info, nil, &ctx.device))
+	if result := vk.CreateDevice(ctx.physical_device, &dev_create_info, nil, &ctx.device); result != .SUCCESS {
+		log.errorf("vkCreateDevice failed: %v", result)
+		return false
+	}
 
 	vk.load_proc_addresses_device(ctx.device)
 	vk.GetDeviceQueue(ctx.device, ctx.gfx_queue_fam_idx, 0, &ctx.graphics_queue)
@@ -385,7 +457,7 @@ vma_init :: proc(ctx: ^Context) {
 		instance           = ctx.instance,
 		physical_device    = ctx.physical_device,
 		device             = ctx.device,
-		vulkan_api_version = vk.API_VERSION_1_4,
+		vulkan_api_version = ctx.api_version,
 		vulkan_functions   = &vulkan_functions,
 	}
 

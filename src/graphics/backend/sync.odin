@@ -21,8 +21,6 @@ FrameSync :: struct {
 	image_acquired_semaphore: vk.Semaphore,
 }
 
-SWAPCHAIN_FIRST_USE_STAGE :: vk.PipelineStageFlags2{.TRANSFER}
-
 frame_sync_create :: proc(ctx: ^Context) {
 	ctx.timeline_semaphore = timeline_semaphore_create(ctx)
 
@@ -119,29 +117,34 @@ frame_wait_before_render :: proc(ctx: ^Context) {
 }
 
 queue_submit_frame :: proc(ctx: ^Context, cmd: CommandBuffer, swapchain: ^Swapchain) {
-	frame_sync := current_frame_sync(ctx)
-	signal_value := ctx.frame_index + 1
-	image_acquired_wait_info := vk.SemaphoreSubmitInfo {
-		sType     = .SEMAPHORE_SUBMIT_INFO,
-		semaphore = frame_sync.image_acquired_semaphore,
-		stageMask = SWAPCHAIN_FIRST_USE_STAGE,
-	}
+	waits: [1]vk.SemaphoreSubmitInfo
+	signals: [2]vk.SemaphoreSubmitInfo
+	wait_count, signal_count: u32
 
-	semaphore_signals := [2]vk.SemaphoreSubmitInfo {
-		{
+	signals[signal_count] = {
+		sType     = .SEMAPHORE_SUBMIT_INFO,
+		semaphore = ctx.timeline_semaphore,
+		value     = ctx.frame_index + 1,
+		stageMask = {.ALL_COMMANDS},
+	}
+	signal_count += 1
+
+	if swapchain != nil {
+		waits[wait_count] = {
+			sType     = .SEMAPHORE_SUBMIT_INFO,
+			semaphore = current_frame_sync(ctx).image_acquired_semaphore,
+			stageMask = swapchain.first_use_stage,
+		}
+		wait_count += 1
+		signals[signal_count] = {
 			sType     = .SEMAPHORE_SUBMIT_INFO,
 			semaphore = swapchain.present_semaphores[swapchain.current_image_index],
 			// Must stay ALL_COMMANDS: the final Transfer_Dst -> Present barrier has dstStage NONE, so its
 			// layout transition is only ordered before this signal when the signal covers all stages.
 			// Narrowing to ALL_TRANSFER brings back PRESENT_AFTER_WRITE under sync validation.
 			stageMask = {.ALL_COMMANDS},
-		},
-		{
-			sType = .SEMAPHORE_SUBMIT_INFO,
-			semaphore = ctx.timeline_semaphore,
-			value = signal_value,
-			stageMask = {.ALL_COMMANDS},
-		},
+		}
+		signal_count += 1
 	}
 
 	cmd_submit_info := vk.CommandBufferSubmitInfo {
@@ -151,12 +154,12 @@ queue_submit_frame :: proc(ctx: ^Context, cmd: CommandBuffer, swapchain: ^Swapch
 
 	submit_info := vk.SubmitInfo2 {
 		sType                    = .SUBMIT_INFO_2,
-		waitSemaphoreInfoCount   = 1,
-		pWaitSemaphoreInfos      = &image_acquired_wait_info,
+		waitSemaphoreInfoCount   = wait_count,
+		pWaitSemaphoreInfos      = &waits[0],
 		commandBufferInfoCount   = 1,
 		pCommandBufferInfos      = &cmd_submit_info,
-		signalSemaphoreInfoCount = len(semaphore_signals),
-		pSignalSemaphoreInfos    = &semaphore_signals[0],
+		signalSemaphoreInfoCount = signal_count,
+		pSignalSemaphoreInfos    = &signals[0],
 	}
 
 	vk_check(vk.QueueSubmit2(ctx.graphics_queue, 1, &submit_info, 0))

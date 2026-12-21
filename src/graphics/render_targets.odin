@@ -22,8 +22,12 @@ STORAGE_SLOT_DRAW :: 0
 STORAGE_SLOT_BLOOM :: 1
 #assert(STORAGE_SLOT_BLOOM + BLOOM_MAX_MIPS <= BINDLESS_STORAGE_IMAGE_COUNT)
 
-render_targets_create :: proc(engine: ^Engine, width, height: u32) {
-	engine.swapchain = backend.swapchain_create(&engine.vk_ctx, width, height, engine.config.present_mode)
+render_targets_create :: proc(engine: ^Engine, width, height: u32) -> bool {
+	engine.swapchain = backend.swapchain_create(
+		&engine.vk_ctx,
+		engine.surface,
+		{width = width, height = height, format = .Bgra8_Unorm_Srgb, present_mode = engine.config.present_mode},
+	) or_return
 	targets := &engine.render_targets
 	targets^ = render_targets_images_create(&engine.vk_ctx, engine.swapchain.extent)
 	targets.hdr_texture = texture_register_external(engine, targets.hdr)
@@ -32,6 +36,7 @@ render_targets_create :: proc(engine: ^Engine, width, height: u32) {
 		handle = texture_register_external(engine, targets.bloom, bloom_slot_mip(bloom_mips, u32(i)))
 	}
 	storage_images_write(engine)
+	return true
 }
 
 render_targets_destroy :: proc(engine: ^Engine) {

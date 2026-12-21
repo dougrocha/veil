@@ -75,7 +75,6 @@ PresentMode :: enum {
 	Immediate,
 }
 
-SWAPCHAIN_FORMAT :: vk.Format.B8G8R8A8_SRGB
 DEPTH_FORMAT :: Format.D32_Sfloat
 DRAW_FORMAT :: Format.Rgba16_Sfloat
 
@@ -111,12 +110,14 @@ Limits :: struct {
 	max_bindless_textures_per_stage: u32,
 	msaa_samples:                    u32,
 	max_draw_indirect_count:         u32,
+	dual_source_blend:               bool,
 }
 
 Context :: struct {
 	arena:                           virtual.Arena,
 	instance:                        vk.Instance,
-	surface:                         vk.SurfaceKHR,
+	api_version:                     u32,
+	presentable:                     bool,
 	physical_device:                 vk.PhysicalDevice,
 	device:                          vk.Device,
 	vma_allocator:                   vma.Allocator,
@@ -128,6 +129,7 @@ Context :: struct {
 	max_draw_indirect_count:         u32,
 	upload_pool:                     vk.CommandPool,
 	max_bindless_textures_per_stage: u32,
+	dual_source_blend:               bool,
 	timeline_semaphore:              vk.Semaphore,
 	frame_sync:                      [MAX_FRAMES_IN_FLIGHT]FrameSync,
 	frame_index:                     u64,

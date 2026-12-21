@@ -37,6 +37,8 @@ BlendMode :: enum u8 {
 	None,
 	Alpha,
 	Additive,
+	Premultiplied,
+	Dual_Source,
 }
 
 DepthState :: struct {
@@ -105,6 +107,14 @@ pipeline_create :: proc(ctx: ^Context, desc: GraphicsPipelineDesc, stages: []Sha
 	assert(!depth.test || attachments.depth != .Undefined, "pipeline_create: depth test without a depth attachment")
 	assert(!depth.test || depth.compare != .Never, "pipeline_create: depth test with compare .Never draws nothing")
 	assert(!depth.write || depth.test, "pipeline_create: depth write needs depth test")
+	assert(
+		desc.blend != .Dual_Source || ctx.dual_source_blend,
+		"pipeline_create: Dual_Source blending needs a device with dualSrcBlend",
+	)
+	assert(
+		desc.blend != .Dual_Source || attachments.color_count == 1,
+		"pipeline_create: Dual_Source blending writes exactly one color attachment",
+	)
 
 	shader_stages := make([]vk.PipelineShaderStageCreateInfo, len(stages), context.temp_allocator)
 	for stage_desc, i in stages {
@@ -290,6 +300,14 @@ blend_mode_to_vk :: proc(mode: BlendMode) -> vk.PipelineColorBlendAttachmentStat
 		state.blendEnable = true
 		state.srcColorBlendFactor = .SRC_ALPHA
 		state.dstColorBlendFactor = .ONE
+	case .Premultiplied:
+		state.blendEnable = true
+		state.dstColorBlendFactor = .ONE_MINUS_SRC_ALPHA
+		state.dstAlphaBlendFactor = .ONE_MINUS_SRC_ALPHA
+	case .Dual_Source:
+		state.blendEnable = true
+		state.dstColorBlendFactor = .ONE_MINUS_SRC1_COLOR
+		state.dstAlphaBlendFactor = .ONE_MINUS_SRC1_ALPHA
 	}
 	return state
 }

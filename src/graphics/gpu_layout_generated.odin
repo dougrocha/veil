@@ -1,5 +1,5 @@
 // Generated from the @(shader_shared) declarations in src/graphics by tools/gpu_types_gen.
-// Do not edit. Holds each struct to the scalar layout Slang compiles with (see shaders.odin).
+// Do not edit. Holds each struct to the scalar layout Slang compiles with (see src/shaderc).
 package graphics
 
 // Every shared struct by its Slang name, for gpu_layout_check.

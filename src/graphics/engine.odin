@@ -52,11 +52,15 @@ engine_destroy :: proc(self: ^Engine) {
 
 @(private = "file")
 device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
-	return backend.context_init(&engine.vk_ctx, window)
+	ctx := &engine.vk_ctx
+	backend.instance_init(ctx, sdl_instance_desc()) or_return
+	engine.surface = sdl_surface_create(ctx, window) or_return
+	return backend.device_init(ctx, {profile = .Engine, present_to = engine.surface})
 }
 
 @(private = "file")
 device_destroy :: proc(engine: ^Engine) {
+	backend.surface_destroy(&engine.vk_ctx, engine.surface)
 	backend.context_destroy(&engine.vk_ctx)
 }
 
@@ -84,7 +88,7 @@ assets_destroy :: proc(engine: ^Engine) {
 @(private = "file")
 renderer_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 	shadows_create(&engine.vk_ctx, &engine.shadows)
-	render_targets_create(engine, width, height)
+	render_targets_create(engine, width, height) or_return
 	frame_data_create(engine)
 	draw_history_create(&engine.prev_draws)
 	gpu_profiler_create(engine)

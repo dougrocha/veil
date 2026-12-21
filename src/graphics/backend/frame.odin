@@ -3,12 +3,10 @@ package backend
 frame_begin :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) -> (cmd: CommandBuffer, ok: bool) {
 	if width == 0 || height == 0 do return {}, false
 
+	frame_wait_before_render(ctx)
 	if swapchain.require_recreate || swapchain.requested != {width, height} {
-		device_wait_idle(ctx)
 		swapchain_recreate(ctx, swapchain, width, height)
 	}
-
-	frame_wait_before_render(ctx)
 	frame_sync := current_frame_sync(ctx)
 
 	switch swapchain_acquire_next_image(ctx, swapchain, frame_sync) {
@@ -24,21 +22,51 @@ frame_begin :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) ->
 
 	cmd = frame_sync.command_buffer
 	cmd_begin_recording(cmd)
+	if swapchain.direct do swapchain_backbuffer_acquire(cmd, swapchain)
 	return cmd, true
+}
+
+frame_backbuffer :: proc(swapchain: ^Swapchain) -> Image {
+	return swapchain.backbuffers[swapchain.current_image_index]
 }
 
 frame_end :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer, present: Image) {
 	present_blit(cmd, swapchain, present)
-	cmd_end_recording(cmd)
+	frame_submit_present(ctx, swapchain, cmd)
+}
 
+frame_end_direct :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) {
+	image_barrier(cmd, frame_backbuffer(swapchain), .Present, ImageAspectFlags{.Color})
+	frame_submit_present(ctx, swapchain, cmd)
+}
+
+frame_begin_offscreen :: proc(ctx: ^Context) -> CommandBuffer {
+	frame_wait_before_render(ctx)
+	cmd := current_frame_sync(ctx).command_buffer
+	cmd_begin_recording(cmd)
+	return cmd
+}
+
+frame_end_offscreen :: proc(ctx: ^Context, cmd: CommandBuffer) {
+	cmd_end_recording(cmd)
+	queue_submit_frame(ctx, cmd, nil)
+}
+
+collect :: proc(ctx: ^Context) {
+	release_completed(ctx)
+}
+
+frame_slot :: proc(ctx: ^Context) -> int {
+	return int(ctx.frame_index % MAX_FRAMES_IN_FLIGHT)
+}
+
+@(private = "file")
+frame_submit_present :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) {
+	cmd_end_recording(cmd)
 	queue_submit_frame(ctx, cmd, swapchain)
 	switch queue_present_frame(ctx, swapchain) {
 	case .Success:
 	case .OutOfDate, .Suboptimal:
 		swapchain.require_recreate = true
 	}
-}
-
-frame_slot :: proc(ctx: ^Context) -> int {
-	return int(ctx.frame_index % MAX_FRAMES_IN_FLIGHT)
 }

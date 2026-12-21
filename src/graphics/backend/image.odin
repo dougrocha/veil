@@ -33,6 +33,7 @@ ImageSlot :: struct {
 	mip_views:   []vk.ImageView,
 	alloc:       vma.Allocation,
 	layout:      []vk.ImageLayout,
+	external:    bool,
 }
 
 image_usage_to_vk :: proc(usage: ImageUsageFlags) -> vk.ImageUsageFlags {
@@ -66,8 +67,8 @@ image_desc_default :: proc(extent: Extent3D, format: Format, usage: ImageUsageFl
 	return ImageDesc{extent = extent, format = format, usage = usage, mip_levels = 1, array_layers = 1, samples = 1}
 }
 
-images_init :: proc(ctx: ^Context, allocator: mem.Allocator) {
-	ctx.images = handles.pool_init(MAX_IMAGES, ImageSlot, allocator)
+images_init :: proc(ctx: ^Context, capacity: u32, allocator: mem.Allocator) {
+	ctx.images = handles.pool_init(capacity, ImageSlot, allocator)
 }
 
 images_destroy :: proc(ctx: ^Context) {
@@ -178,7 +179,32 @@ image_slot_release :: proc(ctx: ^Context, slot: ImageSlot) {
 	for view in slot.layer_views do vk.DestroyImageView(ctx.device, view, nil)
 	delete(slot.layer_views)
 	delete(slot.layout)
-	vma.destroy_image(ctx.vma_allocator, slot.image, slot.alloc)
+	if !slot.external do vma.destroy_image(ctx.vma_allocator, slot.image, slot.alloc)
+}
+
+@(private)
+image_adopt :: proc(ctx: ^Context, image: vk.Image, desc: ImageDesc) -> Image {
+	slot := ImageSlot {
+		desc     = desc,
+		image    = image,
+		external = true,
+	}
+	slot.layout = make([]vk.ImageLayout, desc.mip_levels * desc.array_layers)
+	for &l in slot.layout do l = .UNDEFINED
+	slot.view = image_view_create(ctx, &slot, .D2, 0, desc.mip_levels, 0, desc.array_layers)
+	return handles.pool_alloc(&ctx.images, slot)
+}
+
+@(private)
+image_slot_take :: proc(ctx: ^Context, img: Image) -> ImageSlot {
+	slot := image_slot(ctx, img)^
+	handles.pool_free(&ctx.images, img)
+	return slot
+}
+
+@(private)
+image_assume_state :: proc(ctx: ^Context, img: Image, state: ImageStateKind) {
+	for &l in image_slot(ctx, img).layout do l = IMAGE_STATES[state].layout
 }
 
 @(private)
@@ -517,14 +543,23 @@ copy_image_to_image :: proc(cmd: CommandBuffer, src, dst: vk.Image, src_extent, 
 	)
 }
 
-copy_buffer_to_image :: proc(cmd: CommandBuffer, buffer: Buffer($T), img: Image, width, height: u32) {
+copy_buffer_to_image :: proc(
+	cmd: CommandBuffer,
+	buffer: Buffer($T),
+	img: Image,
+	width, height: u32,
+	buffer_offset := 0,
+	mip: u32 = 0,
+	x: u32 = 0,
+	y: u32 = 0,
+) {
 	region := vk.BufferImageCopy2 {
 		sType = .BUFFER_IMAGE_COPY_2,
-		bufferOffset = 0,
+		bufferOffset = vk.DeviceSize(buffer_offset),
 		bufferRowLength = 0,
 		bufferImageHeight = 0,
-		imageSubresource = {aspectMask = {.COLOR}, mipLevel = 0, baseArrayLayer = 0, layerCount = 1},
-		imageOffset = {0, 0, 0},
+		imageSubresource = {aspectMask = {.COLOR}, mipLevel = mip, baseArrayLayer = 0, layerCount = 1},
+		imageOffset = {i32(x), i32(y), 0},
 		imageExtent = {width, height, 1},
 	}
 

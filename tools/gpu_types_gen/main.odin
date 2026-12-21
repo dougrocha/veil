@@ -1,11 +1,13 @@
 package main
 
-// Collects every declaration tagged @(shader_shared) in src/graphics and writes:
-// - shaders/types.slang: its constants, enums, handle types and structs, in Slang;
-// - src/graphics/gpu_layout_generated.odin: #asserts holding each struct's field offsets and size
-//   to the layout Slang gives them, and the Slang name -> Odin type table gpu_layout_check uses.
+// For each target in TARGETS, collects every declaration tagged @(shader_shared) in its package and
+// writes:
+// - its Slang file: the constants, enums, handle types and structs, in Slang;
+// - its gpu_layout_generated.odin: #asserts holding each struct's field offsets and size to the
+//   layout Slang gives them, and, for graphics, the Slang name -> Odin type table gpu_layout_check
+//   uses.
 //
-// `gpu_types_gen --check` writes nothing and fails when either file is stale.
+// `gpu_types_gen --check` writes nothing and fails when any output is stale.
 //
 // What can be shared:
 // - constants (integer arithmetic over literals and other shared constants);
@@ -15,7 +17,7 @@ package main
 // - structs marked #max_field_align(16), of f32, u32, i32, Vec2/3/4, Mat4x4, [4]u8 (a packed
 //   RGBA8 uint), fixed arrays, backend.GPUPtr(T) (a T*) and other shared types.
 //
-// Layout: Slang compiles with scalar layout (GLSLForceScalarLayout in shaders.odin): scalars,
+// Layout: Slang compiles with scalar layout (GLSLForceScalarLayout in src/shaderc): scalars,
 // vectors and matrices align to 4, pointers to 8, and structs lay out like C. A struct's size here
 // is its stride, rounded up to its alignment like Odin's size_of. gpu_layout_check verifies this
 // model against Slang's own reflection when shaders compile.
@@ -35,10 +37,31 @@ import "core:strconv"
 import "core:strings"
 import "core:unicode"
 
-SOURCE_GLOB :: "src/graphics/*.odin"
-SLANG_OUTPUT :: "shaders/types.slang"
-ODIN_OUTPUT :: "src/graphics/gpu_layout_generated.odin"
 TAG :: "shader_shared"
+
+Target :: struct {
+	package_name: string,
+	source_dir:   string,
+	slang_output: string,
+	odin_output:  string,
+	type_table:   bool,
+}
+
+TARGETS :: [?]Target {
+	{
+		package_name = "graphics",
+		source_dir = "src/graphics",
+		slang_output = "shaders/types.slang",
+		odin_output = "src/graphics/gpu_layout_generated.odin",
+		type_table = true,
+	},
+	{
+		package_name = "draw",
+		source_dir = "src/draw",
+		slang_output = "shaders/draw_types.slang",
+		odin_output = "src/draw/gpu_layout_generated.odin",
+	},
+}
 
 // Vulkan guarantees at least this many bytes of push constants.
 MAX_PUSH_CONSTANTS_SIZE :: 128
@@ -91,12 +114,13 @@ has_tag :: proc(value: ^ast.Value_Decl) -> bool {
 	return false
 }
 
-collect_specs :: proc() -> (specs: Specs) {
-	paths, err := filepath.glob(SOURCE_GLOB)
-	if err != nil do fail("could not list %s", SOURCE_GLOB)
+collect_specs :: proc(target: Target) -> (specs: Specs) {
+	source_glob := fmt.tprintf("%s/*.odin", target.source_dir)
+	paths, err := filepath.glob(source_glob)
+	if err != nil do fail("could not list %s", source_glob)
 	slice.sort(paths)
 	for path in paths {
-		if path == ODIN_OUTPUT do continue
+		if filepath.base(path) == filepath.base(target.odin_output) do continue
 		src, read_err := os.read_entire_file(path, context.allocator)
 		if read_err != nil do fail("could not read %s", path)
 		file := ast.new(ast.File, tokenizer.Pos{}, tokenizer.Pos{})
@@ -135,7 +159,7 @@ collect_specs :: proc() -> (specs: Specs) {
 			}
 		}
 	}
-	if len(specs.structs) == 0 do fail("no struct in %s is tagged @(%s)", SOURCE_GLOB, TAG)
+	if len(specs.structs) == 0 do fail("no struct in %s is tagged @(%s)", source_glob, TAG)
 	return
 }
 
@@ -471,9 +495,9 @@ write_slang_struct :: proc(b: ^strings.Builder, specs: ^Specs, decl: Decl, writt
 	strings.write_string(b, "};\n\n")
 }
 
-slang_source :: proc(specs: ^Specs) -> string {
+slang_source :: proc(target: Target, specs: ^Specs) -> string {
 	b := strings.builder_make()
-	strings.write_string(&b, "// Generated from the @(shader_shared) declarations in src/graphics. Do not edit.\n\n")
+	fmt.sbprintf(&b, "// Generated from the @(shader_shared) declarations in %s. Do not edit.\n\n", target.source_dir)
 	for constant in specs.constants {
 		fmt.sbprintf(&b, "static const uint %s = ", constant.name)
 		write_const_expr(&b, constant.expr)
@@ -504,21 +528,24 @@ slang_source :: proc(specs: ^Specs) -> string {
 	return fmt.tprintf("%s\n", strings.trim_right(strings.to_string(b), "\n"))
 }
 
-odin_source :: proc(specs: ^Specs) -> string {
+odin_source :: proc(target: Target, specs: ^Specs) -> string {
 	b := strings.builder_make()
-	strings.write_string(
+	fmt.sbprintf(
 		&b,
-		"// Generated from the @(shader_shared) declarations in src/graphics by tools/gpu_types_gen.\n",
+		"// Generated from the @(shader_shared) declarations in %s by tools/gpu_types_gen.\n",
+		target.source_dir,
 	)
 	strings.write_string(
 		&b,
-		"// Do not edit. Holds each struct to the scalar layout Slang compiles with (see shaders.odin).\n",
+		"// Do not edit. Holds each struct to the scalar layout Slang compiles with (see src/shaderc).\n",
 	)
-	strings.write_string(&b, "package graphics\n")
-	strings.write_string(&b, "\n// Every shared struct by its Slang name, for gpu_layout_check.\n")
-	strings.write_string(&b, "GPU_SHARED_TYPES := [?]GpuSharedType {\n")
-	for s in specs.structs do fmt.sbprintf(&b, "\t{{%q, %s}},\n", slang_name(s.name), s.name)
-	strings.write_string(&b, "}\n")
+	fmt.sbprintf(&b, "package %s\n", target.package_name)
+	if target.type_table {
+		strings.write_string(&b, "\n// Every shared struct by its Slang name, for gpu_layout_check.\n")
+		strings.write_string(&b, "GPU_SHARED_TYPES := [?]GpuSharedType {\n")
+		for s in specs.structs do fmt.sbprintf(&b, "\t{{%q, %s}},\n", slang_name(s.name), s.name)
+		strings.write_string(&b, "}\n")
+	}
 	for s in specs.structs {
 		layout := struct_layout(specs, s)
 		strings.write_string(&b, "\n")
@@ -544,19 +571,19 @@ main :: proc() {
 	check := len(os.args) == 2 && os.args[1] == "--check"
 	if len(os.args) > 1 && !check do fail("usage: gpu_types_gen [--check]")
 
-	specs := collect_specs()
-	slang, odin := slang_source(&specs), odin_source(&specs)
-	if check {
-		stale := false
-		for out in ([?][2]string{{SLANG_OUTPUT, slang}, {ODIN_OUTPUT, odin}}) {
-			if !is_current(out[0], out[1]) {
+	stale := false
+	for target in TARGETS {
+		specs := collect_specs(target)
+		slang, odin := slang_source(target, &specs), odin_source(target, &specs)
+		outputs := [?][2]string{{target.slang_output, slang}, {target.odin_output, odin}}
+		for out in outputs {
+			if !check {
+				update_file(out[0], out[1])
+			} else if !is_current(out[0], out[1]) {
 				fmt.eprintfln("%s is stale", out[0])
 				stale = true
 			}
 		}
-		if stale do fail("run `just gpu-types`")
-		return
 	}
-	update_file(SLANG_OUTPUT, slang)
-	update_file(ODIN_OUTPUT, odin)
+	if stale do fail("run `just gpu-types`")
 }

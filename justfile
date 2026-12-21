@@ -55,6 +55,16 @@ gpu-types: gpu-types-tool
 gpu-types-check: gpu-types-tool
     ./build/gpu_types_gen --check
 
+# Bake the offline shaders (shader_bake's table) to the committed SPIR-V beside their packages.
+shaders: gpu-types slang-glslang
+    odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
+    ./build/shader_bake
+
+# Fails when the committed SPIR-V is stale.
+shaders-check: gpu-types-check slang-glslang
+    odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
+    ./build/shader_bake --check
+
 # Fails on chained literal indexing like m[1][3]. On an Odin matrix that is column 1, row 3; write m[r, c].
 matrix-index-check:
     @! rg -n '\w\[[0-3]\]\[[0-3]\]' src -g '*.odin' -g '!*_generated.odin'

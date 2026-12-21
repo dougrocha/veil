@@ -83,8 +83,8 @@ buffer_memory_to_vma :: proc(memory: BufferMemory) -> vma.Allocation_Create_Flag
 	return {}
 }
 
-buffers_init :: proc(ctx: ^Context, allocator: mem.Allocator) {
-	ctx.buffers = handles.pool_init(MAX_BUFFERS, BufferSlot, allocator)
+buffers_init :: proc(ctx: ^Context, capacity: u32, allocator: mem.Allocator) {
+	ctx.buffers = handles.pool_init(capacity, BufferSlot, allocator)
 }
 
 buffers_destroy :: proc(ctx: ^Context) {

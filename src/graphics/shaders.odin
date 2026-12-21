@@ -7,34 +7,18 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
+import "../shaderc"
 import "../watcher"
 import "backend"
-
-import sp "shared:odin-slang/slang"
 
 VERTEX_ENTRY :: "vertex_main"
 FRAGMENT_MAIN :: "fragment_main"
 FRAGMENT_MASKED :: "fragment_masked"
 COMPUTE_MAIN :: "compute_main"
 
-log_slang_diagnostics :: proc(diagnostics: ^sp.IBlob, failed: bool) {
-	if diagnostics == nil do return
-	defer diagnostics->release()
-	message := cstring(diagnostics->getBufferPointer())
-	if failed {
-		log.errorf("Slang: %s", message)
-	} else {
-		log.warnf("Slang: %s", message)
-	}
-}
-
 ShaderSystem :: struct {
 	arena:                  virtual.Arena,
-	global_session:         ^sp.IGlobalSession,
-	// Slang's ISession caches loaded modules by name; reusing one session
-	// across reloads makes loadModule return the stale cached module instead
-	// of recompiling changed source, so shader_load creates a fresh session
-	// per call instead of reusing a stored one.
+	compiler:               shaderc.Compiler,
 	bindless_texture_count: u32,
 	loaded:                 map[string]LoadedShader,
 	fw:                     watcher.Watcher,
@@ -45,58 +29,26 @@ LoadedShader :: struct {
 	entry_points: []backend.ShaderEntryPoint,
 }
 
-shader_create_session :: proc(
-	global_session: ^sp.IGlobalSession,
-	bindless_texture_count: u32,
-	target: backend.ShaderTarget,
-) -> (
-	^sp.ISession,
-	bool,
-) {
-	compiler_option_entries := []sp.CompilerOptionEntry {
-		{name = .VulkanUseEntryPointName, value = {kind = .Int, intValue0 = 1}},
-		{name = .GLSLForceScalarLayout, value = {kind = .Int, intValue0 = 1}},
+shader_options :: proc(ss: ^ShaderSystem) -> shaderc.Options {
+	macros := make([]shaderc.Macro, 1, context.temp_allocator)
+	macros[0] = {"BINDLESS_TEXTURE_COUNT", fmt.tprintf("%d", ss.bindless_texture_count)}
+	search_paths := make([]string, 1, context.temp_allocator)
+	search_paths[0] = "shaders"
+	return {
+		search_paths = search_paths,
+		macros = macros,
+		layout_check = gpu_layout_check when GPU_LAYOUT_CHECK else nil,
 	}
-	assert(target == .SPIRV, "shader_create_session: only SPIR-V output is supported")
-	target_desc := sp.TargetDesc {
-		structureSize            = size_of(sp.TargetDesc),
-		format                   = .SPIRV,
-		flags                    = {.GENERATE_SPIRV_DIRECTLY},
-		profile                  = global_session->findProfile("spirv"),
-		compilerOptionEntries    = &compiler_option_entries[0],
-		compilerOptionEntryCount = u32(len(compiler_option_entries)),
-	}
-
-	search_paths := [1]cstring{"shaders"}
-	bindless_count_str := strings.clone_to_cstring(fmt.tprintf("%d", bindless_texture_count), context.temp_allocator)
-	macros := [1]sp.PreprocessorMacroDesc{{name = "BINDLESS_TEXTURE_COUNT", value = bindless_count_str}}
-	session_desc := sp.SessionDesc {
-		structureSize           = size_of(sp.SessionDesc),
-		targets                 = &target_desc,
-		targetCount             = 1,
-		defaultMatrixLayoutMode = .COLUMN_MAJOR,
-		searchPaths             = &search_paths[0],
-		searchPathCount         = 1,
-		preprocessorMacros      = &macros[0],
-		preprocessorMacroCount  = len(macros),
-	}
-
-	session: ^sp.ISession = nil
-	if res := global_session->createSession(session_desc, &session); sp.FAILED(res) {
-		log.errorf("Could not create Slang session")
-		return nil, false
-	}
-	return session, true
 }
 
 shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool {
 	ss := &self.shader_system
-	if res := sp.createGlobalSession(sp.API_VERSION, &ss.global_session); sp.FAILED(res) {
-		log.errorf("Could not create Slang global session")
-		return false
-	}
-
+	assert(backend.shader_target(&self.vk_ctx) == .SPIRV, "shader_system_create: only SPIR-V output is supported")
+	shaderc.compiler_init(&ss.compiler) or_return
 	ss.bindless_texture_count = bindless_texture_count
+
+	session := shaderc.session_create(&ss.compiler, shader_options(ss)) or_return
+	session->release()
 
 	if err := virtual.arena_init_growing(&ss.arena); err != nil {
 		log.errorf("Failed to create shader system arena: %v", err)
@@ -114,90 +66,7 @@ shader_system_destroy :: proc(self: ^Engine) {
 	for _, loaded in ss.loaded do backend.shader_destroy(&self.vk_ctx, loaded.shader)
 	virtual.arena_destroy(&ss.arena)
 	watcher.destroy(&ss.fw)
-	ss.global_session->release()
-}
-
-shader_compile :: proc(
-	ss: ^ShaderSystem,
-	module_name: string,
-	entry_points: []backend.ShaderEntryPoint,
-	target: backend.ShaderTarget,
-	allocator := context.allocator,
-) -> (
-	code: []byte,
-	ok: bool,
-) {
-	session, session_ok := shader_create_session(ss.global_session, ss.bindless_texture_count, target)
-	if !session_ok {
-		return nil, false
-	}
-	defer session->release()
-
-	log.debugf("Compiling shader module: %s", module_name)
-
-	diagnostics: ^sp.IBlob = nil
-	module_name_cstr := strings.clone_to_cstring(module_name, context.temp_allocator)
-	slang_module := session->loadModule(module_name_cstr, &diagnostics)
-	log_slang_diagnostics(diagnostics, slang_module == nil)
-	if slang_module == nil {
-		log.errorf("Could not load Slang module: %s", module_name)
-		return nil, false
-	}
-
-	ep_handles := make([]^sp.IEntryPoint, len(entry_points), context.temp_allocator)
-	defer for ep in ep_handles {
-		if ep != nil do ep->release()
-	}
-	for entry, i in entry_points {
-		name_cstr := strings.clone_to_cstring(entry.name, context.temp_allocator)
-		if res := slang_module->findEntryPointByName(name_cstr, &ep_handles[i]); sp.FAILED(res) {
-			log.errorf("Could not find Slang entry point: %s", entry.name)
-			return nil, false
-		}
-	}
-
-	components := make([]^sp.IComponentType, 1 + len(entry_points), context.temp_allocator)
-	components[0] = slang_module
-	for ep, i in ep_handles {
-		components[1 + i] = ep
-	}
-
-	linked: ^sp.IComponentType = nil
-	// Diagnostics blobs can come back on success too (warnings); log_slang_diagnostics releases them.
-	diag: ^sp.IBlob = nil
-	link_res := session->createCompositeComponentType(&components[0], len(components), &linked, &diag)
-	log_slang_diagnostics(diag, sp.FAILED(link_res))
-	if sp.FAILED(link_res) {
-		log.errorf("Could not link Slang module: %s", module_name)
-		return nil, false
-	}
-	defer linked->release()
-
-	when GPU_LAYOUT_CHECK {
-		layout_diag: ^sp.IBlob = nil
-		program_layout := linked->getLayout(0, &layout_diag)
-		log_slang_diagnostics(layout_diag, program_layout == nil)
-		if program_layout == nil || !gpu_layout_check(program_layout, module_name) {
-			log.errorf("Shared GPU struct layout check failed: %s", module_name)
-			return nil, false
-		}
-	}
-
-	target_code: ^sp.IBlob = nil
-	diag2: ^sp.IBlob = nil
-	code_res := linked->getTargetCode(0, &target_code, &diag2)
-	log_slang_diagnostics(diag2, sp.FAILED(code_res))
-	if sp.FAILED(code_res) {
-		log.errorf("Could not get target code from Slang module: %s", module_name)
-		return nil, false
-	}
-	defer target_code->release()
-
-	return slice.clone(
-			slice.bytes_from_ptr(target_code->getBufferPointer(), int(target_code->getBufferSize())),
-			allocator,
-		),
-		true
+	shaderc.compiler_destroy(&ss.compiler)
 }
 
 shader_load :: proc(
@@ -209,7 +78,9 @@ shader_load :: proc(
 	ok: bool,
 ) {
 	ss := &self.shader_system
-	code := shader_compile(ss, module_name, entry_points, backend.shader_target(&self.vk_ctx)) or_return
+	entry_names := make([]string, len(entry_points), context.temp_allocator)
+	for entry, i in entry_points do entry_names[i] = entry.name
+	code := shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
 	defer delete(code)
 	desc := backend.ShaderDesc {
 		code         = code,

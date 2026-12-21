@@ -15,22 +15,58 @@ Swapchain :: struct {
 	extent:              Extent2D,
 	current_image_index: u32,
 	present_mode:        PresentMode,
+	surface:             Surface,
+	format:              Format,
+	direct:              bool,
+	readable:            bool,
+	first_use_stage:     vk.PipelineStageFlags2,
+	backbuffers:         []Image,
 }
 
-swapchain_create :: proc(ctx: ^Context, width, height: u32, present_mode: PresentMode = .Fifo) -> Swapchain {
-	mode := present_mode
-	if !present_mode_supported(ctx, mode) {
+@(private)
+RetiredSwapchain :: struct {
+	handle:             vk.SwapchainKHR,
+	surface:            Surface,
+	backbuffers:        []ImageSlot,
+	present_semaphores: []vk.Semaphore,
+}
+
+SwapchainDesc :: struct {
+	width, height: u32,
+	format:        Format,
+	present_mode:  PresentMode,
+	direct:        bool,
+	readable:      bool,
+}
+
+swapchain_create :: proc(ctx: ^Context, surface: Surface, desc: SwapchainDesc) -> (Swapchain, bool) {
+	if !surface_format_supported(ctx, surface, desc.format) {
+		log.errorf("the surface cannot present %v", desc.format)
+		return {}, false
+	}
+	mode := desc.present_mode
+	if !present_mode_supported(ctx, surface, mode) {
 		log.warnf("present mode %v not supported by the surface, falling back to Fifo", mode)
 		mode = .Fifo
 	}
 	if mode != .Fifo do log.infof("present mode: %v", mode)
-	return swapchain_build(ctx, width, height, mode, 0)
+
+	swapchain := Swapchain {
+		surface         = surface,
+		format          = desc.format,
+		present_mode    = mode,
+		direct          = desc.direct,
+		readable        = desc.readable,
+		first_use_stage = {.COLOR_ATTACHMENT_OUTPUT} if desc.direct else {.TRANSFER},
+	}
+	swapchain_build(ctx, &swapchain, desc.width, desc.height, 0)
+	return swapchain, true
 }
 
 swapchain_recreate :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) {
-	new_swapchain := swapchain_build(ctx, width, height, swapchain.present_mode, swapchain.handle)
-	swapchain_destroy(ctx, swapchain)
-	swapchain^ = new_swapchain
+	old := swapchain^
+	swapchain_build(ctx, swapchain, width, height, old.handle)
+	release_deferred(ctx, swapchain_retire(ctx, &old))
 }
 
 @(private = "file")
@@ -47,13 +83,13 @@ present_mode_to_vk :: proc(mode: PresentMode) -> vk.PresentModeKHR {
 }
 
 @(private = "file")
-present_mode_supported :: proc(ctx: ^Context, mode: PresentMode) -> bool {
+present_mode_supported :: proc(ctx: ^Context, surface: Surface, mode: PresentMode) -> bool {
 	if mode == .Fifo do return true // required by the spec
 
 	count: u32
-	vk_check(vk.GetPhysicalDeviceSurfacePresentModesKHR(ctx.physical_device, ctx.surface, &count, nil))
+	vk_check(vk.GetPhysicalDeviceSurfacePresentModesKHR(ctx.physical_device, surface.handle, &count, nil))
 	modes := make([]vk.PresentModeKHR, count, context.temp_allocator)
-	vk_check(vk.GetPhysicalDeviceSurfacePresentModesKHR(ctx.physical_device, ctx.surface, &count, raw_data(modes)))
+	vk_check(vk.GetPhysicalDeviceSurfacePresentModesKHR(ctx.physical_device, surface.handle, &count, raw_data(modes)))
 
 	for m in modes[:count] {
 		if m == present_mode_to_vk(mode) do return true
@@ -62,18 +98,28 @@ present_mode_supported :: proc(ctx: ^Context, mode: PresentMode) -> bool {
 }
 
 @(private = "file")
-swapchain_build :: proc(
-	ctx: ^Context,
-	width, height: u32,
-	present_mode: PresentMode,
-	old_handle: vk.SwapchainKHR,
-) -> Swapchain {
-	swapchain: Swapchain
+surface_format_supported :: proc(ctx: ^Context, surface: Surface, format: Format) -> bool {
+	count: u32
+	vk_check(vk.GetPhysicalDeviceSurfaceFormatsKHR(ctx.physical_device, surface.handle, &count, nil))
+	formats := make([]vk.SurfaceFormatKHR, count, context.temp_allocator)
+	vk_check(vk.GetPhysicalDeviceSurfaceFormatsKHR(ctx.physical_device, surface.handle, &count, raw_data(formats)))
+
+	wanted := format_to_vk(format)
+	for supported in formats[:count] {
+		if supported.format == wanted && supported.colorSpace == .SRGB_NONLINEAR do return true
+	}
+	return false
+}
+
+@(private = "file")
+swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32, old_handle: vk.SwapchainKHR) {
 	swapchain.requested = {width, height}
-	swapchain.present_mode = present_mode
+	swapchain.require_recreate = false
+	swapchain.current_image_index = 0
+	present_mode := swapchain.present_mode
 
 	surface_caps: vk.SurfaceCapabilitiesKHR
-	vk_check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical_device, ctx.surface, &surface_caps))
+	vk_check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical_device, swapchain.surface.handle, &surface_caps))
 
 	// A defined currentExtent must be used as-is; 0xFFFFFFFF means the surface takes our size.
 	if surface_caps.currentExtent.width != max(u32) {
@@ -95,15 +141,18 @@ swapchain_build :: proc(
 		requested_image_count = min(requested_image_count, surface_caps.maxImageCount)
 	}
 
+	image_usage := vk.ImageUsageFlags{.COLOR_ATTACHMENT, .TRANSFER_DST}
+	if swapchain.readable do image_usage += {.TRANSFER_SRC}
+
 	create_info := vk.SwapchainCreateInfoKHR {
 		sType            = .SWAPCHAIN_CREATE_INFO_KHR,
-		surface          = ctx.surface,
+		surface          = swapchain.surface.handle,
 		minImageCount    = u32(requested_image_count),
-		imageFormat      = SWAPCHAIN_FORMAT,
+		imageFormat      = format_to_vk(swapchain.format),
 		imageColorSpace  = .SRGB_NONLINEAR,
 		imageExtent      = {swapchain.extent.width, swapchain.extent.height},
 		imageArrayLayers = 1,
-		imageUsage       = {.COLOR_ATTACHMENT, .TRANSFER_DST},
+		imageUsage       = image_usage,
 		imageSharingMode = .EXCLUSIVE,
 		preTransform     = surface_caps.currentTransform,
 		compositeAlpha   = {.OPAQUE},
@@ -123,16 +172,64 @@ swapchain_build :: proc(
 		sem = binary_semaphore_create(ctx)
 	}
 
-	return swapchain
+	if swapchain.direct {
+		desc := image_desc_default(
+			{swapchain.extent.width, swapchain.extent.height, 1},
+			swapchain.format,
+			{.ColorAttachment, .TransferDst},
+		)
+		if swapchain.readable do desc.usage += {.TransferSrc}
+		swapchain.backbuffers = make([]Image, image_count)
+		for &backbuffer, i in swapchain.backbuffers {
+			backbuffer = image_adopt(ctx, swapchain.images[i], desc)
+		}
+	}
 }
 
 swapchain_destroy :: proc(ctx: ^Context, swapchain: ^Swapchain) {
-	for sem in swapchain.present_semaphores {
-		vk.DestroySemaphore(ctx.device, sem, nil)
+	retired_swapchains_release_now(ctx, swapchain.surface)
+	retired_swapchain_release(ctx, swapchain_retire(ctx, swapchain))
+}
+
+@(private = "file")
+swapchain_retire :: proc(ctx: ^Context, swapchain: ^Swapchain) -> RetiredSwapchain {
+	retired := RetiredSwapchain {
+		handle             = swapchain.handle,
+		surface            = swapchain.surface,
+		present_semaphores = swapchain.present_semaphores,
 	}
-	delete(swapchain.present_semaphores)
+	if len(swapchain.backbuffers) > 0 {
+		retired.backbuffers = make([]ImageSlot, len(swapchain.backbuffers))
+		for backbuffer, i in swapchain.backbuffers {
+			retired.backbuffers[i] = image_slot_take(ctx, backbuffer)
+		}
+	}
+	delete(swapchain.backbuffers)
 	delete(swapchain.images)
-	vk.DestroySwapchainKHR(ctx.device, swapchain.handle, nil)
+	return retired
+}
+
+@(private)
+retired_swapchain_release :: proc(ctx: ^Context, retired: RetiredSwapchain) {
+	for slot in retired.backbuffers do image_slot_release(ctx, slot)
+	delete(retired.backbuffers)
+	for sem in retired.present_semaphores do vk.DestroySemaphore(ctx.device, sem, nil)
+	delete(retired.present_semaphores)
+	vk.DestroySwapchainKHR(ctx.device, retired.handle, nil)
+}
+
+@(private = "file")
+retired_swapchains_release_now :: proc(ctx: ^Context, surface: Surface) {
+	kept := 0
+	for pending in ctx.pending_releases {
+		if retired, is_swapchain := pending.resource.(RetiredSwapchain); is_swapchain && retired.surface == surface {
+			retired_swapchain_release(ctx, retired)
+			continue
+		}
+		ctx.pending_releases[kept] = pending
+		kept += 1
+	}
+	resize(&ctx.pending_releases, kept)
 }
 
 swapchain_acquire_next_image :: proc(
@@ -168,13 +265,12 @@ swapchain_acquire_next_image :: proc(
 // First transition of a just-acquired swapchain image. The source is UNDEFINED (the previous
 // contents are discarded on purpose; the blit overwrites the whole image), but not "no prior
 // access": the presentation engine may still be reading it until the acquire semaphore wait.
-// srcStage = SWAPCHAIN_FIRST_USE_STAGE chains this transition to that wait.
 @(private = "file")
-swapchain_acquire_barrier :: proc(cmd: CommandBuffer, image: vk.Image, dst: ImageStateKind) {
+swapchain_acquire_barrier :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, dst: ImageStateKind) {
 	dst := IMAGE_STATES[dst]
 	barrier := vk.ImageMemoryBarrier2 {
 		sType               = .IMAGE_MEMORY_BARRIER_2,
-		srcStageMask        = SWAPCHAIN_FIRST_USE_STAGE,
+		srcStageMask        = swapchain.first_use_stage,
 		srcAccessMask       = {},
 		oldLayout           = .UNDEFINED,
 		dstStageMask        = dst.stage,
@@ -182,7 +278,7 @@ swapchain_acquire_barrier :: proc(cmd: CommandBuffer, image: vk.Image, dst: Imag
 		newLayout           = dst.layout,
 		srcQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
 		dstQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
-		image               = image,
+		image               = swapchain.images[swapchain.current_image_index],
 		subresourceRange    = {{.COLOR}, 0, 1, 0, 1},
 	}
 	dep_info := vk.DependencyInfo {
@@ -193,9 +289,15 @@ swapchain_acquire_barrier :: proc(cmd: CommandBuffer, image: vk.Image, dst: Imag
 	vk.CmdPipelineBarrier2(cmd.handle, &dep_info)
 }
 
+@(private)
+swapchain_backbuffer_acquire :: proc(cmd: CommandBuffer, swapchain: ^Swapchain) {
+	swapchain_acquire_barrier(cmd, swapchain, .Color_Write)
+	image_assume_state(cmd.ctx, swapchain.backbuffers[swapchain.current_image_index], .Color_Write)
+}
+
 present_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) {
 	image_barrier(cmd, src, .Transfer_Src, ImageAspectFlags{.Color})
-	swapchain_acquire_barrier(cmd, swapchain.images[swapchain.current_image_index], .Transfer_Dst)
+	swapchain_acquire_barrier(cmd, swapchain, .Transfer_Dst)
 	copy_image_to_image(
 		cmd,
 		image_slot(cmd.ctx, src).image,

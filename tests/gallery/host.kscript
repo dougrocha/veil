@@ -1,0 +1,39 @@
+page Core
+size 780 560
+wait
+
+click name:"Caret"
+wait
+expect role:text_field focused:yes
+focus off
+
+click name:"Count"
+click name:"Copy"
+expect-clipboard "count 1"
+clipboard "from another app"
+click name:"Paste"
+expect name:"Pasted" text:"from another app"
+
+click name:"Spin"
+wait
+expect role:progress name:"Spinner"
+click name:"Spin"
+
+wheel role:list 0 -2
+wait
+expect role:list text:"200"
+click name:"Row 10"
+wait
+
+click name:"Menu"
+wait
+key Escape
+wait
+expect role:menu count:0
+click name:"Menu"
+wait
+click name:"Count"
+wait
+expect role:menu count:0
+expect name:"Total" text:"1"
+leave
