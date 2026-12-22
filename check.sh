@@ -12,7 +12,7 @@ flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_s
 
 ui() {
     local vma=shared/odin-vma/vma_windows_x86_64.lib
-    [ -e $vma ] || cp "$main/$vma" $vma
+    [ -e $vma ] || cp "${CHECK_ON_SOURCE:-$main}/$vma" $vma
     mkdir -p build
     for package in draw input platform text ui uitest; do
         odin test src/$package $flags -out:build/t_$package.exe

@@ -12,6 +12,10 @@ release_flags := "-o:speed -define:VEIL_VALIDATION=false"
 check *args:
     ./check.sh {{args}}
 
+# Run `just check` on other computers through Rex, e.g. `just check-on mac windows`
+check-on +hosts:
+    ./check-on.sh {{hosts}}
+
 build: prepare
     odin build src {{build_flags}} -out:build/veil
 
