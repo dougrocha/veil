@@ -116,7 +116,11 @@ slang-glslang:
         asset=slang-2025.16.1-linux-x86_64.tar.gz ;;
     esac
     [ -f "$lib_dir/$lib" ] && exit 0
-    curl -fsSL "$release/$asset" | tar xz -C "$lib_dir" --strip-components=$strip "$member"
+    # Moved into place only when complete, so an interrupted download is fetched again.
+    tmp=$(mktemp -d "$lib_dir/tmp.XXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL "$release/$asset" | tar xz -C "$tmp" --strip-components=$strip "$member"
+    mv "$tmp/$lib" "$lib_dir/$lib"
 
 # Build VulkanMemoryAllocator once, as the static library shared/odin-vma links.
 vma:

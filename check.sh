@@ -26,10 +26,7 @@ ui() {
 }
 
 renderer() {
-    # draw2d.spv is baked on Linux. Slang writes different, still valid, SPIR-V on macOS, so only Linux compares it.
-    local shaders=shaders-check
-    [ $system = linux ] || shaders=gpu-types-check
-    just vet matrix-index-check $shaders test frame-checks
+    just vet matrix-index-check shaders-check test frame-checks
 }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
