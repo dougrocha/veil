@@ -4,8 +4,8 @@ cd "$(dirname "$0")"
 
 case $(uname -s) in
 MINGW* | MSYS*) system=windows stages=(ui) not_here="the 3D renderer" ;;
-Darwin) system=mac stages=(renderer) not_here="the Windows UI library" ;;
-*) system=linux stages=(renderer) not_here="the Windows UI library" ;;
+Darwin) system=mac stages=(renderer) not_here="the Windows UI library and the baked draw2d.spv" ;;
+*) system=linux stages=(renderer) not_here="the Windows UI library and the macOS build" ;;
 esac
 
 flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
@@ -26,7 +26,10 @@ ui() {
 }
 
 renderer() {
-    just vet matrix-index-check shaders-check test frame-checks
+    # draw2d.spv is baked on Linux. Slang writes different, still valid, SPIR-V on macOS, so only Linux compares it.
+    local shaders=shaders-check
+    [ $system = linux ] || shaders=gpu-types-check
+    just vet matrix-index-check $shaders test frame-checks
 }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)

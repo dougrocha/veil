@@ -16,7 +16,7 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 
 ## Build
 
-Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, `premake5` and `make`.
+Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler.
 
 ```sh
 git clone --recurse-submodules https://github.com/dougrocha/veil
@@ -28,7 +28,7 @@ just run
 - `just debug` builds with address sanitizer and runs it.
 - `just release` builds with `-o:speed` and validation layers off.
 
-On the first build, `just` compiles VMA in `shared/odin-vma` and downloads `libslang-glslang` into `shared/odin-slang/slang/lib`.
+On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `libslang-glslang` into `shared/odin-slang/slang/lib`.
 
 ## Layout
 
