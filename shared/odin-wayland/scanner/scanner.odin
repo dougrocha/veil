@@ -410,7 +410,7 @@ generate_code :: proc(protocol: Protocol, package_name, output_path, wayland_dir
             if has_ret do fmt.sbprint(&sb, ", nil")
             for arg in request.args {
                fmt.sbprintf(&sb, ", %v_", arg.name)
-               if arg.type == .New_Id do fmt.sbprint(&sb, ".name, version")
+               if arg.type == .New_Id do fmt.sbprint(&sb, ".name, version, nil")
             }
             fmt.sbprintln(&sb, ")")
             if has_ret || has_new_id {
