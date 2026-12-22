@@ -155,3 +155,45 @@ test: prepare
 frame-checks: prepare
     odin build tools/frame_checks {{build_flags}} -out:build/frame-checks
     ./build/frame-checks
+
+# Regenerate the Wayland bindings in shared/odin-wayland from its protocols/*.xml. Linux only.
+wayland out="shared/odin-wayland":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p build
+    odin build shared/odin-wayland/scanner -out:build/wayland_scanner
+    # Only one file per package may define the libwayland names, so later files pass -dont-emit-libwayland.
+    generate() {
+        mkdir -p "$(dirname "{{out}}/$2")"
+        ./build/wayland_scanner "shared/odin-wayland/protocols/$1.xml" "{{out}}/$2.odin" "$3" "${@:4}" >/dev/null
+        [ -s "{{out}}/$2.odin" ] || { echo "the scanner wrote no $2.odin" >&2; exit 1; }
+    }
+    generate wayland wayland wayland
+    generate xdg-shell xdg/shell xdg
+    generate xdg-decoration-unstable-v1 xdg/decoration-unstable-v1 xdg -dont-emit-libwayland
+    generate viewporter wp/viewporter wp
+    generate fractional-scale-v1 wp/fractional-scale-v1 wp -dont-emit-libwayland
+    generate tablet-v2 wp/tablet-v2 wp -dont-emit-libwayland
+    generate cursor-shape-v1 wp/cursor-shape-v1 wp -dont-emit-libwayland
+    generate text-input-unstable-v3 wp/text-input-unstable-v3 wp -dont-emit-libwayland
+    generate wlr-layer-shell-unstable-v1 wlr/layer-shell-unstable-v1 wlr
+    generate ext-session-lock-v1 ext/session-lock-v1 ext
+
+# Fails when the committed Wayland bindings are stale.
+wayland-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    just wayland "$tmp"
+    diff -rq -x scanner -x protocols -x util.odin -x LICENSE -x README.md "$tmp" shared/odin-wayland ||
+        { echo "shared/odin-wayland is stale: run just wayland" >&2; exit 1; }
+
+# List the compositor's globals, with the version each one binds at. Linux only.
+wayland-globals: wayland-globals-build
+    ./build/wayland_globals
+
+[private]
+wayland-globals-build:
+    mkdir -p build
+    odin build tools/wayland_globals {{check_flags}} -vet-unused -vet-packages:main -out:build/wayland_globals
