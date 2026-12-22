@@ -49,6 +49,7 @@ Protocol :: struct {
    name: string,
    interfaces: []Interface,
    null_run_length: int,
+   uses_xdg: bool,
 }
 
 Argument_Type :: enum {
@@ -160,6 +161,11 @@ parse_procedure :: proc(doc: ^xml.Document, id: u32, type: Procedure_Type, inter
          if protocol.name != "wayland" && strings.starts_with(interface_name, "wl_"){
             raw_data(interface_name)[2] = '.'
          }
+         else if strings.starts_with(interface_name, "xdg_") && !strings.starts_with(protocol.name, "xdg") {
+            // xdg types live in their own package: xdg_popup -> xdg.popup
+            interface_name = strings.concatenate({"xdg.", after_underscore(interface_name)})
+            protocol.uses_xdg = true
+         }
          else {
             interface_name = after_underscore(interface_name)
          }
@@ -258,7 +264,7 @@ get_argument_text :: proc(arg: Argument, force_name := false) -> string {
       case .String:
          forward_text = "cstring"
       case .Array:
-         forward_text = "array"
+         forward_text = "^array"
    }
    if (!ret || force_name) do fmt.sbprintf(&sb, "%v_: ", arg.name)
    fmt.sbprint(&sb, forward_text)
@@ -546,6 +552,8 @@ foreign wl_lib {
          rel_import := filepath.rel(output_dir_abs, wayland_abs) or_else ".."
          fmt.sbprintfln(&sb, `import wl "%s"`, rel_import)
       }
+
+      if protocol.uses_xdg do fmt.sbprintln(&sb, `import xdg "../xdg"`)
 
       if emit_libwayland {
          add_wl_name(&sb, "fixed_t")
