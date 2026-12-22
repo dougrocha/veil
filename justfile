@@ -2,7 +2,9 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 set windows-shell := ["sh", "-eu", "-c"]
 
 check_flags := "-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
-build_flags := check_flags + " -extra-linker-flags:'-rpath $ORIGIN/../shared/odin-slang/slang/lib'"
+# macOS has no $ORIGIN; @executable_path is its name for the binary's folder.
+binary_dir := if os() == "macos" { "@executable_path" } else { "$ORIGIN" }
+build_flags := check_flags + " -extra-linker-flags:'-rpath " + binary_dir + "/../shared/odin-slang/slang/lib'"
 debug_flags := "-debug -sanitize:address"
 release_flags := "-o:speed -define:VEIL_VALIDATION=false"
 
@@ -106,19 +108,32 @@ slang-glslang:
     #!/usr/bin/env bash
     set -euo pipefail
     lib_dir=shared/odin-slang/slang/lib
-    [ -f "$lib_dir/libslang-glslang.so" ] && exit 0
-    url=https://github.com/shader-slang/slang/releases/download/v2025.16.1/slang-2025.16.1-linux-x86_64.tar.gz
-    curl -fsSL "$url" | tar xz -C "$lib_dir" --strip-components=1 lib/libslang-glslang.so
+    release=https://github.com/shader-slang/slang/releases/download/v2025.16.1
+    case $(uname -s) in
+    Darwin) lib=libslang-glslang.dylib member=./lib/libslang-glslang.dylib strip=2
+        asset=slang-2025.16.1-macos-$(uname -m | sed s/arm64/aarch64/).tar.gz ;;
+    *) lib=libslang-glslang.so member=lib/libslang-glslang.so strip=1
+        asset=slang-2025.16.1-linux-x86_64.tar.gz ;;
+    esac
+    [ -f "$lib_dir/$lib" ] && exit 0
+    curl -fsSL "$release/$asset" | tar xz -C "$lib_dir" --strip-components=$strip "$member"
 
-# Build VulkanMemoryAllocator once.
+# Build VulkanMemoryAllocator once, as the static library shared/odin-vma links.
 vma:
     #!/usr/bin/env bash
     set -euo pipefail
-    [ -f shared/odin-vma/libvma_linux_x86_64.a ] && exit 0
     cd shared/odin-vma
-    premake5 --vk-version=4 gmake
-    cd build/make/linux
-    make config=release_x86_64 CXXFLAGS="-Wno-unused-parameter -Wno-missing-field-initializers -Wno-unused-variable"
+    case $(uname -s) in Darwin) os=macosx ;; *) os=linux ;; esac
+    case $(uname -m) in arm64 | aarch64) arch=ARM64 ;; *) arch=x86_64 ;; esac
+    lib=libvma_${os}_${arch}.a
+    [ -f "$lib" ] && exit 0
+    # What premake5.lua builds, without premake: its flags call fails on current premake.
+    mkdir -p build/deps
+    [ -d build/deps/vma ] || git clone -q --depth 1 -b v3.3.0 https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator.git build/deps/vma
+    [ -d build/deps/vulkan_headers ] || git clone -q --depth 1 -b v1.4.337 https://github.com/KhronosGroup/Vulkan-Headers.git build/deps/vulkan_headers
+    printf '#define VMA_VULKAN_VERSION 1004000\n#define VMA_STATIC_VULKAN_FUNCTIONS 0\n#define VMA_DYNAMIC_VULKAN_FUNCTIONS 0\n#define VMA_IMPLEMENTATION\n#include "vk_mem_alloc.h"\n' >build/vk_mem_alloc.cpp
+    c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
+    ar rcs "$lib" build/vk_mem_alloc.o
 
 # Run the @(test) procs in src (game logic: world, entities, app).
 test: prepare
