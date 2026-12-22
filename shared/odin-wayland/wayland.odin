@@ -204,7 +204,7 @@ registry_get_user_data :: proc "contextless" (registry_: ^registry) -> rawptr {
         specified name as the identifier. */
 REGISTRY_BIND :: 0
 registry_bind :: proc "contextless" (registry_: ^registry, name_: u32, id_: ^interface, version: u32) -> rawptr {
-	ret := proxy_marshal_flags(cast(^proxy)registry_, REGISTRY_BIND, id_, version, 0, name_, id_.name, version)
+	ret := proxy_marshal_flags(cast(^proxy)registry_, REGISTRY_BIND, id_, version, 0, name_, id_.name, version, nil)
 	return cast(rawptr)ret
 }
 
