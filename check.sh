@@ -9,6 +9,7 @@ Darwin) system=mac stages=(renderer) not_here="the Windows UI library" ;;
 esac
 
 flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
+[ $system != linux ] || stages+=(wayland)
 
 ui() {
     local vma=shared/odin-vma/vma_windows_x86_64.lib
@@ -27,6 +28,11 @@ ui() {
 
 renderer() {
     just vet matrix-index-check shaders-check test frame-checks
+}
+
+wayland() {
+    # Builds the tool, which compiles every binding, but doesn't run it: that needs a compositor.
+    just wayland-check wayland-globals-build
 }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
