@@ -26,7 +26,7 @@ ui() {
 }
 
 renderer() {
-    just vet matrix-index-check shaders-check test frame-checks
+    just vet matrix-index-check backend-imports-check shaders-check test frame-checks
 }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
