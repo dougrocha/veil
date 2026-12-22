@@ -49,6 +49,8 @@ main :: proc() {
 		code, ok := shaderc.compile(&compiler, bake.module, bake.entry_points, {search_paths = SEARCH_PATHS})
 		if !ok do fail("could not compile %s", bake.module)
 		if !is_spirv(code) do fail("%s did not compile to SPIR-V", bake.module)
+		// The files are baked on Linux. Slang writes different, still valid, SPIR-V elsewhere, so only Linux compares it.
+		if check && ODIN_OS != .Linux do continue
 		old, read_err := os.read_entire_file(bake.output, context.allocator)
 		current := read_err == nil && bytes.equal(old, code)
 		if current do continue
