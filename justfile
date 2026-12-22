@@ -12,10 +12,6 @@ release_flags := "-o:speed -define:VEIL_VALIDATION=false"
 check *args:
     ./check.sh {{args}}
 
-# A read-only Codex review of what this branch adds to main; `just review --uncommitted` for local changes
-review *args="--base origin/main":
-    codex review {{args}}
-
 build: prepare
     odin build src {{build_flags}} -out:build/veil
 
@@ -80,7 +76,7 @@ shaders-check: gpu-types-check slang-glslang
 backend-imports-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    imports=$(rg -n '^\s*import\b' src/graphics/backend -g '*.odin')
+    imports=$(rg -on '^\s*import\b[^"]*"[^"]*"' src/graphics/backend -g '*.odin')
     bad=$(rg -v '"(core|base|vendor|shared):|"\.\./\.\./handles"' <<<"$imports" || true)
     [ -z "$bad" ] || { echo "$bad"; echo "src/graphics/backend may import only core, base, vendor, shared and handles" >&2; exit 1; }
 

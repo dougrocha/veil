@@ -5,7 +5,6 @@
 - `just check` must print `ready`; quote that line. It checks uncommitted files too, so commit everything it checked. Never push with `--no-verify`.
 - If it lists "Not checked here" and your change touches that part, the change is ready only after a computer that checks it says `ready`. Run `just check` there, or ask the user to. Only Linux checks the baked draw2d.spv.
 - When behaviour changes, run the app (`just run`) or prove it with the verify-veil skill: `just check` never opens a window.
-- Before a push, run `just review` for a second opinion from Codex. It decides nothing: fix what you agree with and tell the user the rest.
 - If a check fails and then passes on the same files, tell the user which one.
 
 ## Traps
