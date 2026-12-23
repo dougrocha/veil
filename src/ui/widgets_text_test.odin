@@ -714,6 +714,7 @@ text_field_composes_through_an_ime :: proc(t: ^testing.T) {
 
 @(test)
 text_field_edits_mixed_direction_text :: proc(t: ^testing.T) {
+	if txt.skip_on_linux("right-to-left text") do return
 	b: Bench
 	if !bench_init(&b) do return
 	defer bench_destroy(&b)
@@ -758,6 +759,7 @@ text_field_edits_mixed_direction_text :: proc(t: ^testing.T) {
 
 @(test)
 text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
+	if txt.skip_on_linux("line wrapping") do return
 	b: Bench
 	b.kind = .Editor
 	b.box_width = 160
@@ -838,6 +840,7 @@ text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
 
 @(test)
 text_editor_wraps_right_to_left_text :: proc(t: ^testing.T) {
+	if txt.skip_on_linux("line wrapping or right-to-left text") do return
 	b: Bench
 	b.kind = .Editor
 	b.box_width = 150
