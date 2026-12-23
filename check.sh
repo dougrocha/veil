@@ -30,7 +30,7 @@ ui_core() {
     # Built by the renderer stage too, so this stage must not run beside it.
     just vma
     mkdir -p build
-    for package in draw input text ui uitest; do
+    for package in draw input platform text ui uitest; do
         odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
     done
 }
