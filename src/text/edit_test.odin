@@ -74,14 +74,14 @@ Bench :: struct {
 }
 
 @(private = "file")
-bench_init :: proc(b: ^Bench, width: f32 = 0) -> bool {
-	_, _, ok := dwrite_system_init(&b.sys, .Grayscale, {}, "en-us")
+bench_init :: proc(b: ^Bench, width: f32 = 0, loc := #caller_location) -> bool {
+	test_text_system(&b.sys, loc = loc) or_return
 	b.params = Params {
 		style = {family = .UI, weight = 400, size_dip = 14},
 		max_width = width,
 		wrap = .Word,
 	}
-	return ok
+	return true
 }
 
 @(private = "file")
@@ -586,9 +586,7 @@ slice_clone :: proc(s: []$T) -> []T {
 @(test)
 edit_table :: proc(t: ^testing.T) {
 	b: Bench
-	if !testing.expect(t, bench_init(&b), "DirectWrite text system") {
-		return
-	}
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	for c in cases() {
 		run_case(t, &b, c)
@@ -616,9 +614,7 @@ edit_table_covers_every_op :: proc(t: ^testing.T) {
 @(test)
 edit_soft_wrap_affinity :: proc(t: ^testing.T) {
 	b: Bench
-	if !testing.expect(t, bench_init(&b, 90), "DirectWrite text system") {
-		return
-	}
+	if !bench_init(&b, 90) do return
 	defer bench_destroy(&b)
 	e: Edit
 	edit_init(&e, true, "alpha beta gamma delta epsilon zeta eta theta")
@@ -679,7 +675,7 @@ edit_soft_wrap_affinity :: proc(t: ^testing.T) {
 @(test)
 edit_during_a_word_drag_drops_the_old_range :: proc(t: ^testing.T) {
 	b: Bench
-	if !testing.expect(t, bench_init(&b), "DirectWrite text system") do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	e: Edit
 	edit_init(&e, false, "hello world")
@@ -698,9 +694,7 @@ edit_during_a_word_drag_drops_the_old_range :: proc(t: ^testing.T) {
 @(test)
 edit_rtl_carets :: proc(t: ^testing.T) {
 	b: Bench
-	if !testing.expect(t, bench_init(&b), "DirectWrite text system") {
-		return
-	}
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	e: Edit
 	str := "abc " + SHALOM + " def"
@@ -741,11 +735,6 @@ edit_rtl_carets :: proc(t: ^testing.T) {
 
 @(test)
 edit_composition :: proc(t: ^testing.T) {
-	b: Bench
-	if !testing.expect(t, bench_init(&b), "DirectWrite text system") {
-		return
-	}
-	defer bench_destroy(&b)
 	e: Edit
 	edit_from(&e, "ab^cd|ef", false)
 	defer edit_destroy(&e)
@@ -755,11 +744,6 @@ edit_composition :: proc(t: ^testing.T) {
 	d := edit_display(&e)
 	testing.expectf(t, d.text == "abにef", "display text %q", d.text)
 	testing.expect(t, d.composing == {2, 5} && d.caret == 5 && d.selection == {5, 5}, "display ranges")
-
-	l := bench_layout(&b, d.text)
-	r := edit_op(&e, l, .Left)
-	testing.expect(t, !r.moved && !r.edited, "keys are ignored while composing")
-	testing.expect(t, !edit_click(&e, l, {0, 1}, 1, false), "clicks are ignored while composing")
 
 	edit_preedit(&e, {text = "日本", cursor = 3, target = {3, 6}})
 	d = edit_display(&e)
@@ -773,19 +757,31 @@ edit_composition :: proc(t: ^testing.T) {
 	edit_preedit(&e, {})
 	testing.expect(t, !edit_composing(&e) && state_render(&e) == "ab日本|ef", "cancel leaves the text alone")
 
-	l = bench_layout(&b, edit_text(&e))
-	edit_op(&e, l, .Undo)
+	edit_op(&e, nil, .Undo)
 	testing.expectf(t, state_render(&e) == "ab|ef", "undo removes the commit: %q", state_render(&e))
-	edit_op(&e, l, .Undo)
+	edit_op(&e, nil, .Undo)
 	testing.expectf(t, state_render(&e) == "ab^cd|ef", "undo restores the replaced selection: %q", state_render(&e))
 }
 
 @(test)
-edit_stale_layout_and_limits :: proc(t: ^testing.T) {
+edit_ignores_input_while_composing :: proc(t: ^testing.T) {
 	b: Bench
-	if !testing.expect(t, bench_init(&b), "DirectWrite text system") {
-		return
-	}
+	if !bench_init(&b) do return
+	defer bench_destroy(&b)
+	e: Edit
+	edit_from(&e, "ab^cd|ef", false)
+	defer edit_destroy(&e)
+	edit_preedit(&e, {text = "に", cursor = len("に")})
+	l := bench_layout(&b, edit_display(&e).text)
+	r := edit_op(&e, l, .Left)
+	testing.expect(t, !r.moved && !r.edited, "keys are ignored while composing")
+	testing.expect(t, !edit_click(&e, l, {0, 1}, 1, false), "clicks are ignored while composing")
+}
+
+@(test)
+edit_stale_layout :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	e: Edit
 	edit_init(&e, false, "abc")
@@ -794,7 +790,14 @@ edit_stale_layout_and_limits :: proc(t: ^testing.T) {
 	edit_insert(&e, "d")
 	r := edit_op(&e, l, .Left)
 	testing.expect(t, !r.moved && e.cursor == 4, "a stale layout moves nothing")
-	r = edit_op(&e, nil, .Doc_Start)
+}
+
+@(test)
+edit_without_a_layout_and_limits :: proc(t: ^testing.T) {
+	e: Edit
+	edit_init(&e, false, "abcd")
+	defer edit_destroy(&e)
+	r := edit_op(&e, nil, .Doc_Start)
 	testing.expect(t, r.moved && e.cursor == 0, "Ctrl+Home needs no layout")
 	for _ in 0 ..< EDIT_UNDO_LIMIT + 20 {
 		edit_op(&e, nil, .Paste, false, "x")
