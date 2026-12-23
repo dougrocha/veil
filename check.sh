@@ -4,12 +4,11 @@ cd "$(dirname "$0")"
 
 case $(uname -s) in
 MINGW* | MSYS*) system=windows stages=(ui) not_here="the 3D renderer" ;;
-Darwin) system=mac stages=(renderer) not_here="the Windows UI library and the baked draw2d.spv" ;;
-*) system=linux stages=(renderer) not_here="the Windows UI library and the macOS build" ;;
+Darwin) system=mac stages=(renderer ui_core) not_here="the Windows UI library and the baked draw2d.spv" ;;
+*) system=linux stages=(renderer "ui_core wayland") not_here="the Windows UI library and the macOS build" ;;
 esac
 
 flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
-[ $system != linux ] || stages+=(wayland)
 
 ui() {
     local vma=shared/odin-vma/vma_windows_x86_64.lib
@@ -23,6 +22,16 @@ ui() {
     for probe in draw text glyphs ui; do
         odin build tools/probe_$probe $flags -o:speed -out:build/probe_$probe.exe
         ./build/probe_$probe.exe
+    done
+}
+
+# The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
+ui_core() {
+    # Built by the renderer stage too, so this stage must not run beside it.
+    just vma
+    mkdir -p build
+    for package in draw input text ui uitest; do
+        odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
     done
 }
 
@@ -80,6 +89,7 @@ skipped=${not_here:+. Not checked here: $not_here}
 tree=$(files_now)
 pass=$(pass_for "$tree")
 if [ -e "$pass" ]; then
+    grep '^SKIPPED' "$pass" || true
     echo "ready: these files already passed on this computer$skipped"
     exit
 fi
@@ -110,5 +120,9 @@ done
 tree=$(files_now)
 after=$(pass_for "$tree")
 [ "$after" = "$pass" ] || { echo "FAIL: files changed during the check, run it again"; exit 1; }
-date >"$pass"
+for stage in "${stages[@]}"; do
+    for part in $stage; do sed -n 's/.*\(SKIPPED .*\)/\1/p' "$logs/$part.log"; done
+done | sort >"$tmp/skipped"
+cat "$tmp/skipped"
+{ date; cat "$tmp/skipped"; } >"$pass"
 echo "ready in ${SECONDS}s$skipped"
