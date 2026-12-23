@@ -1,6 +1,5 @@
 package probe_draw
 
-import "base:runtime"
 import "core:fmt"
 import "core:log"
 import "core:math"
@@ -8,7 +7,6 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:time"
-import win "core:sys/windows"
 
 import vk "vendor:vulkan"
 
@@ -17,19 +15,8 @@ import backend "veil:graphics/backend"
 import "veil:text"
 import "veil:uitest"
 
-foreign import kernel32 "system:Kernel32.lib"
-
-@(default_calling_convention = "system")
-foreign kernel32 {
-	SetPriorityClass :: proc(process: win.HANDLE, priority_class: win.DWORD) -> win.BOOL ---
-	SetErrorMode :: proc(mode: win.UINT) -> win.UINT ---
-}
-
-SEM_FAILCRITICALERRORS :: 0x0001
-SEM_NOGPFAULTERRORBOX :: 0x0002
-SEM_NOOPENFILEERRORBOX :: 0x8000
-
 WATCHDOG_MS :: 600_000
+WATCHDOG_MESSAGE :: "FAIL watchdog: the probe did not finish in time"
 TARGET_FORMAT :: backend.Format.Bgra8_Unorm
 SETTLE_FRAMES :: 8
 
@@ -119,13 +106,6 @@ validation_log :: proc(
 	if level >= v.console.lowest_level do v.console.procedure(v.console.data, level, text, options, location)
 }
 
-watchdog :: proc "system" (param: rawptr) -> win.DWORD {
-	win.Sleep(WATCHDOG_MS)
-	context = runtime.default_context()
-	fmt.eprintln("FAIL watchdog: the probe did not finish in time")
-	win.ExitProcess(3)
-}
-
 expect :: proc(p: ^Probe, ok: bool, format: string, args: ..any) {
 	if !ok do p.failures += 1
 	fmt.printfln("%s %s", "PASS" if ok else "FAIL", fmt.tprintf(format, ..args))
@@ -137,9 +117,7 @@ release_pixels :: proc(data: []u8) {
 }
 
 main :: proc() {
-	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX)
-	SetPriorityClass(win.GetCurrentProcess(), win.BELOW_NORMAL_PRIORITY_CLASS)
-	win.CreateThread(nil, 0, watchdog, nil, 0, nil)
+	host_init()
 
 	p: Probe
 	p.out_dir = "build/probe_draw"
@@ -211,7 +189,7 @@ run :: proc(p: ^Probe, run_stress: bool) -> int {
 
 session_open :: proc(p: ^Probe, mode: text.Raster_Mode) -> bool {
 	ctx := &p.ctx
-	loader := backend.vulkan_loader_win32() or_return
+	loader := vulkan_loader() or_return
 	backend.instance_init(ctx, {app_name = "probe_draw", api_version = vk.API_VERSION_1_3, loader = loader}) or_return
 	if ctx.debug_messenger == 0 {
 		fmt.println("FAIL VK_LAYER_KHRONOS_validation is not active; set VK_ADD_LAYER_PATH to its folder")
@@ -226,9 +204,9 @@ session_open :: proc(p: ^Probe, mode: text.Raster_Mode) -> bool {
 		cstring(raw_data(props.deviceName[:])),
 		backend.limits(ctx).dual_source_blend,
 	)
-	_, _ = text.dwrite_system_init(&p.sys, mode, {}, "en-us") or_return
-	p.gamma = text.DWRITE_DEFAULT_GAMMA
-	draw.renderer_init(&p.renderer, {ctx = ctx, text = &p.sys, target_format = TARGET_FORMAT}) or_return
+	engine: ^text.System
+	engine, p.gamma = text_open(&p.sys, mode) or_return
+	draw.renderer_init(&p.renderer, {ctx = ctx, text = engine, target_format = TARGET_FORMAT}) or_return
 	card_textures(p)
 	return true
 }
