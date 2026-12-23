@@ -40,6 +40,6 @@ surface_create_win32 :: proc(ctx: ^Context, hinstance, hwnd: rawptr) -> (Surface
 }
 
 @(private)
-presentation_supported_without_surface :: proc(physical_device: vk.PhysicalDevice, family: u32) -> bool {
+presentation_supported_without_surface :: proc(ctx: ^Context, physical_device: vk.PhysicalDevice, family: u32) -> bool {
 	return bool(vk.GetPhysicalDeviceWin32PresentationSupportKHR(physical_device, family))
 }
