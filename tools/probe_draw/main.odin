@@ -10,12 +10,12 @@ import "core:strings"
 import "core:time"
 import win "core:sys/windows"
 
-import stbi "vendor:stb/image"
 import vk "vendor:vulkan"
 
 import "veil:draw"
 import backend "veil:graphics/backend"
 import "veil:text"
+import "veil:uitest"
 
 foreign import kernel32 "system:Kernel32.lib"
 
@@ -628,7 +628,8 @@ card_render :: proc(p: ^Probe, scale: f32, name: string) -> Image {
 	pixels := backend.image_read_rgba8(ctx, target)
 	image := Image{pixels, i32(width), i32(height)}
 	pixel_checks(p, name, image, marks)
-	write_png(filepath.join({p.out_dir, fmt.tprintf("%s.png", name)}, context.temp_allocator) or_else "", image)
+	path := filepath.join({p.out_dir, fmt.tprintf("%s.png", name)}, context.temp_allocator) or_else ""
+	if !uitest.write_png(path, {int(width), int(height), pixels}) do expect(p, false, "%s: cannot write %s", name, path)
 	return image
 }
 
@@ -716,11 +717,6 @@ lcd_checks :: proc(p: ^Probe, dual, single: Image) {
 		colored,
 		gray,
 	)
-}
-
-write_png :: proc(path: string, image: Image) -> bool {
-	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	return stbi.write_png(cpath, image.width, image.height, 4, raw_data(image.pixels), image.width * 4) != 0
 }
 
 hash_checks :: proc(p: ^Probe) {
