@@ -366,7 +366,7 @@ events_route :: proc(c: ^Context, events: []input.Event) {
 			else do mouse_up(c, e)
 		case input.Wheel_Event:
 			mouse_moved(c, e.pos)
-			wheel_route(c, e.delta, e.precise, .Shift in e.mods)
+			wheel_route(c, e)
 		case input.Key_Event:
 			key_route(c, e)
 		case input.Text_Event:

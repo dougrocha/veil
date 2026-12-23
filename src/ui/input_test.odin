@@ -395,6 +395,19 @@ wheel_goes_to_one_owner :: proc(t: ^testing.T) {
 }
 
 @(test)
+wheel_pixels_are_not_scaled_by_the_step :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, scrolls_view)
+	frame_at(&r, 1, input.Wheel_Event{pos = {50, 50}, delta = {0, -7}, unit = .Pixels, precise = true})
+	testing.expect_value(t, scroll_offset(&r.c, id_root("inner")).y, 7)
+
+	zoom := middle(&r, "zoom")
+	frame_at(&r, 1, input.Wheel_Event{pos = zoom, delta = {0, 25}, unit = .Pixels, precise = true})
+	testing.expect_value(t, r.sig["zoom"].wheel, Vec2{0, 0.25})
+}
+
+@(test)
 tab_scrolls_into_view :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
