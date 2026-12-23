@@ -281,9 +281,16 @@ the_cursor_is_set_on_every_enter_and_change :: proc(t: ^testing.T) {
 	lone_window_init(&l)
 	defer lone_window_destroy(&l)
 	append(&l.system.windows, &l.window)
-	registry_listener.global(&l.system, l.registry, 4, "wp_cursor_shape_manager_v1", 2)
 	registry_listener.global(&l.system, l.registry, 5, "wl_seat", SEAT_VERSION)
 	seat_listener.capabilities(&l.system, l.system.seat, .pointer)
+	lone_window_sent(&l)
+
+	// Without wp_cursor_shape a hidden cursor couldn't be shown again, so it isn't hidden.
+	window_set_cursor(&l, .Hidden)
+	pointer_listener.enter(&l.system, l.system.pointer, 39, l.surface, 0, 0)
+	testing.expect_value(t, len(lone_window_sent(&l)), 0)
+	pointer_listener.leave(&l.system, l.system.pointer, 40, l.surface)
+	registry_listener.global(&l.system, l.registry, 4, "wp_cursor_shape_manager_v1", 2)
 	lone_window_sent(&l)
 
 	window_set_cursor(&l, .IBeam) // not under the pointer yet
