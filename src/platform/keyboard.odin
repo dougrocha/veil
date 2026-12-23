@@ -97,6 +97,7 @@ NAMED_SYMS := [?]struct {
 	{0xffad, .Pad_Subtract},
 	{0xffae, .Pad_Decimal},
 	{0xffaf, .Pad_Divide},
+	{0xffbd, .Equals},
 	{0xffe5, .Caps_Lock},
 	{0xffeb, .Left_Win},
 	{0xffec, .Right_Win},
@@ -153,7 +154,7 @@ repeat_focus_lost :: proc(r: ^Key_Repeat) {
 repeat_take :: proc(r: ^Key_Repeat, now: time.Duration) -> (code: u32, ok: bool) {
 	held := (&r.held.?) or_return
 	if now < held.due do return
-	step := time.Second / time.Duration(r.per_second)
+	step := max(time.Second / time.Duration(r.per_second), time.Millisecond)
 	held.due += step
 	if held.due <= now do held.due = now + step
 	return held.code, true
