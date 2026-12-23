@@ -90,7 +90,10 @@ pump :: proc(p: ^Platform) -> (quit: bool) {
 	}
 	socket := [1]linux.Poll_Fd{{fd = linux.Fd(wl.display_get_fd(p.display))}}
 	poll_display(p, socket[:], 0)
-	return wl.display_dispatch_pending(p.display) < 0
+	if wl.display_dispatch_pending(p.display) < 0 do return true
+	// Last: that one read took all the socket held, so a release that had arrived has cancelled its repeat.
+	keyboard_repeat(&p.keyboard)
+	return false
 }
 
 // Only reads: pump is what turns what arrived into events.
@@ -98,12 +101,15 @@ wait :: proc(p: ^Platform, ms: u32) -> (woke: bool) {
 	// The Vulkan driver reads the same connection, so the intent to read comes before the poll.
 	if wl.display_prepare_read(p.display) != 0 do return true
 	fds := [2]linux.Poll_Fd{{fd = linux.Fd(wl.display_get_fd(p.display))}, {fd = p.wake_fd, events = {.IN}}}
-	ready := poll_display(p, fds[:], -1 if ms == max(u32) else i32(min(ms, u32(max(i32)))))
+	timeout: i32 = -1 if ms == max(u32) else i32(min(ms, u32(max(i32))))
+	repeat_in := repeat_poll_ms(p.keyboard.repeat, key_clock())
+	if repeat_in >= 0 && (timeout < 0 || repeat_in < timeout) do timeout = repeat_in
+	ready := poll_display(p, fds[:], timeout)
 	if fds[1].revents != {} {
 		count: [8]u8
 		linux.read(p.wake_fd, count[:])
 	}
-	return ready > 0
+	return ready > 0 || repeat_poll_ms(p.keyboard.repeat, key_clock()) == 0
 }
 
 wake :: proc "contextless" (p: ^Platform) {
