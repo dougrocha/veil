@@ -22,6 +22,7 @@ Board :: struct {
 	text:   strings.Builder,
 	reads:  int,
 	writes: int,
+	busy:   bool,
 }
 
 @(private = "file")
@@ -67,11 +68,13 @@ board_read :: proc(data: rawptr, allocator := context.temp_allocator) -> string 
 }
 
 @(private = "file")
-board_write :: proc(data: rawptr, text: string) {
+board_write :: proc(data: rawptr, text: string) -> bool {
 	b := (^Board)(data)
 	b.writes += 1
+	if b.busy do return false
 	strings.builder_reset(&b.text)
 	strings.write_string(&b.text, text)
+	return true
 }
 
 @(private = "file")
@@ -848,6 +851,26 @@ text_field_context_menu_hook :: proc(t: ^testing.T) {
 	step(&b)
 	expect_state(t, &b, "|")
 	testing.expect_value(t, board_text(&b), "say bye there")
+}
+
+@(test)
+cut_keeps_text_that_did_not_reach_the_clipboard :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b, "abc", needs_engine = false) do return
+	defer bench_destroy(&b)
+	click(&b.rig, "field")
+	step(&b, key(.A, {.Ctrl}))
+	b.board.busy = true
+	step(&b, key(.X, {.Ctrl}))
+	b.c.clipboard.write = nil
+	step(&b, key(.Delete, {.Shift}))
+	expect_state(t, &b, "^abc|")
+	testing.expect_value(t, b.changed, 0)
+	b.c.clipboard.write = board_write
+	b.board.busy = false
+	step(&b, key(.X, {.Ctrl}))
+	expect_state(t, &b, "|")
+	testing.expect_value(t, board_text(&b), "abc")
 }
 
 @(test)
