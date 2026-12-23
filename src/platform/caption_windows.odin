@@ -5,15 +5,6 @@ import win "core:sys/windows"
 
 import "../input"
 
-caption_hit :: proc(height: i32, rects: []Hit_Rect, pt: [2]i32) -> Hit {
-	#reverse for r in rects {
-		low := r.rect.xy
-		high := low + r.rect.zw
-		if pt.x >= low.x && pt.y >= low.y && pt.x < high.x && pt.y < high.y do return r.hit
-	}
-	return .Caption if pt.y >= 0 && pt.y < height else .Client
-}
-
 caption_hit_code :: proc(height: i32, rects: []Hit_Rect, pt: [2]i32, border: i32, maximized: bool) -> win.LRESULT {
 	if !maximized && pt.y >= 0 && pt.y < border do return win.HTTOP
 	switch caption_hit(height, rects, pt) {

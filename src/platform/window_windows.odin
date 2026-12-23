@@ -1,42 +1,11 @@
 #+build windows
 package platform
 
-import "core:math"
 import "core:mem/virtual"
 import "core:strings"
 import win "core:sys/windows"
 
 import "../input"
-
-Window_Kind :: enum u8 {
-	Main,
-	Panel,
-}
-
-Window_Desc :: struct {
-	title:      string,
-	kind:       Window_Kind,
-	size:       [2]i32,
-	min_size:   [2]i32,
-	position:   Maybe([2]i32),
-	icon:       u16,
-	background: bool,
-	on_tick:    proc(user: rawptr),
-	user:       rawptr,
-}
-
-Hit :: enum u8 {
-	Client,
-	Caption,
-	Minimize,
-	Maximize,
-	Close,
-}
-
-Hit_Rect :: struct {
-	rect: [4]i32,
-	hit:  Hit,
-}
 
 Placement :: struct {
 	bounds:    [4]i32,
@@ -350,13 +319,6 @@ window_clear_events :: proc(w: ^Window) {
 	clear(&w.events)
 	virtual.arena_free_all(&w.text_arena)
 	w.damaged = false
-}
-
-dp_to_px :: proc(dp: [2]i32, dpi: u32) -> [2]i32 {
-	return {
-		i32(math.round(f32(dp.x) * f32(dpi) / 96)),
-		i32(math.round(f32(dp.y) * f32(dpi) / 96)),
-	}
 }
 
 @(private)

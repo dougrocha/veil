@@ -7,21 +7,6 @@ import win "core:sys/windows"
 import "../input"
 
 @(test)
-click_counting :: proc(t: ^testing.T) {
-	tracker: Click_Tracker
-	slop := [2]i32{4, 4}
-	testing.expect_value(t, click_track(&tracker, .Left, {10, 10}, 1000, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Left, {11, 9}, 1200, 500, slop), 2)
-	testing.expect_value(t, click_track(&tracker, .Left, {11, 9}, 1400, 500, slop), 3)
-	testing.expect_value(t, click_track(&tracker, .Left, {11, 9}, 1500, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Left, {11, 9}, 2100, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Right, {11, 9}, 2200, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Right, {20, 9}, 2300, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Right, {20, 9}, max(u32) - 10, 500, slop), 1)
-	testing.expect_value(t, click_track(&tracker, .Right, {20, 9}, 100, 500, slop), 2)
-}
-
-@(test)
 surrogates_join :: proc(t: ^testing.T) {
 	high: u16
 	r, result := surrogate_join(&high, 0xD83D)
@@ -53,13 +38,12 @@ composition_cursor :: proc(t: ^testing.T) {
 }
 
 @(test)
-caption_hits :: proc(t: ^testing.T) {
+caption_hit_codes :: proc(t: ^testing.T) {
 	rects := []Hit_Rect {
 		{{0, 0, 40, 40}, .Client},
 		{{800 - 138, 0, 46, 40}, .Minimize},
 		{{800 - 92, 0, 46, 40}, .Maximize},
 		{{800 - 46, 0, 46, 40}, .Close},
-		{{100, 4, 200, 32}, .Client},
 	}
 	Case :: struct {
 		pt:        [2]i32,
@@ -71,20 +55,16 @@ caption_hits :: proc(t: ^testing.T) {
 		{{400, 3}, false, win.HTTOP},
 		{{400, 3}, true, win.HTCAPTION},
 		{{20, 20}, false, win.HTCLIENT},
-		{{150, 20}, false, win.HTCLIENT},
 		{{800 - 120, 20}, false, win.HTMINBUTTON},
 		{{800 - 60, 20}, false, win.HTMAXBUTTON},
 		{{800 - 10, 20}, false, win.HTCLOSE},
 		{{800 - 10, 2}, false, win.HTTOP},
 		{{800 - 10, 2}, true, win.HTCLOSE},
-		{{400, 40}, false, win.HTCLIENT},
-		{{400, 300}, false, win.HTCLIENT},
 	}
 	for c in cases {
 		got := caption_hit_code(40, rects, c.pt, 8, c.maximized)
 		testing.expectf(t, got == c.want, "%v maximized=%v: got %d, want %d", c.pt, c.maximized, got, c.want)
 	}
-	testing.expect_value(t, caption_hit(0, rects[:0], {5, 5}), Hit.Client)
 }
 
 @(test)
@@ -96,8 +76,6 @@ caption_frame_math :: proc(t: ^testing.T) {
 	testing.expect_value(t, autohide_reveal({0, 0, 1920, 1080}, {}), win.RECT{0, 0, 1920, 1080})
 	testing.expect_value(t, scaled_outer_size({800, 600}, 96, 144, {8, 8, 8}), [2]i32{1216, 908})
 	testing.expect_value(t, scaled_outer_size({801, 601}, 96, 120, {7, 7, 7}), [2]i32{1015, 758})
-	testing.expect_value(t, dp_to_px({480, 320}, 144), [2]i32{720, 480})
-	testing.expect_value(t, dp_to_px({481, 321}, 120), [2]i32{601, 401})
 }
 
 @(test)
