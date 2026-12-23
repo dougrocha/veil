@@ -15,7 +15,7 @@ LAYER_SHELL_VERSION :: 5
 Overlay_Error :: enum {
 	None,
 	No_Layer_Shell, // the compositor doesn't offer zwlr_layer_shell_v1
-	No_Output, // there is none with that id, or the compositor closed the window as it was made
+	No_Output, // there is none with that id, or it went while the window was made
 	Failed, // out of memory, or the connection to the compositor is gone
 }
 
@@ -27,19 +27,13 @@ Overlay_Error :: enum {
 // Like window_create it dispatches events, which can change p.outputs: loop over those by index.
 window_create_overlay :: proc(p: ^Platform, output: u32, namespace: string) -> (w: ^Window, err: Overlay_Error) {
 	if p.layer_shell == nil do return nil, .No_Layer_Shell
-	// A compositor can close a window before it says that the output is gone. Hear the rest first, or a
-	// window made in answer to the Close_Event lands on whichever output the compositor picks.
-	if wl.display_roundtrip(p.display) < 0 do return nil, .Failed
-	handle: ^wl.output
-	for o in p.outputs {
-		if o.id == output do handle = o.handle
-	}
-	if handle == nil do return nil, .No_Output
+	target := output_find(p, output)
+	if target == nil do return nil, .No_Output
 	w = window_new(p)
 	if w == nil do return nil, .Failed
 
 	name := strings.clone_to_cstring(namespace, context.temp_allocator)
-	w.layer = wlr.layer_shell_v1_get_layer_surface(p.layer_shell, w.surface, handle, .overlay, name)
+	w.layer = wlr.layer_shell_v1_get_layer_surface(p.layer_shell, w.surface, target.handle, .overlay, name)
 	wlr.layer_surface_v1_add_listener(w.layer, &layer_surface_listener, w)
 	// Every edge, with no size of its own, is the whole output. -1 takes what bars have reserved too.
 	Anchor :: wlr.layer_surface_v1_anchor
@@ -53,13 +47,23 @@ window_create_overlay :: proc(p: ^Platform, output: u32, namespace: string) -> (
 	wl.surface_set_opaque_region(w.surface, region)
 	wl.region_destroy(region)
 
+	// An output that goes before the compositor reads the request still gets a configure: the window is
+	// put on another output, and never closed. Its global_remove comes first, so look again.
 	if !window_await_configure(w) do err = .Failed
-	else if w.closed do err = .No_Output
+	else if w.closed || output_find(p, output) == nil do err = .No_Output
 	if err != .None {
 		window_destroy(w)
 		return nil, err
 	}
 	return w, .None
+}
+
+@(private = "file")
+output_find :: proc(p: ^Platform, id: u32) -> ^Output {
+	for o in p.outputs {
+		if o.id == id do return o
+	}
+	return nil
 }
 
 @(private)
