@@ -1,6 +1,7 @@
 #+build linux
 package text
 
+import "core:c"
 import "core:log"
 import "core:mem"
 import "core:os"
@@ -136,4 +137,80 @@ a_face_keeps_its_file_path_past_a_short_lived_allocator :: proc(t: ^testing.T) {
 	// The arena's memory goes to something else.
 	mem.zero_slice(buffer[:])
 	testing.expectf(t, os.exists(d.faces[0].path), "the face's file is %q", d.faces[0].path)
+}
+
+// The ink of one row, and where it is centred in pixels right of the pen.
+row_ink :: proc(bitmap: Bitmap, row: int) -> (area, centre: f32) {
+	for x in 0 ..< int(bitmap.width) {
+		coverage := f32(bitmap.pixels[(row * int(bitmap.width) + x) * BITMAP_BYTES_PER_PIXEL]) / 255
+		area += coverage
+		centre += coverage * (f32(bitmap.left) + f32(x) + 0.5)
+	}
+	return area, centre / area
+}
+
+// Fontconfig's answer for a font with no italic or bold of its own, built here so no user setting matters.
+@(test)
+a_match_with_a_matrix_or_embolden_draws_slanted_or_bold :: proc(t: ^testing.T) {
+	if !installed("Inter") do return
+	found := fontconfig_match({"Inter"}, 400, false)
+	defer FcPatternDestroy(found)
+	file: cstring
+	index: c.int
+	FcPatternGetString(found, "file", 0, &file)
+	FcPatternGetInteger(found, "index", 0, &index)
+	d, ok := freetype_create()
+	if !testing.expect(t, ok) do return
+	r := freetype_rasterizer(d)
+	defer r.destroy(r.data)
+
+	slant := FcMatrix{1, 0.2, 0, 1}
+	faces: [3]Face // plain, italic, bold
+	for &face, i in faces {
+		match := FcPatternCreate()
+		defer FcPatternDestroy(match)
+		FcPatternAddString(match, "file", file)
+		FcPatternAddInteger(match, "index", index)
+		if i == 1 do FcPatternAddMatrix(match, "matrix", &slant)
+		if i == 2 do FcPatternAddBool(match, "embolden", true)
+		face, ok = freetype_add(d, match)
+		if !testing.expect(t, ok) do return
+	}
+	glyph: [1]u16
+	r.glyphs(r.data, faces[0].id, {'I'}, glyph[:])
+	advances: [3]i32
+	for face, i in faces do testing.expect(t, r.advances(r.data, face.id, glyph[:], advances[i:][:1]))
+	testing.expect_value(t, advances, [3]i32{0 ..< 3 = advances[0]})
+
+	ft := d.faces[faces[0].id - 1].ft
+	FT_Load_Glyph(ft, u32(glyph[0]), FT_LOAD_NO_SCALE)
+	scale := 20 / f32(faces[0].units_per_em)
+	stem := f32(ft.glyph.metrics.width) * scale
+	centre := f32(ft.glyph.metrics.horiBearingX) * scale + stem / 2
+	grow := f32(20) / 24
+
+	bitmaps: [3]Bitmap
+	defer for &b in bitmaps do bitmap_destroy(&b)
+	for subpixel in u8(0) ..< SUBPIXEL_STEPS {
+		for &bitmap, i in bitmaps {
+			testing.expect(t, r.raster(r.data, faces[i].id, glyph[0], 20, subpixel, .Grayscale, &bitmap))
+		}
+		plain, italic, bold := bitmaps[0], bitmaps[1], bitmaps[2]
+		at := centre + subpixel_offset(subpixel)
+		// Every row keeps the stem's ink, moved right by a fifth of its height above the baseline.
+		testing.expect_value(t, italic.top, plain.top)
+		testing.expect_value(t, italic.height, plain.height)
+		for row in 0 ..< int(italic.height) {
+			area, mid := row_ink(italic, row)
+			want := at + 0.2 * (f32(-italic.top) - f32(row) - 0.5)
+			testing.expectf(t, abs(area - stem) < 0.05, "italic row %v: %v px of ink, not %v", row, area, stem)
+			testing.expectf(t, abs(mid - want) < 0.05, "step %v row %v: %v, not %v", subpixel, row, mid, want)
+		}
+		// Bold grows right and up, and still stands on the baseline.
+		testing.expect(t, bold.height > plain.height, "bold is taller")
+		testing.expect_value(t, bold.top, -bold.height)
+		area, mid := row_ink(bold, int(bold.height) / 2)
+		testing.expectf(t, abs(area - stem - grow) < 0.05, "bold: %v px of ink, not %v", area, stem + grow)
+		testing.expectf(t, abs(mid - at - grow / 2) < 0.05, "bold step %v: centre %v", subpixel, mid)
+	}
 }

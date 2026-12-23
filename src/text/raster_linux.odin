@@ -19,11 +19,14 @@ Freetype_Rasterizer :: struct {
 }
 
 Freetype_Face :: struct {
-	ft:    FT_Face,
-	face:  Face,
+	ft:        FT_Face,
+	face:      Face,
 	// Where the face came from, for the shaper.
-	path:  string,
-	index: c.int,
+	path:      string,
+	index:     c.int,
+	// What Fontconfig asks for when the font has no italic or bold of its own.
+	transform: FT_Matrix,
+	embolden:  bool,
 }
 
 Freetype_Lookup :: struct {
@@ -84,9 +87,15 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 	match := fontconfig_match({r.ui_font, "Inter", "sans-serif"}, weight, italic)
 	if match == nil do return {}, false
 	defer FcPatternDestroy(match)
-	ft, opened := freetype_open(r.library, match)
-	if !opened do return {}, false
-	face := Face {
+	face, ok := freetype_add(r, match)
+	if ok do r.lookups[key] = face.id
+	return face, ok
+}
+
+// Adds the face a Fontconfig match describes, drawn the way the match asks.
+freetype_add :: proc(r: ^Freetype_Rasterizer, match: ^FcPattern) -> (face: Face, ok: bool) {
+	ft := freetype_open(r.library, match) or_return
+	face = Face {
 		id           = Face_Id(len(r.faces) + 1),
 		units_per_em = ft.units_per_EM,
 		ascent       = ft.ascender,
@@ -97,8 +106,25 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 	index: c.int
 	FcPatternGetString(match, "file", 0, &path)
 	FcPatternGetInteger(match, "index", 0, &index)
-	append(&r.faces, Freetype_Face{ft, face, strings.clone_from_cstring(path, r.faces.allocator), index})
-	r.lookups[key] = face.id
+	slant := FcMatrix{1, 0, 0, 1}
+	found: ^FcMatrix
+	if FcPatternGetMatrix(match, "matrix", 0, &found) == 0 do slant = found^
+	embolden: b32
+	FcPatternGetBool(match, "embolden", 0, &embolden)
+	entry := Freetype_Face {
+		ft        = ft,
+		face      = face,
+		path      = strings.clone_from_cstring(path, r.faces.allocator),
+		index     = index,
+		transform = {
+			FT_Fixed(slant.xx * 65536),
+			FT_Fixed(slant.xy * 65536),
+			FT_Fixed(slant.yx * 65536),
+			FT_Fixed(slant.yy * 65536),
+		},
+		embolden  = bool(embolden),
+	}
+	append(&r.faces, entry)
 	return face, true
 }
 
@@ -187,11 +213,12 @@ freetype_raster_proc :: proc(
 	shift := FT_Vector {
 		x = FT_Pos(subpixel % SUBPIXEL_STEPS) * (64 / SUBPIXEL_STEPS),
 	}
-	FT_Set_Transform(ft, nil, &shift)
+	FT_Set_Transform(ft, &entry.transform, &shift)
 	// Light hinting snaps heights only, so advances and subpixel positions stay true.
-	if FT_Load_Glyph(ft, c.uint(glyph), FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0 {
-		return false
-	}
+	if FT_Load_Glyph(ft, c.uint(glyph), FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP) != 0 do return false
+	// em/24 wider and taller, as Cairo draws it. The advance stays the font's, as GTK lays it out.
+	if entry.embolden do FT_GlyphSlot_Embolden(ft.glyph)
+	if FT_Render_Glyph(ft.glyph, FT_RENDER_MODE_LIGHT) != 0 do return false
 	bitmap := ft.glyph.bitmap
 	width, height := int(bitmap.width), int(bitmap.rows)
 	resize(&out.pixels, width * height * BITMAP_BYTES_PER_PIXEL)

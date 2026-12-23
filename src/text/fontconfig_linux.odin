@@ -7,12 +7,20 @@ foreign import fontconfig "system:fontconfig"
 
 FcPattern :: struct {}
 
+FcMatrix :: struct {
+	xx, xy, yx, yy: c.double,
+}
+
 @(default_calling_convention = "c")
 foreign fontconfig {
 	FcPatternCreate :: proc() -> ^FcPattern ---
 	FcPatternDestroy :: proc(pattern: ^FcPattern) ---
 	FcPatternAddString :: proc(pattern: ^FcPattern, object, value: cstring) -> b32 ---
 	FcPatternAddInteger :: proc(pattern: ^FcPattern, object: cstring, value: c.int) -> b32 ---
+	FcPatternAddBool :: proc(pattern: ^FcPattern, object: cstring, value: b32) -> b32 ---
+	FcPatternAddMatrix :: proc(pattern: ^FcPattern, object: cstring, value: ^FcMatrix) -> b32 ---
+	FcPatternGetBool :: proc(pattern: ^FcPattern, object: cstring, n: c.int, value: ^b32) -> c.int ---
+	FcPatternGetMatrix :: proc(pattern: ^FcPattern, object: cstring, n: c.int, value: ^^FcMatrix) -> c.int ---
 	FcPatternGetString :: proc(pattern: ^FcPattern, object: cstring, n: c.int, value: ^cstring) -> c.int ---
 	FcPatternGetInteger :: proc(pattern: ^FcPattern, object: cstring, n: c.int, value: ^c.int) -> c.int ---
 	FcConfigSubstitute :: proc(config: rawptr, pattern: ^FcPattern, kind: c.int) -> b32 ---
