@@ -55,6 +55,9 @@ Queued_Input :: struct {
 	event: input.Event,
 	focus: Id,
 	used:  bool,
+	waits: bool, // a shortcut wants it, but the focused text field chooses first
+	again: bool, // the field left it, so this build offers it to the shortcuts
+	scope: Id, // the key_scope of the shortcut that wanted it
 }
 
 Input_Iter :: struct {
@@ -258,13 +261,20 @@ box_key :: proc(c: ^Context, b: ^Box, combo: input.Key_Combo, repeat := true) ->
 }
 
 shortcut :: proc(c: ^Context, combo: input.Key_Combo, repeat := false, everywhere := false) -> bool {
-	if !everywhere && parent_box(c).owner != key_scope(c) do return false
+	scope := key_scope(c)
+	if !everywhere && parent_box(c).owner != scope do return false
 	for &q, i in c.queue {
 		if q.used || !key_matches(q.event, combo, repeat) do continue
-		if state, found := c.states[q.focus]; found {
+		if q.again {
+			if key_is_stale(c, q) && !everywhere do continue
+		} else if state, found := c.states[q.focus]; found {
 			if .Raw_Keys in state.flags do continue
-			if .Text_Input in state.flags && key_belongs_to_text(combo) do continue
+			if .Text_Input in state.flags {
+				if key_belongs_to_text(combo) do continue
+				if !q.waits && state.built != c.build do q.waits, q.scope = true, scope
+			}
 		}
+		if q.waits do continue
 		key_use(c, i)
 		return true
 	}
@@ -279,7 +289,7 @@ input_next :: proc(it: ^Input_Iter) -> (item: ^Queued_Input, ok: bool) {
 	for it.index < len(it.ctx.queue) {
 		q := &it.ctx.queue[it.index]
 		it.index += 1
-		if !q.used && q.focus == it.focus do return q, true
+		if !q.used && !q.again && q.focus == it.focus do return q, true
 	}
 	return nil, false
 }
@@ -460,7 +470,7 @@ focus_first :: proc(c: ^Context, owner: Id) -> Id {
 key_context_menu :: proc(c: ^Context) {
 	for &q, i in c.queue {
 		menu := key_matches(q.event, {key = .Menu}, false) || key_matches(q.event, {.F10, {.Shift}}, false)
-		if q.used || !menu do continue
+		if q.used || q.waits || key_is_stale(c, q) || !menu do continue
 		for at := q.focus; at != 0; {
 			s, found := c.states[at]
 			if !found do break
@@ -480,6 +490,30 @@ key_context_menu :: proc(c: ^Context) {
 key_matches :: proc(event: input.Event, combo: input.Key_Combo, repeat: bool) -> bool {
 	e, is_key := event.(input.Key_Event)
 	return is_key && e.down && e.key == combo.key && e.mods == combo.mods && (repeat || !e.repeat)
+}
+
+// A key that waited for a text field and is still unused goes to the next build, for the shortcuts to take.
+@(private)
+queue_settle :: proc(c: ^Context) {
+	kept := 0
+	for q in c.queue {
+		if q.used || !q.waits do continue
+		c.queue[kept] = {
+			event = q.event,
+			focus = q.focus,
+			again = true,
+			scope = q.scope,
+		}
+		kept += 1
+	}
+	resize(&c.queue, kept)
+	if kept > 0 do c.rebuild = true
+}
+
+// An overlay opened or closed since the key was typed, so it was meant for something else.
+@(private)
+key_is_stale :: proc(c: ^Context, q: Queued_Input) -> bool {
+	return q.again && q.scope != key_scope(c)
 }
 
 @(private)

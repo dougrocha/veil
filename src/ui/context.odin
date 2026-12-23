@@ -197,7 +197,6 @@ begin :: proc(c: ^Context, frame: Frame_In, list: ^draw.List) {
 	c.allocator = virtual.arena_allocator(arena)
 	clear(&c.roots)
 	clear(&c.live)
-	clear(&c.queue)
 	clear(&c.text_runs)
 	for i := len(c.dismissals) - 1; i >= 0; i -= 1 {
 		if c.dismissals[i].build < c.build do unordered_remove(&c.dismissals, i)
@@ -245,6 +244,7 @@ end :: proc(c: ^Context) -> (out: Frame_Out) {
 
 	overlay_escape(c)
 	key_context_menu(c)
+	queue_settle(c)
 	focus_settle(c)
 	if s, found := c.states[c.press.id]; c.press.id != 0 && (!found || s.built != c.build) do c.press = {}
 	if hover_update(c) do c.rebuild = true
