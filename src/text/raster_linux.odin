@@ -120,9 +120,8 @@ freetype_set_variations :: proc(library: FT_Library, ft: FT_Face, variations: st
 	mm: ^FT_MM_Var
 	if FT_Get_MM_Var(ft, &mm) != 0 do return
 	defer FT_Done_MM_Var(library, mm)
-	coords: [16]FT_Fixed
-	count := min(mm.num_axis, len(coords))
-	if FT_Get_Var_Design_Coordinates(ft, count, &coords[0]) != 0 do return
+	coords := make([]FT_Fixed, mm.num_axis, context.temp_allocator)
+	if FT_Get_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords)) != 0 do return
 	rest := variations
 	for setting in strings.split_iterator(&rest, ",") {
 		tag, _, value := strings.partition(setting, "=")
@@ -130,11 +129,11 @@ freetype_set_variations :: proc(library: FT_Library, ft: FT_Face, variations: st
 		number, parsed := strconv.parse_f64(strings.trim_space(value))
 		if !parsed || math.is_nan(number) || len(tag) != 4 do continue
 		packed := c.ulong(tag[0]) << 24 | c.ulong(tag[1]) << 16 | c.ulong(tag[2]) << 8 | c.ulong(tag[3])
-		for axis, i in mm.axis[:count] {
+		for axis, i in mm.axis[:mm.num_axis] {
 			if axis.tag == packed do coords[i] = FT_Fixed(clamp(number * 65536, f64(axis.minimum), f64(axis.maximum)))
 		}
 	}
-	FT_Set_Var_Design_Coordinates(ft, count, &coords[0])
+	FT_Set_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords))
 }
 
 @(private = "file")
