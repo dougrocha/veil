@@ -171,7 +171,8 @@ probe-wayland-build: vma wayland
     mkdir -p build
     odin build tools/probe_wayland {{check_flags}} -vet-unused -vet-packages:probe_wayland,platform -out:build/probe_wayland
 
-# Generate the Wayland bindings from the system's protocol files, when those or the scanner changed. Linux only.
+# Generate the Wayland bindings from the system's protocol files, and the one shared/odin-wayland/protocols has,
+# when those or the scanner changed. Linux only.
 wayland:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -185,12 +186,14 @@ wayland:
     wp=("$protocols"/stable/viewporter/viewporter.xml "$protocols"/staging/fractional-scale/fractional-scale-v1.xml
         "$protocols"/staging/cursor-shape/cursor-shape-v1.xml "$protocols"/unstable/tablet/tablet-unstable-v2.xml)
     out=shared/odin-wayland
-    generated=($out/wayland.odin $out/xdg/shell.odin)
+    # From wlr-protocols, which few systems package.
+    layer=$out/protocols/wlr-layer-shell-unstable-v1.xml
+    generated=($out/wayland.odin $out/xdg/shell.odin $out/wlr/layer-shell.odin)
     for xml in "${wp[@]}"; do generated+=("$out/wp/$(basename "$xml" .xml).odin"); done
     stamp=build/wayland.sources
-    sources=$(cat "$core" "$shell" "${wp[@]}" $out/scanner/scanner.odin | git hash-object --stdin)
+    sources=$(cat "$core" "$shell" "${wp[@]}" $layer $out/scanner/scanner.odin | git hash-object --stdin)
     if [ "$(cat $stamp 2>/dev/null)" = "$sources" ] && ls "${generated[@]}" >/dev/null 2>&1; then exit 0; fi
-    mkdir -p build $out/xdg $out/wp
+    mkdir -p build $out/xdg $out/wp $out/wlr
     # Moved into place only when complete: builds can run side by side.
     tmp=$(mktemp -d build/wayland.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
@@ -203,6 +206,7 @@ wayland:
     }
     generate "$core" $out/wayland.odin wayland
     generate "$shell" $out/xdg/shell.odin xdg
+    generate $layer $out/wlr/layer-shell.odin wlr
     # Only one file of a package may declare the libwayland procs.
     libwayland=()
     for xml in "${wp[@]}"; do

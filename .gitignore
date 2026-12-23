@@ -26,3 +26,4 @@
 /shared/odin-wayland/wayland.odin
 /shared/odin-wayland/xdg/
 /shared/odin-wayland/wp/
+/shared/odin-wayland/wlr/

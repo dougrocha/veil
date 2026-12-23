@@ -36,7 +36,7 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
 - `tools/gpu_types_gen/` - generates `shaders/types.slang` from `@(shader_shared)` Odin declarations
-- `shared/` - vendored Odin bindings (Slang, VMA) and the Wayland scanner
+- `shared/` - vendored Odin bindings (Slang, VMA), the Wayland scanner and one protocol file
 
 ## License
 
@@ -47,6 +47,7 @@ The code is under the [MIT License](LICENSE). Third-party code and assets keep t
 - [odin-slang](https://github.com/DragosPopse/odin-slang) - Slang bindings (git submodule)
 - [odin-vma](shared/odin-vma) - Vulkan Memory Allocator bindings, MIT (see `shared/odin-vma/LICENSE`)
 - [odin-wayland](https://github.com/yasinkaraaslan/odin-wayland) - Wayland scanner, MIT (see `shared/odin-wayland/README.md`)
+- [wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols) - the layer-shell protocol file, under the licence inside it
 
 ## Asset credits
 

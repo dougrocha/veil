@@ -10,3 +10,7 @@ The scanner that writes our Wayland client bindings, from [yasinkaraaslan/odin-w
 - `util.odin` is upstream's with two fixes: `argument` has C's members, and `dispatcher_func_t` returns an `i32`.
 
 `just wayland` generates the bindings from the system's protocol files. They aren't committed. To add a protocol, add a line to that recipe.
+
+`protocols/` holds the XML of what the system doesn't ship, each with its licence inside:
+
+- `wlr-layer-shell-unstable-v1.xml`, unchanged from [wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols) `2b8d4332`.
