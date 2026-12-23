@@ -844,9 +844,9 @@ stress :: proc(p: ^Probe) {
 			draw.image(&list, {x + 1, y + 1, 14, 14}, e.texture, radii = {3, 3, 3, 3})
 		}
 		cmd := backend.frame_begin_offscreen(ctx)
-		start := time.tick_now()
+		start := render_clock()
 		result := draw.render(r, cmd, target, &list, WINDOW, p.gamma)
-		ms := time.duration_milliseconds(time.tick_since(start))
+		ms := time.duration_milliseconds(render_clock() - start)
 		backend.frame_end_offscreen(ctx, cmd)
 		frames += 1
 		uploaded += result.uploaded_bytes
@@ -908,8 +908,9 @@ stress :: proc(p: ^Probe) {
 	expect(
 		p,
 		worst_ms < RENDER_LIMIT_MS,
-		"stress: no render call over %.0f ms, validation on (worst %.3f ms at frame %d, mean %.3f ms)",
+		"stress: no render call over %.0f ms of %s time, validation on (worst %.3f ms at frame %d, mean %.3f ms)",
 		RENDER_LIMIT_MS,
+		RENDER_CLOCK_NAME,
 		worst_ms,
 		worst_frame,
 		total_ms / f64(frames),
