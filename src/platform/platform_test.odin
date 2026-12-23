@@ -58,7 +58,7 @@ caption_hits :: proc(t: ^testing.T) {
 @(test)
 dp_scales_with_dpi :: proc(t: ^testing.T) {
 	testing.expect_value(t, dp_to_px({480, 320}, 144), [2]i32{720, 480})
-	testing.expect_value(t, dp_to_px({481, 321}, 120), [2]i32{601, 401})
+	testing.expect_value(t, dp_to_px({483, 323}, 120), [2]i32{604, 404})
 }
 
 @(test)
@@ -82,10 +82,11 @@ typed_text_joins_and_outlives_the_source :: proc(t: ^testing.T) {
 	q: Event_Queue
 	testing.expect(t, event_queue_init(&q))
 	defer event_queue_destroy(&q)
+	text_push(&q, "")
+	testing.expect_value(t, len(q.events), 0)
 	source := [1]u8{'a'}
 	text_push(&q, string(source[:]))
 	source = {'b'}
-	text_push(&q, "")
 	text_push(&q, string(source[:]))
 	source = {'x'}
 	testing.expect_value(t, len(q.events), 1)
