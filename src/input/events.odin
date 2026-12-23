@@ -40,9 +40,16 @@ Mouse_Move :: struct {
 
 Mouse_Leave :: struct {}
 
+Wheel_Unit :: enum u8 {
+	Notches,
+	Pixels,
+}
+
 Wheel_Event :: struct {
 	pos:     [2]f32,
 	delta:   [2]f32,
+	unit:    Wheel_Unit,
+	stop:    bool, // a touchpad's fingers lifted
 	precise: bool,
 	mods:    Mods,
 }

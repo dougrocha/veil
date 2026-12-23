@@ -2,6 +2,8 @@ package ui
 
 import "core:math"
 
+import "../input"
+
 @(private = "file")
 WHEEL_CLAIM_SECONDS :: 0.2
 
@@ -118,20 +120,22 @@ scroll_reveal_box :: proc(c: ^Context, b: ^Box) {
 }
 
 @(private)
-wheel_route :: proc(c: ^Context, delta: Vec2, precise, sideways: bool) {
-	delta := delta
-	if sideways && delta.x == 0 do delta = {-delta.y, 0}
+wheel_route :: proc(c: ^Context, e: input.Wheel_Event) {
+	delta := Vec2(e.delta)
+	if delta == {} do return // a bare stop
+	if .Shift in e.mods && delta.x == 0 do delta = {-delta.y, 0}
 	move := Vec2{delta.x, -delta.y}
 	target := wheel_target(c, move, c.wheel_owner if c.wheel_until > c.now else 0)
 	if target == nil do return
 	c.wheel_owner = target.id
 	c.wheel_until = c.now + WHEEL_CLAIM_SECONDS
+	notch := px(c, c.theme.metrics.wheel_step)
 	if .Wheel in target.flags {
-		target.now.wheel += delta
+		target.now.wheel += delta / notch if e.unit == .Pixels else delta
 		return
 	}
-	step := wheel_axis(target, move) * px(c, c.theme.metrics.wheel_step)
-	if !precise {
+	step := wheel_axis(target, move) * (1 if e.unit == .Pixels else notch)
+	if !e.precise {
 		scroll_by(c, target.id, step)
 		return
 	}
