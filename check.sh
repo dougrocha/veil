@@ -38,8 +38,8 @@ renderer() {
 }
 
 wayland() {
-    # Builds the tool, which compiles every binding, but doesn't run it: that needs a compositor.
-    just wayland-check wayland-globals-build
+    # Builds the tools, which compile every binding and the window layer, but doesn't run them: that needs a compositor.
+    just wayland-check wayland-globals-build probe-wayland-build
 }
 
 # Renders off-screen: needs a GPU and the Vulkan validation layer, but no compositor.
