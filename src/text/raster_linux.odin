@@ -2,6 +2,7 @@ package text
 
 import "core:c"
 import "core:math"
+import "core:strconv"
 import "core:strings"
 
 // FreeType's coverage through the shader as a plain alpha blend, which is how GTK draws it.
@@ -79,18 +80,8 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 	match := fontconfig_match({r.ui_font, "Inter", "sans-serif"}, weight, italic)
 	if match == nil do return {}, false
 	defer FcPatternDestroy(match)
-	path: cstring
-	index: c.int
-	if FcPatternGetString(match, "file", 0, &path) != 0 do return {}, false
-	if FcPatternGetInteger(match, "index", 0, &index) != 0 do return {}, false
-	// The index names a face in a collection or an instance of a variable font, so it carries the weight.
-	ft: FT_Face
-	if FT_New_Face(r.library, path, c.long(index), &ft) != 0 do return {}, false
-	// A bitmap-only font has no design units to scale.
-	if ft.units_per_EM == 0 {
-		FT_Done_Face(ft)
-		return {}, false
-	}
+	ft, opened := freetype_open(r.library, match)
+	if !opened do return {}, false
 	face := Face {
 		id           = Face_Id(len(r.faces) + 1),
 		units_per_em = ft.units_per_EM,
@@ -101,6 +92,49 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 	append(&r.faces, Freetype_Face{ft, face})
 	r.lookups[key] = face.id
 	return face, true
+}
+
+// Opens the face a Fontconfig match describes.
+freetype_open :: proc(library: FT_Library, match: ^FcPattern) -> (ft: FT_Face, ok: bool) {
+	path, variations: cstring
+	index: c.int
+	if FcPatternGetString(match, "file", 0, &path) != 0 do return
+	if FcPatternGetInteger(match, "index", 0, &index) != 0 do return
+	// The index names a face in a collection or a named instance of a variable font.
+	if FT_New_Face(library, path, c.long(index), &ft) != 0 do return
+	// A bitmap-only font has no design units to scale.
+	if ft.units_per_EM == 0 {
+		FT_Done_Face(ft)
+		return nil, false
+	}
+	// A variable font matched as a whole comes with its place on the axes instead.
+	if FcPatternGetString(match, "fontvariations", 0, &variations) == 0 {
+		freetype_set_variations(library, ft, string(variations))
+	}
+	return ft, true
+}
+
+// variations is Fontconfig's list, as in "wght=600,opsz=12". What doesn't parse or name an axis is left out.
+@(private = "file")
+freetype_set_variations :: proc(library: FT_Library, ft: FT_Face, variations: string) {
+	mm: ^FT_MM_Var
+	if FT_Get_MM_Var(ft, &mm) != 0 do return
+	defer FT_Done_MM_Var(library, mm)
+	coords: [16]FT_Fixed
+	count := min(mm.num_axis, len(coords))
+	if FT_Get_Var_Design_Coordinates(ft, count, &coords[0]) != 0 do return
+	rest := variations
+	for setting in strings.split_iterator(&rest, ",") {
+		tag, _, value := strings.partition(setting, "=")
+		tag = strings.trim_space(tag)
+		number, parsed := strconv.parse_f64(strings.trim_space(value))
+		if !parsed || math.is_nan(number) || len(tag) != 4 do continue
+		packed := c.ulong(tag[0]) << 24 | c.ulong(tag[1]) << 16 | c.ulong(tag[2]) << 8 | c.ulong(tag[3])
+		for axis, i in mm.axis[:count] {
+			if axis.tag == packed do coords[i] = FT_Fixed(clamp(number * 65536, f64(axis.minimum), f64(axis.maximum)))
+		}
+	}
+	FT_Set_Var_Design_Coordinates(ft, count, &coords[0])
 }
 
 @(private = "file")
