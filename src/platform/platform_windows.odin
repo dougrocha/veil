@@ -2,14 +2,11 @@
 package platform
 
 import "base:runtime"
-import "core:time"
 import win "core:sys/windows"
 
 import "../input"
 
 WM_WAKE :: win.WM_APP + 0x3F00
-
-System_Look :: input.Look
 
 Platform :: struct {
 	hinstance: rawptr,
@@ -113,10 +110,6 @@ wait :: proc(p: ^Platform, ms: u32) -> (woke: bool) {
 
 wake :: proc "contextless" (p: ^Platform) {
 	win.PostMessageW(win.HWND(p.wake_hwnd), WM_WAKE, 0, 0)
-}
-
-now :: proc "contextless" () -> f64 {
-	return time.duration_seconds(time.tick_diff(time.Tick{}, time.tick_now()))
 }
 
 look :: proc(p: ^Platform) -> System_Look {

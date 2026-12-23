@@ -1,8 +1,17 @@
 package platform
 
 import "core:math"
+import "core:time"
 
 import "../input"
+
+System_Look :: input.Look
+
+DEFAULT_ACCENT :: [4]u8{0x00, 0x78, 0xD4, 0xFF}
+
+now :: proc "contextless" () -> f64 {
+	return time.duration_seconds(time.tick_diff(time.Tick{}, time.tick_now()))
+}
 
 Window_Kind :: enum u8 {
 	Main,

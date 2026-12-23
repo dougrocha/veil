@@ -3,8 +3,6 @@ package platform
 
 import win "core:sys/windows"
 
-DEFAULT_ACCENT :: [4]u8{0x00, 0x78, 0xD4, 0xFF}
-
 look_read :: proc() -> (l: System_Look) {
 	light, ok := registry_dword(
 		win.L("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
