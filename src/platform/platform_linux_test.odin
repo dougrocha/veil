@@ -17,7 +17,7 @@ import "shared:odin-wayland/xdg"
 import "../input"
 
 // A window whose compositor never answers: the test reads its requests, and answers itself.
-@(private = "file")
+@(private)
 Lone_Window :: struct {
 	using window: Window,
 	system:       Platform,
@@ -26,7 +26,7 @@ Lone_Window :: struct {
 }
 
 // With fractional, the compositor offers wp_viewporter and wp_fractional_scale_manager_v1.
-@(private = "file")
+@(private)
 lone_window_init :: proc(l: ^Lone_Window, fractional := false) {
 	ends: [2]linux.Fd
 	linux.socketpair(.UNIX, .STREAM, {}, &ends)
@@ -48,8 +48,9 @@ lone_window_init :: proc(l: ^Lone_Window, fractional := false) {
 	lone_window_requests(l)
 }
 
-@(private = "file")
+@(private)
 lone_window_destroy :: proc(l: ^Lone_Window) {
+	keyboard_destroy(&l.system.keyboard)
 	if l.frame != nil do wl.callback_destroy(l.frame)
 	window_scale_destroy(l)
 	for o in l.system.outputs do output_destroy(o)
@@ -65,6 +66,7 @@ lone_window_destroy :: proc(l: ^Lone_Window) {
 	wl.registry_destroy(l.registry)
 	wl.display_disconnect(l.system.display)
 	linux.close(l.peer)
+	if l.system.wake_fd != 0 do linux.close(l.system.wake_fd)
 	event_queue_destroy(&l.queue)
 	event_queue_destroy(&l.taken)
 }
@@ -352,6 +354,7 @@ listeners_set_every_proc :: proc(t: ^testing.T) {
 		{output_listener, wl.output_interface, OUTPUT_VERSION},
 		{seat_listener, wl.seat_interface, SEAT_VERSION},
 		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
+		{keyboard_listener, wl.keyboard_interface, SEAT_VERSION},
 	}
 	for c in cases {
 		testing.expect(t, c.version <= int(c.interface.version) || c.interface.name == "wl_callback")

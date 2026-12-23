@@ -23,6 +23,13 @@ seat_listener := wl.seat_listener {
 			pointer_destroy(p)
 			pointer_left(p)
 		}
+		has_keyboard := u32(capabilities) & u32(wl.seat_capability.keyboard) != 0
+		if has_keyboard && p.keyboard.device == nil {
+			p.keyboard.device = wl.seat_get_keyboard(seat)
+			wl.keyboard_add_listener(p.keyboard.device, &keyboard_listener, p)
+		} else if !has_keyboard && p.keyboard.device != nil {
+			keyboard_release(&p.keyboard)
+		}
 	},
 	name = proc "c" (data: rawptr, seat: ^wl.seat, name: cstring) {},
 }
