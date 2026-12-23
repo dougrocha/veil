@@ -15,7 +15,7 @@ python .claude/skills/verify-veil/veil.py prove all          # every feature thi
 
 Pick the feature from [features/README.md](features/README.md). A change to `src/graphics/backend` can break all of them: prove `all`. `prove` exits 0 only when every check held, and prints the lines that failed.
 
-`just check` runs the tests and decides whether a change is ready (AGENTS.md). `prove` drives more of the real code, and keeps pictures and output to show.
+`just check` runs the tests and decides whether a change is ready. `prove` drives more of the real code, and keeps pictures and output to show.
 
 Some checks measure frame times. Run them with nothing else busy on the PC, and never two at once. A command that missed only the frame time limit is repeated up to twice, and the output says so. Pass that on to the user; if it still fails, treat it as real.
 
