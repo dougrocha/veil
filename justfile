@@ -169,7 +169,7 @@ frame-checks: prepare
     ./build/frame-checks
 
 # Check the 2D renderer off-screen on this computer's GPU; PNGs go to build/probe_draw. Linux only.
-probe-draw *args: vma
+probe-draw *args: vma kb
     mkdir -p build
     odin build tools/probe_draw {{check_flags}} -vet-unused -vet-packages:probe_draw -out:build/probe_draw.bin
     ./build/probe_draw.bin {{args}}
@@ -179,7 +179,7 @@ probe-wayland *args: probe-wayland-build
     ./build/probe_wayland {{args}}
 
 [private]
-probe-wayland-build: vma
+probe-wayland-build: vma kb
     mkdir -p build
     odin build tools/probe_wayland {{check_flags}} -vet-unused -vet-packages:probe_wayland,platform -out:build/probe_wayland
 
