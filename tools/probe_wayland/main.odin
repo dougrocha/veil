@@ -1,7 +1,7 @@
 #+build linux
 package probe_wayland
 
-// A window to try src/platform on a compositor by hand or from a script.
+// A window of shapes that follow the pointer, to try src/platform on a compositor by hand or from a script.
 // -animate keeps a spinner turning; -log prints every event and frame.
 
 import "core:fmt"
@@ -19,10 +19,25 @@ import "veil:platform"
 
 TARGET_FORMAT :: backend.Format.Bgra8_Unorm
 RETRY_MS :: 10
+NOTCH_PX :: 40
 
 BACKGROUND :: draw.Color{0x18, 0x1B, 0x19, 0xFF}
+TILE :: draw.Color{0x26, 0x2E, 0x29, 0xFF}
+HOVER :: draw.Color{0x3A, 0x46, 0x3F, 0xFF}
 ACCENT :: draw.Color{0x00, 0x78, 0xD4, 0xFF}
+RED :: draw.Color{0xEF, 0x44, 0x44, 0xFF}
+GREEN :: draw.Color{0x22, 0xC5, 0x5E, 0xFF}
+INK :: draw.Color{0xE8, 0xEA, 0xE9, 0xFF}
 FAINT :: draw.Color{0xE8, 0xEA, 0xE9, 0x28}
+SHADOW :: draw.Color{0x00, 0x00, 0x00, 0x90}
+
+Scene :: struct {
+	pointer: [2]f32,
+	inside:  bool,
+	held:    bit_set[input.Mouse_Button],
+	clicks:  u8,
+	scroll:  [2]f32,
+}
 
 Probe :: struct {
 	system:    platform.Platform,
@@ -32,6 +47,7 @@ Probe :: struct {
 	list:      draw.List,
 	surface:   backend.Surface,
 	swapchain: backend.Swapchain,
+	scene:     Scene,
 	animate:   bool,
 	verbose:   bool,
 	frames:    int,
@@ -140,7 +156,8 @@ run :: proc(p: ^Probe) {
 		due := platform.window_wants_frame(w) || p.animate || retry
 		if due do events, due = platform.window_begin_frame(w)
 		if due {
-			scene_build(&p.list, w.client, p.animate)
+			for event in events do scene_apply(&p.scene, event)
+			scene_build(&p.scene, &p.list, w.client, p.animate)
 			started := time.tick_now()
 			retry = !present(p)
 			took := time.duration_milliseconds(time.tick_since(started))
@@ -162,14 +179,66 @@ present :: proc(p: ^Probe) -> bool {
 	return true
 }
 
-scene_build :: proc(l: ^draw.List, size: [2]i32, animate: bool) {
+scene_apply :: proc(s: ^Scene, event: input.Event) {
+	#partial switch e in event {
+	case input.Mouse_Move:
+		s.pointer, s.inside = e.pos, true
+	case input.Mouse_Leave:
+		s.inside, s.held = false, {}
+	case input.Mouse_Event:
+		s.pointer = e.pos
+		if e.down {
+			s.held += {e.button}
+			s.clicks = e.clicks
+		} else {
+			s.held -= {e.button}
+		}
+	case input.Wheel_Event:
+		step: f32 = 1 if e.unit == .Pixels else NOTCH_PX
+		s.scroll += [2]f32{e.delta.x, -e.delta.y} * step
+	}
+}
+
+// Tiles that light up and count clicks, a spinner, two scroll thumbs, and a crosshair on the pointer.
+scene_build :: proc(s: ^Scene, l: ^draw.List, size: [2]i32, animate: bool) {
 	width, height := f32(size.x), f32(size.y)
 	draw.list_reset(l, {0, 0, width, height})
 
-	center := [2]f32{width / 2, height / 2}
+	for i in 0 ..< 3 {
+		r := draw.Rect{32 + f32(i) * 104, 32, 88, 72}
+		hot :=
+			s.inside && s.pointer.x >= r.x && s.pointer.x < r.x + r.w && s.pointer.y >= r.y && s.pointer.y < r.y + r.h
+		fill := TILE
+		if hot do fill = ACCENT if .Left in s.held else HOVER
+		draw.shadow(l, r, 12, 18, {0, 6}, SHADOW)
+		draw.rect(l, r, fill, 12)
+		if hot {
+			for dot in 0 ..< int(s.clicks) do draw.rect(l, {r.x + 12 + f32(dot) * 16, r.y + 52, 8, 8}, INK, 4)
+		}
+	}
+
+	center := [2]f32{width / 2, height / 2 + 32}
 	turn := f32(math.mod(f64(time.to_unix_nanoseconds(time.now())) / 1e9, 1)) if animate else 0
 	draw.arc(l, center, 48, 8, 0, math.TAU, FAINT)
 	draw.arc(l, center, 48, 8, turn * math.TAU - math.PI / 2, math.TAU / 4, ACCENT)
+
+	s.scroll.x = clamp(s.scroll.x, 0, width - 160)
+	s.scroll.y = clamp(s.scroll.y, 0, height - 120)
+	draw.rect(l, {32, height - 24, width - 96, 8}, FAINT, 4)
+	draw.rect(l, {32 + s.scroll.x, height - 24, 64, 8}, INK, 4)
+	draw.rect(l, {width - 24, 32, 8, height - 72}, FAINT, 4)
+	draw.rect(l, {width - 24, 32 + s.scroll.y, 8, 48}, INK, 4)
+
+	if s.inside {
+		color := ACCENT
+		if .Left in s.held do color = INK
+		if .Right in s.held do color = RED
+		if .Middle in s.held do color = GREEN
+		draw.rect(l, {s.pointer.x, 0, 1, height}, FAINT)
+		draw.rect(l, {0, s.pointer.y, width, 1}, FAINT)
+		draw.arc(l, s.pointer, 14 if s.held != {} else 20, 3, 0, math.TAU, color)
+		draw.rect(l, {s.pointer.x - 3, s.pointer.y - 3, 6, 6}, INK, 3)
+	}
 }
 
 note :: proc(p: ^Probe, format: string, args: ..any) {
