@@ -85,6 +85,20 @@ a_ligature_still_has_a_caret_stop_in_the_middle :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_hyphen_between_letters_is_a_word_stop_in_any_script :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b) do return
+	defer system_destroy(&b.sys)
+	for str in ([?]string{"foo-bar", "café-bar", "Мир-да", "日本-東京"}) {
+		l := shape(&b, str)
+		after := strings.index_byte(str, '-') + 1
+		testing.expectf(t, boundary(&l, 0, .Word, true) == after, "%q: no word stop at %v", str, after)
+	}
+	l := shape(&b, "12-34")
+	testing.expect_value(t, boundary(&l, 0, .Word, true), len("12-34"))
+}
+
+@(test)
 any_text_gives_every_byte_a_place_and_frees_it_all :: proc(t: ^testing.T) {
 	if !installed("Inter") do return
 	track: mem.Tracking_Allocator

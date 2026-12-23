@@ -143,11 +143,6 @@ linux_shape_run :: proc(b: ^Builder, face: Face, graphemes: []utf8.Grapheme, lin
 }
 
 @(private = "file")
-linux_letter :: proc(str: string, byte: int) -> bool {
-	return 0 <= byte && byte < len(str) && unicode.is_letter(rune(str[byte]))
-}
-
-@(private = "file")
 linux_clusters :: proc(b: ^Builder, graphemes: []utf8.Grapheme, start: int, x0, x1: f32) {
 	step := (x1 - x0) / f32(len(graphemes))
 	for g, i in graphemes {
@@ -158,9 +153,9 @@ linux_clusters :: proc(b: ^Builder, graphemes: []utf8.Grapheme, start: int, x0, 
 		}
 		first, _ := utf8.decode_rune(g.text)
 		if unicode.is_space(first) do cluster.flags += {.Whitespace}
-		if first == '-' &&
-		   linux_letter(b.lines.str, cluster.bytes[0] - 1) &&
-		   linux_letter(b.lines.str, cluster.bytes[1]) {
+		before, _ := utf8.decode_last_rune(b.lines.str[:cluster.bytes[0]])
+		after, _ := utf8.decode_rune(b.lines.str[cluster.bytes[1]:])
+		if first == '-' && unicode.is_letter(before) && unicode.is_letter(after) {
 			cluster.flags += {.Wrap_After}
 		}
 		append(&b.lines.clusters, cluster)
