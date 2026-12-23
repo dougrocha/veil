@@ -62,7 +62,7 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	ctx.dual_source_blend = dual_source_blend
 
 	logical_device_create(ctx, desc.profile) or_return
-	vma_init(ctx)
+	vma_init(ctx, desc.profile)
 	if err := virtual.arena_init_growing(&ctx.arena); err != nil {
 		log.errorf("Failed to create backend arena: %v", err)
 		return false
@@ -450,7 +450,7 @@ logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 	return true
 }
 
-vma_init :: proc(ctx: ^Context) {
+vma_init :: proc(ctx: ^Context, profile: DeviceProfile) {
 	vulkan_functions := vma.create_vulkan_functions()
 
 	create_info := vma.Allocator_Create_Info {
@@ -461,6 +461,8 @@ vma_init :: proc(ctx: ^Context) {
 		vulkan_api_version = ctx.api_version,
 		vulkan_functions   = &vulkan_functions,
 	}
+	// A UI needs little memory, and the default blocks of up to 256 MiB would stay mostly empty.
+	if profile == .UI do create_info.preferred_large_heap_block_size = 16 * 1024 * 1024
 
 	vk_check(vma.create_allocator(create_info, &ctx.vma_allocator))
 }
