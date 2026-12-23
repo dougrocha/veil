@@ -36,7 +36,8 @@ KEY_S :: 31
 
 // The bits of the modifiers in an xkb keymap.
 @(private = "file")
-SHIFT, ALT, NUM_LOCK, ALT_GR :: u32(1 << 0), u32(1 << 3), u32(1 << 4), u32(1 << 7)
+SHIFT, CTRL, ALT, NUM_LOCK, SUPER, ALT_GR ::
+	u32(1 << 0), u32(1 << 2), u32(1 << 3), u32(1 << 4), u32(1 << 6), u32(1 << 7)
 
 @(private = "file")
 RU, DE, US :: u32(0), u32(1), u32(2)
@@ -126,7 +127,7 @@ keys_reach_the_app_with_what_they_type :: proc(t: ^testing.T) {
 	} {
 		{"a letter", 0, 0, US, {KEY_A}, `+A "a"`},
 		{"shifted", SHIFT, 0, US, {KEY_A}, `+A/Shift "A"`},
-		{"a shortcut types nothing", ALT, 0, US, {KEY_A}, `+A/Alt`},
+		{"Alt types nothing", ALT, 0, US, {KEY_A}, `+A/Alt`},
 		{"Enter's control character isn't text", 0, 0, US, {28}, `+Enter`},
 		{"AltGr", ALT_GR, 0, DE, {16}, `+Q "@"`},
 		{"a dead key, then a Shift that types nothing", 0, 0, DE, {13, KEY_E, 42}, `+Equals +E "é" +Shift`},
@@ -146,6 +147,13 @@ keys_reach_the_app_with_what_they_type :: proc(t: ^testing.T) {
 		for code in c.codes do release(&l, code)
 		seen(&l)
 	}
+
+	// Another keyboard typing makes the compositor send this one's keymap again, with no modifiers after it.
+	modifiers(&l, ALT_GR, NUM_LOCK, DE)
+	keymap_send(&l, .xkb_v1)
+	press(&l, 16)
+	press(&l, 71)
+	testing.expect_value(t, seen(&l), `+Q "@" +Pad_7 "7"`)
 
 	press(&l, 113)
 	events, _ := window_begin_frame(&l)
@@ -246,10 +254,12 @@ a_keyboard_can_go_away_and_come_back_without_a_keymap :: proc(t: ^testing.T) {
 	end: [1]u8
 	_, err := linux.read(ends[0], end[:])
 	testing.expect_value(t, err, linux.Errno.NONE) // EAGAIN while the other end is open
+	keymap_send(&l, .xkb_v1)
+	keyboard_listener.enter(&l.system, l.system.keyboard.device, 4, l.surface, nil)
+	modifiers(&l, CTRL)
 	keymap_send(&l, .no_keymap) // a real keymap, in a format that has to be left alone
 
-	// Named by their position, typing nothing.
-	keyboard_listener.enter(&l.system, l.system.keyboard.device, 4, l.surface, nil)
+	// Named by their position, typing nothing, and with no modifier left over from the keymap before.
 	press(&l, KEY_A)
 	testing.expect_value(t, seen(&l), "focus +A")
 }
