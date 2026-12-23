@@ -3,13 +3,16 @@ package text
 import "base:intrinsics"
 import "base:runtime"
 import "core:c"
-
+import "core:math"
 import "core:os"
 import kb "shared:kb_text_shape"
 
 // kb slows down badly past 65536 codepoints in one go, and its breaker loses where a script starts
 // past 32768, so a longer line is broken and shaped in pieces.
 LINUX_PIECE :: 16 << 10
+
+// DirectWrite's default: a tab stop every four ems.
+LINUX_TAB_EMS :: 4
 
 // Shapes left to right only. Right-to-left text is laid out in logical order.
 Linux_Shaper :: struct {
@@ -30,6 +33,7 @@ Shaped_Glyph :: struct {
 Builder :: struct {
 	shaper: ^Linux_Shaper,
 	p:      Params,
+	spans:  []Span,
 	em:     f32,
 	base:   Face,
 	lines:  Lines,
@@ -134,6 +138,15 @@ linux_space :: proc(r: rune) -> bool {
 	return false
 }
 
+@(private = "file")
+linux_weight :: proc(b: ^Builder, byte: int) -> u16 {
+	weight := b.p.style.weight if b.p.style.weight > 0 else 400
+	for span in b.spans {
+		if span.weight != 0 && span.start <= byte && byte < span.end do weight = span.weight
+	}
+	return weight
+}
+
 // What may start at each codepoint, and the script in force there.
 @(private = "file")
 linux_breaks :: proc(text: []rune) -> (flags: []kb.break_flags, scripts: []kb.script) {
@@ -183,14 +196,18 @@ linux_shape_run :: proc(
 	end: f32,
 	ok: bool,
 ) {
-	ctx := linux_context(b.shaper, b.base.id) or_return
+	face := linux_face(b, linux_weight(b, at[0])) or_else b.base
+	lines_face(&b.lines, face)
+	ctx := linux_context(b.shaper, face.id) or_return
 	count := len(text)
 
 	kb.ShapeBegin(ctx, .KBTS_DIRECTION_LTR, .DONT_KNOW)
+	if b.p.style.tabular do kb.ShapePushFeature(ctx, .tnum, 1)
 	kb.ShapeBeginManualRuns(ctx)
 	kb.ShapeNextManualRun(ctx, .KBTS_DIRECTION_LTR, script)
 	for r in text do kb.ShapeCodepoint(ctx, r)
 	kb.ShapeEndManualRuns(ctx)
+	if b.p.style.tabular do _ = kb.ShapePopFeature(ctx, .tnum)
 	kb.ShapeEnd(ctx)
 
 	shaped := make([dynamic]Shaped_Glyph, 0, count, context.temp_allocator)
@@ -205,7 +222,7 @@ linux_shape_run :: proc(
 	if kb.ShapeError(ctx) != .NONE {
 		// The error sticks to the context.
 		kb.DestroyShapeContext(ctx)
-		delete_key(&b.shaper.contexts, b.base.id)
+		delete_key(&b.shaper.contexts, face.id)
 		return pen, false
 	}
 
@@ -218,7 +235,7 @@ linux_shape_run :: proc(
 	// The pen where a codepoint starts glyphs of its own. A ligature or a reordered syllable has one.
 	starts := make([]Maybe(f32), count, context.temp_allocator)
 	starts[0] = pen
-	scale := b.em / f32(b.base.units_per_em)
+	scale := b.em / f32(face.units_per_em)
 	x := pen
 	seen := -1
 	for g, i in shaped {
@@ -229,8 +246,9 @@ linux_shape_run :: proc(
 			Placed_Glyph {
 				pos = {x + f32(g.offset.x) * scale, -f32(g.offset.y) * scale},
 				size = b.em,
-				face = b.base.id,
+				face = face.id,
 				id = g.id,
+				color = span_color(b.spans, at[g.codepoint]),
 			},
 		)
 		x += f32(g.advance) * scale
@@ -279,6 +297,7 @@ linux_shape_line :: proc(b: ^Builder, str: string, start: int) -> bool {
 	}
 	append(&at, start + len(str))
 
+	tab := b.em * LINUX_TAB_EMS
 	pen: f32
 	for from := 0; from < len(line); {
 		piece := line[from:min(len(line), from + LINUX_PIECE)]
@@ -287,10 +306,27 @@ linux_shape_line :: proc(b: ^Builder, str: string, start: int) -> bool {
 		if from + count < len(line) do count = linux_piece_end(piece, flags)
 
 		for i := 0; i < count; {
+			weight := linux_weight(b, at[from + i])
+			if piece[i] == '\t' {
+				lines_face(&b.lines, linux_face(b, weight) or_else b.base)
+				next := (math.floor(pen / tab) + 1) * tab
+				cluster := Cluster {
+					bytes = {at[from + i], at[from + i + 1]},
+					x0    = pen,
+					x1    = next,
+					flags = {.Whitespace},
+				}
+				if .LINE_SOFT in flags[i + 1] do cluster.flags += {.Wrap_After}
+				append(&b.lines.clusters, cluster)
+				pen = next
+				i += 1
+				continue
+			}
 			end := i + 1
 			for ; end < count; end += 1 {
-				// A run can't cut a grapheme.
-				if .GRAPHEME in flags[end] && scripts[end] != scripts[i] do break
+				// A style can't cut a grapheme.
+				if .GRAPHEME not_in flags[end] do continue
+				if piece[end] == '\t' || scripts[end] != scripts[i] || linux_weight(b, at[from + end]) != weight do break
 			}
 			run_at := at[from + i:from + end + 1]
 			pen = linux_shape_run(b, piece[i:end], run_at, flags[i:end + 1], scripts[i], pen) or_return
@@ -313,11 +349,12 @@ linux_shape_proc :: proc(
 	b := Builder {
 		shaper = (^Linux_Shaper)(data),
 		p      = p,
+		spans  = spans,
 		em     = params_em(p),
 		lines  = lines_make(str),
 	}
 	if !(b.em > 0) do return false
-	b.base = linux_face(&b, p.style.weight if p.style.weight > 0 else 400) or_return
+	b.base = linux_face(&b, linux_weight(&b, -1)) or_return
 	for line, start in lines_next(&b.lines) {
 		linux_shape_line(&b, line, start) or_return
 	}

@@ -114,7 +114,7 @@ any_text_gives_every_byte_a_place_and_frees_it_all :: proc(t: ^testing.T) {
 			long,
 		}
 		for str in corpus {
-			l, ok := layout_make(&b.sys, str, {style = {size_dip = SIZE}})
+			l, ok := layout_make(&b.sys, str, {style = {size_dip = SIZE}}, {{start = 1, end = 9, weight = 700}})
 			defer layout_destroy(&l)
 			testing.expectf(t, ok, "%q", str)
 			byte := 0
@@ -169,4 +169,57 @@ spaces_of_every_width_hang_off_the_end_of_a_line :: proc(t: ^testing.T) {
 	if !bench_init(&b) do return
 	defer system_destroy(&b.sys)
 	testing.expect_value(t, width(&b, "a \t\u00A0\u2007\u202F\u3000"), width(&b, "a"))
+}
+
+@(test)
+span_weights_and_colours :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b) do return
+	defer system_destroy(&b.sys)
+	spans := []Span{{start = 2, end = 4, weight = 700, color = 1}}
+	mixed := shape(&b, "mmmm", {}, spans)
+	testing.expect(t, mixed.size.x > width(&b, "mmmm"), "the bold span is wider")
+	testing.expect(t, mixed.glyphs[0].color == 0 && mixed.glyphs[2].color == 1)
+	testing.expect(t, mixed.glyphs[0].face != mixed.glyphs[2].face)
+
+	// A colour alone must not part a kerned pair.
+	coloured := shape(&b, "To", {}, {{start = 1, end = 2, color = 1}})
+	testing.expect_value(t, coloured.size.x, width(&b, "To"))
+	testing.expect_value(t, coloured.glyphs[1].color, 1)
+}
+
+// DejaVu Serif Bold reaches further than the regular face.
+@(test)
+a_bold_span_raises_the_line_as_bold_text_does :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b, "DejaVu Serif") do return
+	defer system_destroy(&b.sys)
+	bold := shape(&b, "A", {style = {weight = 700}}).size.y
+	testing.expect(t, bold > shape(&b, "A").size.y)
+	for str in ([?]string{"A", "\t"}) {
+		testing.expect_value(t, shape(&b, str, {}, {{start = 0, end = 1, weight = 700}}).size.y, bold)
+	}
+}
+
+@(test)
+tabular_figures_are_all_one_width :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b) do return
+	defer system_destroy(&b.sys)
+	tabular := Params {
+		style = {tabular = true},
+	}
+	testing.expect(t, width(&b, "111") < width(&b, "000"))
+	testing.expect_value(t, width(&b, "111", tabular), width(&b, "000", tabular))
+}
+
+@(test)
+a_tab_reaches_the_next_stop :: proc(t: ^testing.T) {
+	b: Bench
+	if !bench_init(&b) do return
+	defer system_destroy(&b.sys)
+	l := shape(&b, "a\tb\t")
+	testing.expect_value(t, caret(&l, 2).x, 4 * SIZE)
+	testing.expect_value(t, l.clusters[3].x1, 8 * SIZE)
+	testing.expect_value(t, len(l.glyphs), 2)
 }
