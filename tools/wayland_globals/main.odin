@@ -8,6 +8,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:os"
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
 Global :: struct {
@@ -25,6 +26,9 @@ BOUND := []^wl.interface {
 	&wl.output_interface,
 	&wl.data_device_manager_interface,
 	&xdg.wm_base_interface,
+	&wp.viewporter_interface,
+	&wp.fractional_scale_manager_v1_interface,
+	&wp.cursor_shape_manager_v1_interface,
 }
 
 // The version to bind a global at: the lower of the compositor's and ours, or 0 when we have no bindings for it.
