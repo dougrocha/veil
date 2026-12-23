@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 case $(uname -s) in
 MINGW* | MSYS*) system=windows stages=(ui) not_here="the 3D renderer" ;;
 Darwin) system=mac stages=(renderer ui_core) not_here="the Windows UI library and the baked draw2d.spv" ;;
-*) system=linux stages=(renderer "ui_core wayland") not_here="the Windows UI library and the macOS build" ;;
+*) system=linux stages=(renderer "ui_core wayland probe_draw") not_here="the Windows UI library and the macOS build" ;;
 esac
 
 flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
@@ -42,6 +42,11 @@ renderer() {
 wayland() {
     # Builds the tool, which compiles every binding, but doesn't run it: that needs a compositor.
     just wayland-check wayland-globals-build
+}
+
+# Renders off-screen: needs a GPU and the Vulkan validation layer, but no compositor.
+probe_draw() {
+    just probe-draw
 }
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
