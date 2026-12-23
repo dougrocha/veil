@@ -6,6 +6,7 @@ import "core:path/filepath"
 import "core:strings"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
@@ -23,8 +24,10 @@ Window :: struct {
 	using queue:        Event_Queue,
 	taken:              Event_Queue, // what the current frame holds
 	platform:           ^Platform,
-	xdg_surface:        ^xdg.surface,
+	xdg_surface:        ^xdg.surface, // nil, as is toplevel, on a layer surface
 	toplevel:           ^xdg.toplevel,
+	layer:              ^wlr.layer_surface_v1, // nil on a normal window
+	closed:             bool, // the compositor is done with the layer surface: presenting to it can block for good
 	frame:              ^wl.callback, // asked for and not answered
 	waiting:            bool, // a present has committed the request
 	configured:         bool,
@@ -52,16 +55,9 @@ Toplevel_State :: struct {
 }
 
 window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
-	w := new(Window)
-	w.platform = p
+	w := window_new(p)
+	if w == nil do return nil
 	w.floating = desc.size
-	if !event_queue_init(&w.queue) || !event_queue_init(&w.taken) {
-		window_free(w)
-		return nil
-	}
-
-	w.surface = wl.compositor_create_surface(p.compositor)
-	window_scale_init(w)
 	w.xdg_surface = xdg.wm_base_get_xdg_surface(p.wm_base, w.surface)
 	xdg.surface_add_listener(w.xdg_surface, &xdg_surface_listener, w)
 	w.toplevel = xdg.surface_get_toplevel(w.xdg_surface)
@@ -70,16 +66,36 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	app_id := strings.clone_to_cstring(filepath.base(os.args[0]), context.temp_allocator)
 	xdg.toplevel_set_app_id(w.toplevel, app_id)
 	xdg.toplevel_set_min_size(w.toplevel, desc.min_size.x, desc.min_size.y)
-	wl.surface_commit(w.surface)
-	append(&p.windows, w)
-
-	for !w.configured {
-		if wl.display_dispatch(p.display) < 0 {
-			window_destroy(w)
-			return nil
-		}
+	if !window_await_configure(w) {
+		window_destroy(w)
+		return nil
 	}
 	return w
+}
+
+// What every window has before its surface gets a role.
+@(private)
+window_new :: proc(p: ^Platform) -> ^Window {
+	w := new(Window)
+	w.platform = p
+	if !event_queue_init(&w.queue) || !event_queue_init(&w.taken) {
+		window_free(w)
+		return nil
+	}
+	w.surface = wl.compositor_create_surface(p.compositor)
+	window_scale_init(w)
+	return w
+}
+
+// Commits the role and waits for the compositor's first answer to it. False when the connection is gone.
+@(private)
+window_await_configure :: proc(w: ^Window) -> bool {
+	wl.surface_commit(w.surface)
+	append(&w.platform.windows, w)
+	for !w.configured && !w.closed {
+		if wl.display_dispatch(w.platform.display) < 0 do return false
+	}
+	return true
 }
 
 window_destroy :: proc(w: ^Window) {
@@ -93,8 +109,9 @@ window_destroy :: proc(w: ^Window) {
 	if p.hovered == w do p.hovered = nil
 	if p.keyboard.window == w do keyboard_focus(&p.keyboard, nil)
 	if w.frame != nil do wl.callback_destroy(w.frame)
-	xdg.toplevel_destroy(w.toplevel)
-	xdg.surface_destroy(w.xdg_surface)
+	if w.toplevel != nil do xdg.toplevel_destroy(w.toplevel)
+	if w.xdg_surface != nil do xdg.surface_destroy(w.xdg_surface)
+	if w.layer != nil do wlr.layer_surface_v1_destroy(w.layer)
 	window_scale_destroy(w)
 	wl.surface_destroy(w.surface)
 	wl.display_flush(p.display)
@@ -117,7 +134,7 @@ window_show :: proc(w: ^Window, activate: bool) {
 // False from a present until the compositor asks for the next frame. A second frame before that
 // blocks in vkAcquireNextImageKHR for as long as the window is hidden.
 window_can_draw :: proc(w: ^Window) -> bool {
-	return w.visible && !w.waiting
+	return w.visible && !w.waiting && !w.closed
 }
 
 // A present that failed leaves its request on the surface for the next one.

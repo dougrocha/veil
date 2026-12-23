@@ -6,6 +6,7 @@ import "core:sys/linux"
 import "core:sys/posix"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
@@ -16,6 +17,7 @@ Platform :: struct {
 	wm_base:           ^xdg.wm_base,
 	viewporter:        ^wp.viewporter, // optional, as is fractional_scales
 	fractional_scales: ^wp.fractional_scale_manager_v1,
+	layer_shell:       ^wlr.layer_shell_v1, // optional, only window_create_overlay needs it
 	seat:              ^wl.seat,
 	pointer:           ^wl.pointer,
 	cursor_shapes:     ^wp.cursor_shape_manager_v1, // optional
@@ -75,6 +77,8 @@ shutdown :: proc(p: ^Platform) {
 	if p.seat != nil do wl.seat_release(p.seat)
 	if p.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(p.fractional_scales)
 	if p.viewporter != nil do wp.viewporter_destroy(p.viewporter)
+	// Its destroy request is newer than the oldest version bound, and disconnecting ends it anyway.
+	if p.layer_shell != nil do wl.proxy_destroy((^wl.proxy)(p.layer_shell))
 	if p.wm_base != nil do xdg.wm_base_destroy(p.wm_base)
 	if p.compositor != nil do wl.compositor_destroy(p.compositor)
 	wl.registry_destroy(p.registry)
@@ -164,6 +168,10 @@ registry_listener := wl.registry_listener {
 				wl.registry_bind(registry, name, &xdg.wm_base_interface, min(version, WM_BASE_VERSION)),
 			)
 			xdg.wm_base_add_listener(p.wm_base, &wm_base_listener, p)
+		case "zwlr_layer_shell_v1":
+			p.layer_shell = (^wlr.layer_shell_v1)(
+				wl.registry_bind(registry, name, &wlr.layer_shell_v1_interface, min(version, LAYER_SHELL_VERSION)),
+			)
 		case "wp_viewporter":
 			p.viewporter = (^wp.viewporter)(
 				wl.registry_bind(registry, name, &wp.viewporter_interface, min(version, VIEWPORTER_VERSION)),

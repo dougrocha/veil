@@ -5,12 +5,14 @@ import "core:reflect"
 import "core:slice"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
@@ -335,6 +337,238 @@ the_cursor_is_set_on_every_enter_and_change :: proc(t: ^testing.T) {
 	expect_shape(t, &l, 43, .default)
 }
 
+// Stands in for the compositor while window_create_overlay blocks: it answers the roundtrip, and once
+// the layer surface is committed it sends that surface one event.
+@(private = "file")
+Answer :: struct {
+	peer:     linux.Fd,
+	shell:    u32, // the layer shell's id
+	opcode:   u32, // of zwlr_layer_surface_v1's configure or closed
+	args:     []u32,
+	registry: u32, // its id when output 7 is unplugged just before the roundtrip is answered, else 0
+	returned: ^bool, // window_create_overlay has
+}
+
+@(private = "file")
+answer_overlay :: proc(a: Answer) {
+	synced, answered: bool
+	for _ in 0 ..< 1000 {
+		if sync.atomic_load(a.returned) do return
+		if !synced do synced = answer_sync(a)
+		if !answered do answered = answer_commit(a)
+		time.sleep(time.Millisecond)
+	}
+	linux.shutdown(a.peer, .RDWR) // still blocked: fail the test instead of hanging it
+}
+
+// What the client has sent, only looked at: the test reads the requests afterwards.
+@(private = "file")
+peek_words :: proc(peer: linux.Fd, words: []u32) -> []u32 {
+	size, _ := linux.recv(peer, slice.to_bytes(words), {.PEEK, .DONTWAIT})
+	return words[:max(size, 0) / size_of(u32)]
+}
+
+@(private = "file")
+answer_sync :: proc(a: Answer) -> bool {
+	buf: [256]u32
+	words := peek_words(a.peer, buf[:])
+	for at := 0; at < len(words); at += int(words[at + 1] >> 16) / size_of(u32) {
+		// wl_display is object 1, and sync its first request.
+		if words[at] != 1 || words[at + 1] & 0xFFFF != 0 do continue
+		if a.registry != 0 {
+			// wl_registry.global_remove
+			removed := [3]u32{a.registry, 3 * size_of(u32) << 16 | 1, 7}
+			linux.send(a.peer, slice.to_bytes(removed[:]), {})
+		}
+		// wl_callback.done
+		done := [3]u32{words[at + 2], 3 * size_of(u32) << 16, 0}
+		linux.send(a.peer, slice.to_bytes(done[:]), {})
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+answer_commit :: proc(a: Answer) -> bool {
+	buf: [256]u32
+	words := peek_words(a.peer, buf[:])
+	layer, surface: u32
+	for at := 0; at < len(words); at += int(words[at + 1] >> 16) / size_of(u32) {
+		object, opcode := words[at], words[at + 1] & 0xFFFF
+		if object == a.shell && opcode == wlr.LAYER_SHELL_V1_GET_LAYER_SURFACE {
+			layer, surface = words[at + 2], words[at + 3]
+		}
+		if surface != 0 && object == surface && opcode == wl.SURFACE_COMMIT {
+			event := make([dynamic]u32, context.temp_allocator)
+			append(&event, layer, u32(2 + len(a.args)) * size_of(u32) << 16 | a.opcode)
+			append(&event, ..a.args)
+			linux.send(a.peer, slice.to_bytes(event[:]), {})
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+LAYER_CONFIGURE :: 0
+@(private = "file")
+LAYER_CLOSED :: 1
+
+// Gives l's platform a layer shell and output 7.
+@(private = "file")
+lone_layer_shell_init :: proc(l: ^Lone_Window) {
+	registry_listener.global(&l.system, l.registry, 6, "zwlr_layer_shell_v1", LAYER_SHELL_VERSION)
+	registry_listener.global(&l.system, l.registry, 7, "wl_output", OUTPUT_VERSION)
+	lone_window_sent(l)
+}
+
+@(private = "file")
+overlay_answered :: proc(
+	l: ^Lone_Window,
+	output, opcode: u32,
+	args: []u32 = nil,
+	unplug := false,
+) -> (
+	w: ^Window,
+	err: Overlay_Error,
+) {
+	lone_window_sent(l) // drop what an earlier call left: the thread looks at what is there
+	returned: bool
+	answer := Answer {
+		peer     = l.peer,
+		shell    = wl.proxy_get_id((^wl.proxy)(l.system.layer_shell)) if l.system.layer_shell != nil else 0,
+		opcode   = opcode,
+		args     = args,
+		returned = &returned,
+	}
+	if unplug do answer.registry = wl.proxy_get_id((^wl.proxy)(l.registry))
+	compositor := thread.create_and_start_with_poly_data(answer, answer_overlay)
+	defer thread.destroy(compositor)
+	w, err = window_create_overlay(&l.system, output, "test")
+	sync.atomic_store(&returned, true)
+	return
+}
+
+@(private = "file")
+lone_layer_shell_destroy :: proc(l: ^Lone_Window) {
+	wl.proxy_destroy((^wl.proxy)(l.system.layer_shell))
+}
+
+@(test)
+an_overlay_covers_its_output_on_top_with_the_keyboard :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	lone_layer_shell_init(&l)
+	defer lone_layer_shell_destroy(&l)
+
+	w, err := overlay_answered(&l, 7, LAYER_CONFIGURE, {31, 1280, 800})
+	if !testing.expect_value(t, err, Overlay_Error.None) do return
+	defer window_destroy(w)
+	testing.expect_value(t, w.client, [2]i32{1280, 800})
+
+	sent := lone_window_sent(&l)
+	get: Maybe(Request)
+	for r in sent {
+		if r.object == wl.proxy_get_id((^wl.proxy)(l.system.layer_shell)) do get = r
+	}
+	created, ok := get.?
+	if !testing.expectf(t, ok, "no layer surface was asked for: %v", sent) do return
+	output := i32(wl.proxy_get_id((^wl.proxy)(l.system.outputs[0].handle)))
+	testing.expect_value(t, created.args[2], output)
+	testing.expect_value(t, created.args[3], i32(wlr.layer_shell_v1_layer.overlay))
+	testing.expect_value(t, string(slice.to_bytes(created.args[5:])[:4]), "test")
+
+	// All of it has to be there at the surface's first commit.
+	expect_before_commit :: proc(
+		t: ^testing.T,
+		sent: []Request,
+		w: ^Window,
+		object: rawptr,
+		opcode: u32,
+		args: ..i32,
+	) {
+		for r in sent {
+			if is_request(r, w.surface, wl.SURFACE_COMMIT) do break
+			if is_request(r, object, opcode, ..args) do return
+		}
+		testing.expectf(t, false, "no request %v with %v before the commit: %v", opcode, args, sent)
+	}
+	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_ANCHOR, 15)
+	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_EXCLUSIVE_ZONE, -1)
+	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_KEYBOARD_INTERACTIVITY, 1)
+	opaque := false
+	for r in sent {
+		if r.object == wl.proxy_get_id((^wl.proxy)(w.surface)) && r.opcode == wl.SURFACE_SET_OPAQUE_REGION {
+			opaque = r.args[0] != 0
+		}
+	}
+	testing.expectf(t, opaque, "no opaque region: %v", sent)
+	acked := false
+	for r in sent {
+		if is_request(r, w.layer, wlr.LAYER_SURFACE_V1_ACK_CONFIGURE, 31) do acked = true
+	}
+	testing.expectf(t, acked, "the configure wasn't acknowledged: %v", sent)
+}
+
+// Presenting to a layer surface whose output is gone blocks for good.
+@(test)
+a_closed_overlay_tells_the_app_and_is_not_drawn_again :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	lone_layer_shell_init(&l)
+	defer lone_layer_shell_destroy(&l)
+	l.system.wake_fd, _ = linux.eventfd(0, {.NONBLOCK})
+
+	w, err := overlay_answered(&l, 7, LAYER_CONFIGURE, {31, 1280, 800})
+	if !testing.expect_value(t, err, Overlay_Error.None) do return
+	defer window_destroy(w)
+	window_show(w, true)
+	_, _ = window_begin_frame(w)
+	end :: proc(surface: ^wl.surface, _: int, _: int) -> bool {
+		wl.surface_commit(surface)
+		return true
+	}
+	testing.expect(t, window_present(w, end, w.surface, 0, 0))
+
+	closed := [2]u32{wl.proxy_get_id((^wl.proxy)(w.layer)), 8 << 16 | LAYER_CLOSED}
+	linux.send(l.peer, slice.to_bytes(closed[:]), {})
+	testing.expect(t, !pump(&l.system))
+	told := false
+	for event in w.events {
+		if _, is_close := event.(input.Close_Event); is_close do told = true
+	}
+	testing.expectf(t, told, "no Close_Event: %v", w.events)
+	// The callback asked for before it closed may still arrive.
+	frame_listener.done(w, w.frame, 0)
+	_, ok := window_begin_frame(w)
+	testing.expect(t, !ok && !window_can_draw(w) && !window_wants_frame(w), "a closed overlay can be drawn")
+}
+
+@(test)
+an_overlay_that_cannot_be_made_says_why :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+
+	w, err := overlay_answered(&l, 7, LAYER_CONFIGURE)
+	testing.expect_value(t, err, Overlay_Error.No_Layer_Shell)
+
+	lone_layer_shell_init(&l)
+	defer lone_layer_shell_destroy(&l)
+	w, err = overlay_answered(&l, 8, LAYER_CONFIGURE, {31, 1280, 800})
+	testing.expect_value(t, err, Overlay_Error.No_Output)
+	// Closed instead of configured.
+	w, err = overlay_answered(&l, 7, LAYER_CLOSED)
+	testing.expect_value(t, err, Overlay_Error.No_Output)
+	// Unplugged, with the news still on its way when the app asks.
+	wl.registry_add_listener(l.registry, &registry_listener, &l.system)
+	w, err = overlay_answered(&l, 7, LAYER_CONFIGURE, {31, 1280, 800}, unplug = true)
+	testing.expect_value(t, err, Overlay_Error.No_Output)
+	testing.expect(t, w == nil && len(l.system.windows) == 0, "a window was left behind")
+}
+
 // libwayland aborts on an event whose listener proc is nil, and a system update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
@@ -351,6 +585,7 @@ listeners_set_every_proc :: proc(t: ^testing.T) {
 		{frame_listener, wl.callback_interface, 1},
 		{surface_listener, wl.surface_interface, COMPOSITOR_VERSION},
 		{fractional_scale_listener, wp.fractional_scale_v1_interface, FRACTIONAL_SCALE_VERSION},
+		{layer_surface_listener, wlr.layer_surface_v1_interface, LAYER_SHELL_VERSION},
 		{output_listener, wl.output_interface, OUTPUT_VERSION},
 		{seat_listener, wl.seat_interface, SEAT_VERSION},
 		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
