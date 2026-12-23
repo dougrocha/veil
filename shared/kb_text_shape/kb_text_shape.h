@@ -19335,9 +19335,21 @@ static kbts__arena_block *kbts__ArenaPushBlock(kbts_arena *Arena, kbts_un Size, 
       BlockSize = KBTS_ARENA_MIN_BLOCK_SIZE;
     }
 
-    Result = (kbts__arena_block *)Arena->FreeBlockSentinel.Prev;
-    if((Result == (kbts__arena_block *)&Arena->FreeBlockSentinel) ||
-       ((Result->Size + sizeof(kbts__arena_block)) < BlockSize))
+    // VEIL: the smallest free block that fits. Upstream only tries the last one, and grows without end.
+    Result = (kbts__arena_block *)&Arena->FreeBlockSentinel;
+    for(kbts_arena_block_header *Header = Arena->FreeBlockSentinel.Next;
+        Header != &Arena->FreeBlockSentinel;
+        Header = Header->Next)
+    {
+      kbts__arena_block *Free = (kbts__arena_block *)Header;
+      if(((Free->Size + sizeof(kbts__arena_block)) >= BlockSize) &&
+         ((Result == (kbts__arena_block *)&Arena->FreeBlockSentinel) || (Free->Size < Result->Size)))
+      {
+        Result = Free;
+      }
+    }
+
+    if(Result == (kbts__arena_block *)&Arena->FreeBlockSentinel)
     {
       void *Base = kbts__AllocatorAllocate(Arena->Allocator, Arena->AllocatorData, BlockSize);
 

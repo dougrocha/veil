@@ -1,6 +1,31 @@
 --- a/kb_text_shape.h
 +++ b/kb_text_shape.h
-@@ -23233,6 +23233,28 @@
+@@ -19335,9 +19335,21 @@
+       BlockSize = KBTS_ARENA_MIN_BLOCK_SIZE;
+     }
+ 
+-    Result = (kbts__arena_block *)Arena->FreeBlockSentinel.Prev;
+-    if((Result == (kbts__arena_block *)&Arena->FreeBlockSentinel) ||
+-       ((Result->Size + sizeof(kbts__arena_block)) < BlockSize))
++    // VEIL: the smallest free block that fits. Upstream only tries the last one, and grows without end.
++    Result = (kbts__arena_block *)&Arena->FreeBlockSentinel;
++    for(kbts_arena_block_header *Header = Arena->FreeBlockSentinel.Next;
++        Header != &Arena->FreeBlockSentinel;
++        Header = Header->Next)
++    {
++      kbts__arena_block *Free = (kbts__arena_block *)Header;
++      if(((Free->Size + sizeof(kbts__arena_block)) >= BlockSize) &&
++         ((Result == (kbts__arena_block *)&Arena->FreeBlockSentinel) || (Free->Size < Result->Size)))
++      {
++        Result = Free;
++      }
++    }
++
++    if(Result == (kbts__arena_block *)&Arena->FreeBlockSentinel)
+     {
+       void *Base = kbts__AllocatorAllocate(Arena->Allocator, Arena->AllocatorData, BlockSize);
+ 
+@@ -23233,6 +23245,28 @@
            {
              T = 0x11A7 + TIndex;
            }
@@ -29,7 +54,7 @@
          }
          else if(LInfo.Type == KBTS__HANGUL_SYLLABLE_TYPE_L)
          {
-@@ -23292,6 +23314,8 @@
+@@ -23292,6 +23326,8 @@
                }
              }
  
@@ -38,7 +63,7 @@
              if(LInfo.Composable & VInfo.Composable & TInfo.Composable)
              {
                // Try LVT.
-@@ -23304,7 +23328,7 @@
+@@ -23304,7 +23340,7 @@
                }
              }
  
@@ -47,7 +72,7 @@
              {
                kbts_glyph LvGlyph = KBTS__ZERO;
                if(LInfo.Composable & VInfo.Composable)
-@@ -29881,7 +29905,8 @@
+@@ -29881,7 +29917,8 @@
  
            void *TableBase = KBTS__POINTER_OFFSET(void, FontData, TableOffset);
            char *TableEnd = (char *)TableBase + TableLength;
