@@ -408,6 +408,7 @@ label :: proc(
 	weight: u16 = 400,
 	family: text.Family = .UI,
 ) -> ^text.Layout {
+	if c.p.renderer.text == nil do return nil
 	params := text.Params {
 		style = {family = family, weight = weight, size_dip = size},
 		scale = c.s,
@@ -569,9 +570,10 @@ card_build :: proc(p: ^Probe, scale: f32) -> Marks {
 	label(&c, "\uE713 \uE721 \uE8C8 \uE74D \uE710", 18, 400, 16, INK, family = .Icon)
 	label(&c, "\U0001F98A\U0001F308\U0001F600", 130, 398, 16, INK)
 	line_text := "Subpixel line: Hamburgefonstiv 0123"
-	layout := label(&c, line_text, 220, 402, 12, INK)
-	origin := at(&c, 220, 402)
-	c.marks.lcd_line = {origin.x, origin.y, origin.x + i32(layout.size.x), origin.y + i32(layout.size.y)}
+	if layout := label(&c, line_text, 220, 402, 12, INK); layout != nil {
+		origin := at(&c, 220, 402)
+		c.marks.lcd_line = {origin.x, origin.y, origin.x + i32(layout.size.x), origin.y + i32(layout.size.y)}
+	}
 	return c.marks
 }
 
@@ -684,6 +686,10 @@ fringed_pixels :: proc(image: Image, region: [4]i32) -> int {
 }
 
 lcd_checks :: proc(p: ^Probe, dual, single: Image) {
+	if p.renderer.text == nil {
+		fmt.printfln("SKIPPED probe_draw.lcd_checks: no text engine on %v", ODIN_OS)
+		return
+	}
 	marks := card_build(p, 1)
 	region := marks.lcd_line
 	colored := fringed_pixels(dual, region)
