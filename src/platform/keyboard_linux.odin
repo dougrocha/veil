@@ -18,8 +18,16 @@ Keyboard :: struct {
 	state:   ^xkb_state,
 	compose: ^xkb_compose_state, // nil when the locale has no compose table
 	latin:   Maybe(u32), // the layout that keys of a layout without Latin letters are named by
-	mods:    input.Mods,
+	masks:   Modifier_Masks,
+	mods:    input.Mods, // what mods_apply makes of masks
 	repeat:  Key_Repeat,
+}
+
+// The last wl_keyboard.modifiers. A new keymap starts from it: the compositor doesn't send it again when
+// another keyboard has been typing.
+@(private = "file")
+Modifier_Masks :: struct {
+	depressed, latched, locked, group: u32,
 }
 
 // An event's code is evdev's, which xkb counts from 8.
@@ -59,6 +67,7 @@ keyboard_release :: proc(k: ^Keyboard) {
 	keyboard_focus(k, nil)
 	if k.device != nil do wl.keyboard_release(k.device)
 	k.device = nil
+	k.masks = {}
 	keymap_unload(k)
 }
 
@@ -68,7 +77,9 @@ keyboard_focus :: proc(k: ^Keyboard, w: ^Window) {
 	if k.window == w do return
 	if k.window != nil do event_push(k.window, input.Focus_Event{focused = false})
 	k.window = w
-	k.mods = {}
+	// Nothing is held any more. Num Lock and the layout stay as they were.
+	k.masks.depressed, k.masks.latched = 0, 0
+	mods_apply(k)
 	repeat_focus_lost(&k.repeat)
 	if k.compose != nil do xkb_compose_state_reset(k.compose)
 	if w != nil do event_push(w, input.Focus_Event{focused = true})
@@ -88,6 +99,7 @@ keymap_unload :: proc(k: ^Keyboard) {
 	if k.state != nil do xkb_state_unref(k.state)
 	if k.keymap != nil do xkb_keymap_unref(k.keymap)
 	k.state, k.keymap = nil, nil
+	k.mods = {}
 	k.latin = nil
 	k.repeat.held = nil
 }
@@ -106,6 +118,19 @@ keymap_load :: proc(k: ^Keyboard, format: wl.keyboard_keymap_format, fd: linux.F
 	if k.keymap == nil do return
 	k.state = xkb_state_new(k.keymap)
 	k.latin = latin_layout(k.keymap)
+	mods_apply(k)
+}
+
+// The one place the state and mods are set, so they agree. Without a keymap no modifier is known.
+@(private = "file")
+mods_apply :: proc(k: ^Keyboard) {
+	k.mods = {}
+	if k.state == nil do return
+	m := k.masks
+	xkb_state_update_mask(k.state, m.depressed, m.latched, m.locked, 0, 0, m.group)
+	for name, mod in MOD_NAMES {
+		if xkb_state_mod_name_is_active(k.state, name, XKB_STATE_MODS_EFFECTIVE) > 0 do k.mods += {mod}
+	}
 }
 
 @(private = "file")
@@ -228,13 +253,8 @@ keyboard_listener := wl.keyboard_listener {
 	modifiers = proc "c" (data: rawptr, keyboard: ^wl.keyboard, serial, depressed, latched, locked, group: u32) {
 		p := (^Platform)(data)
 		context = p.ctx
-		k := &p.keyboard
-		if k.state == nil do return
-		xkb_state_update_mask(k.state, depressed, latched, locked, 0, 0, group)
-		k.mods = {}
-		for name, mod in MOD_NAMES {
-			if xkb_state_mod_name_is_active(k.state, name, XKB_STATE_MODS_EFFECTIVE) > 0 do k.mods += {mod}
-		}
+		p.keyboard.masks = {depressed, latched, locked, group}
+		mods_apply(&p.keyboard)
 	},
 	repeat_info = proc "c" (data: rawptr, keyboard: ^wl.keyboard, rate, delay: i32) {
 		p := (^Platform)(data)
