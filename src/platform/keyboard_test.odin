@@ -30,6 +30,7 @@ keys_map_by_symbol_then_position :: proc(t: ^testing.T) {
 		{"Num Lock off", 71, {unshifted = 0xff95, current = 0xff95}, .Home},
 		{"Num Lock off, keypad 5", 76, {unshifted = 0xff9d, current = 0xff9d}, .Clear},
 		{"Num Lock on, keypad point", 83, {unshifted = 0xff9f, current = 0xffae}, .Pad_Decimal},
+		{"keypad equals", 117, {unshifted = 0xffbd, current = 0xffbd}, .Equals},
 		{"function key", 194, {unshifted = 0xffd5}, .F24},
 		{"AltGr", 100, {unshifted = 0xfe03}, .Alt},
 		{"right Super", 126, {unshifted = 0xffec}, .Right_Win},
@@ -93,6 +94,7 @@ keys_repeat_only_while_held_and_focused :: proc(t: ^testing.T) {
 		},
 		{"a new rate and delay", {{0, Configure{30, 200}}, {0, A}, {199, Take{0, 1}}, {200, Take{30, 34}}}},
 		{"a new rate while held", {{0, A}, {100, Configure{10, 600}}, {600, Take{30, 100}}}},
+		{"an absurd rate still waits", {{0, Configure{max(i32), 600}}, {0, A}, {600, Take{30, 1}}}},
 		{"rate zero", {{0, A}, {100, Configure{0, 600}}, {700, Take{0, -1}}, {800, A}, {2000, Take{0, -1}}}},
 	}
 	for c in cases {
