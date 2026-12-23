@@ -39,7 +39,7 @@ renderer() {
 
 wayland() {
     # Builds the tools, which compile every binding and the window layer, but doesn't run them: that needs a compositor.
-    just wayland-check wayland-globals-build probe-wayland-build
+    just wayland-globals-build probe-wayland-build
 }
 
 # Renders off-screen: needs a GPU and the Vulkan validation layer, but no compositor.
@@ -99,6 +99,7 @@ fi
 
 # Parts that run side by side all need it, and must not build it at the same time.
 [ $system = windows ] || just vma
+[ $system != linux ] || just wayland
 
 logs=$passes/logs
 mkdir -p "$logs"

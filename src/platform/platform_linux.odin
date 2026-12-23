@@ -111,12 +111,16 @@ poll_display :: proc(p: ^Platform, fds: []linux.Poll_Fd, ms: i32) -> (ready: i32
 	return
 }
 
-@(private = "file")
-bind :: proc "contextless" (registry: ^wl.registry, name: u32, interface: ^wl.interface, version: u32) -> rawptr {
-	return wl.registry_bind(registry, name, interface, min(version, u32(interface.version)))
-}
+// The newest versions the listeners handle. The bindings come from the system and can be newer: a
+// higher version here needs a proc for each event it adds, and `just wayland` to require its package.
+@(private)
+COMPOSITOR_VERSION :: 6
+@(private)
+WM_BASE_VERSION :: 6
+@(private)
+SEAT_VERSION :: 9
 
-// libwayland aborts on an event whose listener proc is nil, so every listener sets them all.
+// libwayland aborts on an event whose listener proc is nil, so every listener sets all that its version can send.
 @(private)
 registry_listener := wl.registry_listener {
 	global = proc "c" (data: rawptr, registry: ^wl.registry, name: u32, interface: cstring, version: u32) {
@@ -124,14 +128,18 @@ registry_listener := wl.registry_listener {
 		context = p.ctx
 		switch string(interface) {
 		case "wl_compositor":
-			p.compositor = (^wl.compositor)(bind(registry, name, &wl.compositor_interface, version))
+			p.compositor = (^wl.compositor)(
+				wl.registry_bind(registry, name, &wl.compositor_interface, min(version, COMPOSITOR_VERSION)),
+			)
 		case "xdg_wm_base":
-			p.wm_base = (^xdg.wm_base)(bind(registry, name, &xdg.wm_base_interface, version))
+			p.wm_base = (^xdg.wm_base)(
+				wl.registry_bind(registry, name, &xdg.wm_base_interface, min(version, WM_BASE_VERSION)),
+			)
 			xdg.wm_base_add_listener(p.wm_base, &wm_base_listener, p)
 		case "wl_seat":
 			// Scrolling needs wl_pointer.frame, which is new in version 5.
 			if p.seat == nil && version >= 5 {
-				p.seat = (^wl.seat)(bind(registry, name, &wl.seat_interface, version))
+				p.seat = (^wl.seat)(wl.registry_bind(registry, name, &wl.seat_interface, min(version, SEAT_VERSION)))
 				wl.seat_add_listener(p.seat, &seat_listener, p)
 			}
 		}

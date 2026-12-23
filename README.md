@@ -16,7 +16,7 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 
 ## Build
 
-Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler.
+Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler. The Wayland tools on Linux also need `wayland-protocols`.
 
 ```sh
 git clone --recurse-submodules https://github.com/dougrocha/veil
@@ -36,7 +36,7 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
 - `tools/gpu_types_gen/` - generates `shaders/types.slang` from `@(shader_shared)` Odin declarations
-- `shared/` - vendored Odin bindings (Slang, VMA, tinyobj, Wayland)
+- `shared/` - vendored Odin bindings (Slang, VMA, tinyobj) and the Wayland scanner
 
 ## License
 
@@ -46,7 +46,7 @@ The code is under the [MIT License](LICENSE). Third-party code and assets keep t
 
 - [odin-slang](https://github.com/DragosPopse/odin-slang) - Slang bindings (git submodule)
 - [odin-vma](shared/odin-vma) - Vulkan Memory Allocator bindings, MIT (see `shared/odin-vma/LICENSE`)
-- [odin-wayland](https://github.com/yasinkaraaslan/odin-wayland) - Wayland scanner and generated client bindings, MIT (see `shared/odin-wayland/README.md`). The protocol files keep their own licenses.
+- [odin-wayland](https://github.com/yasinkaraaslan/odin-wayland) - Wayland scanner, MIT (see `shared/odin-wayland/README.md`)
 
 ## Asset credits
 

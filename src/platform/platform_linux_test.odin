@@ -3,12 +3,15 @@ package platform
 
 import "core:reflect"
 import "core:slice"
+import "core:strconv"
+import "core:strings"
 import "core:sys/linux"
 import "core:testing"
 import "core:thread"
 import "core:time"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/xdg"
 
 // A window whose compositor never answers: the test reads its requests, and answers itself.
 @(private = "file")
@@ -112,22 +115,31 @@ a_failed_present_is_not_waited_for :: proc(t: ^testing.T) {
 	testing.expectf(t, asked_once, "both presents share one callback request: %v", requests)
 }
 
-// libwayland aborts on an event whose listener proc is nil, and a binding update can add events.
+// libwayland aborts on an event whose listener proc is nil, and a system update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
-	listeners := []any {
-		registry_listener,
-		wm_base_listener,
-		xdg_surface_listener,
-		toplevel_listener,
-		frame_listener,
-		seat_listener,
-		pointer_listener,
+	Case :: struct {
+		listener:  any,
+		interface: wl.interface,
+		version:   int,
 	}
-	for listener in listeners {
-		for field in reflect.struct_fields_zipped(listener.id) {
-			set := (^rawptr)(reflect.struct_field_value(listener, field).data)^ != nil
-			testing.expectf(t, set, "%v has no %s", listener.id, field.name)
+	cases := []Case {
+		{registry_listener, wl.registry_interface, 1},
+		{wm_base_listener, xdg.wm_base_interface, WM_BASE_VERSION},
+		{xdg_surface_listener, xdg.surface_interface, WM_BASE_VERSION},
+		{toplevel_listener, xdg.toplevel_interface, WM_BASE_VERSION},
+		{frame_listener, wl.callback_interface, 1},
+		{seat_listener, wl.seat_interface, SEAT_VERSION},
+		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
+	}
+	for c in cases {
+		testing.expect(t, c.version <= int(c.interface.version) || c.interface.name == "wl_callback")
+		for field, i in reflect.struct_fields_zipped(c.listener.id) {
+			// A signature starts with the version its event is new in, or with no number for 1.
+			signature := string(c.interface.events[i].signature)
+			since, _ := strconv.parse_int(signature[:len(signature) - len(strings.trim_left(signature, "0123456789"))])
+			set := (^rawptr)(reflect.struct_field_value(c.listener, field).data)^ != nil
+			testing.expectf(t, set || since > c.version, "%v has no %s", c.listener.id, field.name)
 		}
 	}
 }

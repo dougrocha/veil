@@ -167,48 +167,44 @@ probe-wayland *args: probe-wayland-build
     ./build/probe_wayland {{args}}
 
 [private]
-probe-wayland-build: vma
+probe-wayland-build: vma wayland
     mkdir -p build
     odin build tools/probe_wayland {{check_flags}} -vet-unused -vet-packages:probe_wayland,platform -out:build/probe_wayland
 
-# Regenerate the Wayland bindings in shared/odin-wayland from its protocols/*.xml. Linux only.
-wayland out="shared/odin-wayland":
+# Generate the Wayland bindings from the system's protocol files, when those or the scanner changed. Linux only.
+wayland:
     #!/usr/bin/env bash
     set -euo pipefail
-    mkdir -p build
-    odin build shared/odin-wayland/scanner -out:build/wayland_scanner
-    # Only one file per package may define the libwayland names, so later files pass -dont-emit-libwayland.
-    generate() {
-        mkdir -p "$(dirname "{{out}}/$2")"
-        ./build/wayland_scanner "shared/odin-wayland/protocols/$1.xml" "{{out}}/$2.odin" "$3" "${@:4}" >/dev/null
-        [ -s "{{out}}/$2.odin" ] || { echo "the scanner wrote no $2.odin" >&2; exit 1; }
-    }
-    generate wayland wayland wayland
-    generate xdg-shell xdg/shell xdg
-    generate xdg-decoration-unstable-v1 xdg/decoration-unstable-v1 xdg -dont-emit-libwayland
-    generate viewporter wp/viewporter wp
-    generate fractional-scale-v1 wp/fractional-scale-v1 wp -dont-emit-libwayland
-    generate tablet-v2 wp/tablet-v2 wp -dont-emit-libwayland
-    generate cursor-shape-v1 wp/cursor-shape-v1 wp -dont-emit-libwayland
-    generate text-input-unstable-v3 wp/text-input-unstable-v3 wp -dont-emit-libwayland
-    generate wlr-layer-shell-unstable-v1 wlr/layer-shell-unstable-v1 wlr
-    generate ext-session-lock-v1 ext/session-lock-v1 ext
-
-# Fails when the committed Wayland bindings are stale.
-wayland-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    tmp=$(mktemp -d)
+    pkg-config --print-errors --exists 'wayland-client >= 1.22' 'wayland-protocols >= 1.32' ||
+        { echo "install wayland 1.22 and wayland-protocols 1.32, or newer" >&2; exit 1; }
+    core=$(pkg-config --variable=pkgdatadir wayland-client)/wayland.xml
+    protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+    out=shared/odin-wayland
+    stamp=build/wayland.sources
+    sources=$(cat "$core" "$protocols/stable/xdg-shell/xdg-shell.xml" $out/scanner/scanner.odin | git hash-object --stdin)
+    [ -f $out/wayland.odin ] && [ -f $out/xdg/shell.odin ] && [ "$(cat $stamp 2>/dev/null)" = "$sources" ] && exit 0
+    mkdir -p build $out/xdg
+    # Moved into place only when complete: builds can run side by side.
+    tmp=$(mktemp -d build/wayland.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
-    just wayland "$tmp"
-    diff -rq -x scanner -x protocols -x util.odin -x LICENSE -x README.md "$tmp" shared/odin-wayland ||
-        { echo "shared/odin-wayland is stale: run just wayland" >&2; exit 1; }
+    odin build $out/scanner -out:"$tmp/scanner"
+    generate() {
+        # The scanner exits with 0 even when it can't write; only its last line tells.
+        [ "$("$tmp/scanner" "$1" "$tmp/$2.odin" "$2" | tail -n 1)" = Done ] ||
+            { echo "the scanner could not generate $2 from $1" >&2; exit 1; }
+    }
+    generate "$core" wayland
+    generate "$protocols/stable/xdg-shell/xdg-shell.xml" xdg
+    mv "$tmp/wayland.odin" $out/wayland.odin
+    mv "$tmp/xdg.odin" $out/xdg/shell.odin
+    echo "$sources" >"$tmp/stamp"
+    mv "$tmp/stamp" $stamp
 
 # List the compositor's globals, with the version each one binds at. Linux only.
 wayland-globals: wayland-globals-build
     ./build/wayland_globals
 
 [private]
-wayland-globals-build:
+wayland-globals-build: wayland
     mkdir -p build
     odin build tools/wayland_globals {{check_flags}} -vet-unused -vet-packages:main -out:build/wayland_globals
