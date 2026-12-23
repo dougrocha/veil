@@ -125,6 +125,9 @@ Key_Combo :: struct {
 	mods: Mods,
 }
 
+// What the key with the Windows logo is called here.
+WIN_NAME :: "Super" when ODIN_OS == .Linux else "Win"
+
 key_is_modifier :: proc(key: Key) -> bool {
 	#partial switch key {
 	case .Shift, .Ctrl, .Alt, .Left_Win, .Right_Win:
@@ -218,7 +221,7 @@ key_label :: proc(combo: Key_Combo, allocator := context.allocator) -> string {
 	if .Ctrl in combo.mods do strings.write_string(&b, "Ctrl+")
 	if .Alt in combo.mods do strings.write_string(&b, "Alt+")
 	if .Shift in combo.mods do strings.write_string(&b, "Shift+")
-	if .Win in combo.mods do strings.write_string(&b, "Win+")
+	if .Win in combo.mods do strings.write_string(&b, WIN_NAME + "+")
 	name := key_name(combo.key)
 	if name == "" do name = fmt.tprintf("Key %02X", u16(combo.key))
 	strings.write_string(&b, name)

@@ -478,7 +478,7 @@ mods_label :: proc(c: ^Context, mods: input.Mods) -> string {
 	if .Ctrl in mods do strings.write_string(&b, "Ctrl+")
 	if .Alt in mods do strings.write_string(&b, "Alt+")
 	if .Shift in mods do strings.write_string(&b, "Shift+")
-	if .Win in mods do strings.write_string(&b, "Win+")
+	if .Win in mods do strings.write_string(&b, input.WIN_NAME + "+")
 	strings.write_string(&b, "…")
 	return strings.to_string(b)
 }

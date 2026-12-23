@@ -2,6 +2,9 @@ package input
 
 import "core:testing"
 
+@(private = "file")
+SUPER_PAD_7 :: "Super+Num 7" when ODIN_OS == .Linux else "Win+Num 7"
+
 @(test)
 key_labels :: proc(t: ^testing.T) {
 	cases := [?]struct {
@@ -12,7 +15,7 @@ key_labels :: proc(t: ^testing.T) {
 		{{.N5, {.Shift}}, "Shift+5"},
 		{{.F12, {}}, "F12"},
 		{{.Comma, {.Ctrl}}, "Ctrl+,"},
-		{{.Pad_7, {.Win}}, "Win+Num 7"},
+		{{.Pad_7, {.Win}}, SUPER_PAD_7},
 		{{.Escape, {}}, "Esc"},
 		{{Key(0xE5), {}}, "Key E5"},
 	}
