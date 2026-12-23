@@ -5,7 +5,7 @@ import wl "shared:odin-wayland"
 
 import "../input"
 
-// The width of the box a second click has to land in, as Windows' SM_CXDOUBLECLK.
+// The width of the box a second click has to land in, in logical pixels, as Windows' SM_CXDOUBLECLK.
 @(private = "file")
 CLICK_SLOP :: [2]i32{4, 4}
 
@@ -62,7 +62,8 @@ pointer_listener := wl.pointer_listener {
 		down := state == .pressed
 		if down {
 			at := [2]i32{i32(w.pointer.x), i32(w.pointer.y)}
-			click_track(&w.clicks, button, at, time_ms, p.look.double_click_ms, CLICK_SLOP)
+			slop := [2]i32{i32(f32(CLICK_SLOP.x) * w.scale), i32(f32(CLICK_SLOP.y) * w.scale)}
+			click_track(&w.clicks, button, at, time_ms, p.look.double_click_ms, slop)
 		}
 		event_push(w, input.Mouse_Event{pos = w.pointer, button = button, down = down, clicks = w.clicks.count})
 	},

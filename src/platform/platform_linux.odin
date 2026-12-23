@@ -6,21 +6,24 @@ import "core:sys/linux"
 import "core:sys/posix"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
 Platform :: struct {
-	display:    ^wl.display,
-	registry:   ^wl.registry,
-	compositor: ^wl.compositor,
-	wm_base:    ^xdg.wm_base,
-	seat:       ^wl.seat,
-	pointer:    ^wl.pointer,
-	wake_fd:    linux.Fd,
-	ctx:        runtime.Context,
-	windows:    [dynamic]^Window,
-	hovered:    ^Window, // the window under the pointer
-	scroll:     Scroll_Frame,
-	look:       System_Look,
+	display:           ^wl.display,
+	registry:          ^wl.registry,
+	compositor:        ^wl.compositor,
+	wm_base:           ^xdg.wm_base,
+	viewporter:        ^wp.viewporter, // optional, as is fractional_scales
+	fractional_scales: ^wp.fractional_scale_manager_v1,
+	seat:              ^wl.seat,
+	pointer:           ^wl.pointer,
+	wake_fd:           linux.Fd,
+	ctx:               runtime.Context,
+	windows:           [dynamic]^Window,
+	hovered:           ^Window, // the window under the pointer
+	scroll:            Scroll_Frame,
+	look:              System_Look,
 }
 
 init :: proc(p: ^Platform) -> bool {
@@ -55,6 +58,8 @@ shutdown :: proc(p: ^Platform) {
 	delete(p.windows)
 	if p.pointer != nil do wl.pointer_release(p.pointer)
 	if p.seat != nil do wl.seat_release(p.seat)
+	if p.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(p.fractional_scales)
+	if p.viewporter != nil do wp.viewporter_destroy(p.viewporter)
 	if p.wm_base != nil do xdg.wm_base_destroy(p.wm_base)
 	if p.compositor != nil do wl.compositor_destroy(p.compositor)
 	wl.registry_destroy(p.registry)
@@ -136,6 +141,19 @@ registry_listener := wl.registry_listener {
 				wl.registry_bind(registry, name, &xdg.wm_base_interface, min(version, WM_BASE_VERSION)),
 			)
 			xdg.wm_base_add_listener(p.wm_base, &wm_base_listener, p)
+		case "wp_viewporter":
+			p.viewporter = (^wp.viewporter)(
+				wl.registry_bind(registry, name, &wp.viewporter_interface, min(version, VIEWPORTER_VERSION)),
+			)
+		case "wp_fractional_scale_manager_v1":
+			p.fractional_scales = (^wp.fractional_scale_manager_v1)(
+				wl.registry_bind(
+					registry,
+					name,
+					&wp.fractional_scale_manager_v1_interface,
+					min(version, FRACTIONAL_SCALE_VERSION),
+				),
+			)
 		case "wl_seat":
 			// Scrolling needs wl_pointer.frame, which is new in version 5.
 			if p.seat == nil && version >= 5 {
