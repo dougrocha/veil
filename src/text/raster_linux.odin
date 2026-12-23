@@ -1,7 +1,14 @@
 package text
 
 import "core:c"
+import "core:math"
 import "core:strings"
+
+// FreeType's coverage through the shader as a plain alpha blend, which is how GTK draws it.
+FREETYPE_GAMMA :: Gamma {
+	gamma           = 1.0,
+	cleartype_level = 1.0,
+}
 
 Freetype_Rasterizer :: struct {
 	library: FT_Library,
@@ -39,6 +46,8 @@ freetype_rasterizer :: proc(r: ^Freetype_Rasterizer) -> Rasterizer {
 		face = freetype_face_proc,
 		glyphs = freetype_glyphs_proc,
 		advances = freetype_advances_proc,
+		raster = freetype_raster_proc,
+		gamma = freetype_gamma_proc,
 		destroy = freetype_destroy_proc,
 	}
 }
@@ -114,6 +123,50 @@ freetype_advances_proc :: proc(data: rawptr, face: Face_Id, glyphs: []u16, out: 
 		out[i] = i32(units)
 	}
 	return true
+}
+
+// Grayscale coverage in all four channels, whatever the mode.
+@(private = "file")
+freetype_raster_proc :: proc(
+	data: rawptr,
+	face: Face_Id,
+	glyph: u16,
+	size_px: f32,
+	subpixel: u8,
+	mode: Raster_Mode,
+	out: ^Bitmap,
+) -> bool {
+	clear(&out.pixels)
+	out.width, out.height, out.left, out.top, out.color, out.icon = 0, 0, 0, 0, false, false
+	entry := freetype_entry((^Freetype_Rasterizer)(data), face)
+	if entry == nil || !(size_px > 0) do return false
+	ft := entry.ft
+	// At 72 dpi a point is a pixel. The size is in 64ths, so a fractional scale keeps its fraction.
+	if FT_Set_Char_Size(ft, 0, c.long(math.round(size_px * 64)), 72, 72) != 0 do return false
+	shift := FT_Vector {
+		x = FT_Pos(subpixel % SUBPIXEL_STEPS) * (64 / SUBPIXEL_STEPS),
+	}
+	FT_Set_Transform(ft, nil, &shift)
+	// Light hinting snaps heights only, so advances and subpixel positions stay true.
+	if FT_Load_Glyph(ft, c.uint(glyph), FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0 {
+		return false
+	}
+	bitmap := ft.glyph.bitmap
+	width, height := int(bitmap.width), int(bitmap.rows)
+	resize(&out.pixels, width * height * BITMAP_BYTES_PER_PIXEL)
+	for y in 0 ..< height {
+		for coverage, x in bitmap.buffer[y * int(bitmap.pitch):][:width] {
+			(^[BITMAP_BYTES_PER_PIXEL]u8)(&out.pixels[(y * width + x) * BITMAP_BYTES_PER_PIXEL])^ = coverage
+		}
+	}
+	out.width, out.height = i32(width), i32(height)
+	out.left, out.top = ft.glyph.bitmap_left, -ft.glyph.bitmap_top
+	return true
+}
+
+@(private = "file")
+freetype_gamma_proc :: proc(data: rawptr, monitor: rawptr) -> Gamma {
+	return FREETYPE_GAMMA
 }
 
 @(private = "file")
