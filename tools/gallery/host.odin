@@ -102,7 +102,7 @@ host_look :: proc(h: ^Host) -> input.Look {
 host_due :: proc(h: ^Host) -> f64 {
 	if h.client.x <= 0 || h.client.y <= 0 do return ui.WAKE_NEVER
 	if h.window != nil {
-		if !h.window.visible || h.window.minimized do return ui.WAKE_NEVER
+		if !platform.window_can_draw(h.window) do return ui.WAKE_NEVER
 		if platform.window_wants_frame(h.window) do return 0
 	}
 	moving := h.out.animating || h.out.ambient || h.out.rebuild
@@ -130,8 +130,9 @@ host_tick :: proc(h: ^Host) {
 		return
 	}
 	window_take_events(h)
-	if host_now(h) >= host_due(h) do host_frame(h, h.window.events[:])
-	platform.window_clear_events(h.window)
+	if host_now(h) >= host_due(h) {
+		if events, ok := platform.window_begin_frame(h.window); ok do host_frame(h, events)
+	}
 	window_act(h)
 }
 

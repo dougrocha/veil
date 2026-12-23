@@ -109,7 +109,7 @@ isolated_activation :: proc(probe: ^Probe, w: ^platform.Window) {
 		win.GetActiveWindow() == hwnd && w.active && is_focus && focus.focused,
 		"window_show(activate = true) activates a normal window and queues Focus_Event",
 	)
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_capture :: proc(probe: ^Probe, w: ^platform.Window) {
@@ -128,7 +128,7 @@ isolated_capture :: proc(probe: ^Probe, w: ^platform.Window) {
 	win.ReleaseCapture()
 	_, is_leave := last_event(w).(input.Mouse_Leave)
 	expect(probe, is_leave && w.buttons_down == {}, "losing the capture mid-press cancels it with Mouse_Leave")
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_cursor :: proc(probe: ^Probe, w: ^platform.Window) {
@@ -164,12 +164,12 @@ isolated_keys :: proc(probe: ^Probe, w: ^platform.Window) {
 	send(w, win.WM_SYSCOMMAND, win.SC_KEYMENU, 0)
 	expect(probe, !w.modal, "tapping Alt or F10 does not enter the menu loop")
 
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 	send(w, win.WM_SYSKEYDOWN, win.VK_F4, win.LPARAM(0x203E_0001))
 	platform.pump(&probe.plat)
 	_, closed := last_event_of(w, input.Close_Event)
 	expect(probe, closed && bool(win.IsWindow(win.HWND(w.hwnd))), "Alt+F4 becomes Close_Event and the window stays")
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_placement :: proc(probe: ^Probe, w: ^platform.Window) {
@@ -203,7 +203,7 @@ isolated_placement :: proc(probe: ^Probe, w: ^platform.Window) {
 		"the next show opens it maximized, with the normal bounds kept",
 	)
 	platform.window_toggle_maximize(w)
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_maximize :: proc(probe: ^Probe, w: ^platform.Window) {
@@ -238,7 +238,7 @@ isolated_maximize :: proc(probe: ^Probe, w: ^platform.Window) {
 		"toggling again restores the bounds %v",
 		window_rect(w),
 	)
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_minimize :: proc(probe: ^Probe, w: ^platform.Window) {
@@ -253,7 +253,7 @@ isolated_minimize :: proc(probe: ^Probe, w: ^platform.Window) {
 	)
 	platform.window_show(w, true)
 	expect(probe, !w.minimized && platform.window_wants_frame(w), "window_show restores a minimized window")
-	platform.window_clear_events(w)
+	platform.window_begin_frame(w)
 }
 
 isolated_background :: proc(probe: ^Probe) {

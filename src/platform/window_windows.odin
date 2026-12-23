@@ -24,6 +24,7 @@ Window :: struct {
 	cloaked:        bool,
 	modal:          bool,
 	using queue:    Event_Queue,
+	taken:          Event_Queue, // what the current frame holds
 	platform:       ^Platform,
 	kind:           Window_Kind,
 	background:     bool,
@@ -70,7 +71,7 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	w.user = desc.user
 	w.caption_rects = make([dynamic]Hit_Rect, 0, 16)
 	w.ime_attached = true
-	if !event_queue_init(w) {
+	if !event_queue_init(&w.queue) || !event_queue_init(&w.taken) {
 		window_free(w)
 		return nil
 	}
@@ -183,6 +184,7 @@ window_show :: proc(w: ^Window, activate: bool) {
 	w.damaged = true
 }
 
+@(private)
 window_presented :: proc(w: ^Window) {
 	if w.cloaked do window_cloak(w, false)
 }
@@ -307,19 +309,15 @@ window_work_area :: proc(w: ^Window) -> [4]i32 {
 	return {r.left, r.top, r.right - r.left, r.bottom - r.top}
 }
 
-window_wants_frame :: proc(w: ^Window) -> bool {
-	return w.visible && !w.minimized && (len(w.events) > 0 || w.damaged)
-}
-
-window_clear_events :: proc(w: ^Window) {
-	event_queue_clear(w)
-	w.damaged = false
+window_can_draw :: proc(w: ^Window) -> bool {
+	return w.visible && !w.minimized
 }
 
 @(private)
 window_free :: proc(w: ^Window) {
 	delete(w.caption_rects)
-	event_queue_destroy(w)
+	event_queue_destroy(&w.queue)
+	event_queue_destroy(&w.taken)
 	free(w)
 }
 
