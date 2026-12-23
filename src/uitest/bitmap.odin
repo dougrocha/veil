@@ -31,12 +31,13 @@ bitmap_destroy :: proc(b: ^Bitmap, allocator := context.allocator) {
 	b^ = {}
 }
 
-encode_png :: proc(b: Bitmap, allocator := context.allocator) -> (data: []u8, ok: bool) {
-	if !bitmap_valid(b) do return
+// Not stbi.write_png: it opens the path with fopen, which mangles non-ASCII paths on Windows.
+write_png :: proc(path: string, b: Bitmap) -> bool {
+	if !bitmap_valid(b) do return false
 	sink := Png_Sink {
-		ctx   = context,
-		bytes = make([dynamic]u8, allocator),
+		ctx = context,
 	}
+	defer delete(sink.bytes)
 	wrote := stbi.write_png_to_func(
 		png_receive,
 		&sink,
@@ -46,17 +47,7 @@ encode_png :: proc(b: Bitmap, allocator := context.allocator) -> (data: []u8, ok
 		raw_data(b.pixels),
 		c.int(b.width * 4),
 	)
-	if wrote == 0 {
-		delete(sink.bytes)
-		return
-	}
-	return sink.bytes[:], true
-}
-
-write_png :: proc(path: string, b: Bitmap) -> bool {
-	data := encode_png(b) or_return
-	defer delete(data)
-	return os.write_entire_file(path, data) == nil
+	return wrote != 0 && os.write_entire_file(path, sink.bytes[:]) == nil
 }
 
 @(private = "file")

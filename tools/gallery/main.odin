@@ -4,7 +4,6 @@ package gallery
 import "base:runtime"
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import win "core:sys/windows"
 
@@ -24,12 +23,11 @@ SEM_NOGPFAULTERRORBOX :: 0x0002
 SEM_NOOPENFILEERRORBOX :: 0x8000
 
 WATCHDOG_MS :: 180_000
-SCRIPT_DIR :: #directory + "/../../tests/gallery"
 OUT_DIR :: #directory + "/../../build/gallery"
 
 USAGE :: `gallery                                         open the gallery
-gallery --check [--windowed] [NAME..]            run every script and page tour, or the named ones, in parallel
-gallery --harness SCRIPT [--windowed]            run one script
+gallery --check [--windowed] [NAME..]            run every scenario and page tour, or the named ones, in parallel
+gallery --harness SCENARIO [--windowed]          run one scenario
 gallery --tour PAGE [--windowed]                 shoot one page in both themes at three scales
 gallery --probe                                  drive a real window off-screen and check it`
 
@@ -58,10 +56,10 @@ main :: proc() {
 	case .Open:
 		os.exit(open_gallery())
 	case .Check:
-		os.exit(check_scripts(args))
+		os.exit(check_runs(args))
 	case .Harness, .Tour:
 		quiet_process()
-		os.exit(harness_script(args))
+		os.exit(harness_scenario(args))
 	case .Probe:
 		quiet_process()
 		os.exit(probe_window())
@@ -106,8 +104,22 @@ open_gallery :: proc() -> int {
 	return 0
 }
 
-harness_script :: proc(args: Run_Args) -> int {
-	name := filepath.stem(args.names[0]) if args.mode == .Harness else tour_name(args.names[0])
+harness_scenario :: proc(args: Run_Args) -> int {
+	name := args.names[0]
+	scenario: uitest.Scenario
+	if args.mode == .Tour {
+		tour_page = name
+		name = tour_name(name)
+		scenario = scenario_tour
+	} else {
+		for s in SCENARIOS do if s.name == name do scenario = s.run
+		if scenario == nil {
+			known := make([dynamic]string)
+			for s in SCENARIOS do append(&known, s.name)
+			fmt.printfln("FAIL  expected a scenario (%s), got %q", strings.join(known[:], ", "), name)
+			return 2
+		}
+	}
 	h := new(Host)
 	context.logger = validation_logger()
 	if !platform.init(&h.system) do return 2
@@ -124,12 +136,7 @@ harness_script :: proc(args: Run_Args) -> int {
 	options := uitest.Options {
 		out_dir = fmt.aprintf("%s/%s%s", OUT_DIR, name, "-windowed" if args.windowed else ""),
 	}
-	report: uitest.Report
-	if args.mode == .Harness {
-		report = uitest.run(args.names[0], host, options)
-	} else {
-		report = uitest.run_source(name, tour_script(args.names[0]), host, options)
-	}
+	report := uitest.run(name, scenario, host, options)
 	host_destroy(h)
 	uitest.report_print(report)
 	if harness_duplicate_ids > 0 {

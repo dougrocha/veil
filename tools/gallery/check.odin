@@ -3,34 +3,22 @@ package gallery
 
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "core:unicode"
+
+import "veil:uitest"
 
 MAX_WORKERS :: 8
 
-TOUR :: `
-theme dark
-wait
-shot dark
-scale 1.5
-wait
-shot dark-150
-scale 2
-wait
-shot dark-200
-theme light
-wait
-shot light-200
-scale 1.5
-wait
-shot light-150
-scale 1
-wait
-shot light
-`
+Named_Scenario :: struct {
+	name: string,
+	run:  uitest.Scenario,
+}
+
+SCENARIOS := [?]Named_Scenario{{"core", scenario_core}, {"host", scenario_host}, {"shell", scenario_shell}}
 
 Job :: struct {
 	name:   string,
@@ -48,29 +36,26 @@ Check :: struct {
 }
 
 tour_name :: proc(page: string) -> string {
-	return strings.concatenate({"page-", harness_slug(page)})
+	words := strings.fields_proc(strings.to_lower(page), proc(r: rune) -> bool {
+		return !unicode.is_letter(r) && !unicode.is_digit(r)
+	})
+	return strings.concatenate({"page-", strings.join(words, "-")})
 }
 
-tour_script :: proc(page: string) -> string {
-	return fmt.aprintf("page %q%s", page, TOUR)
-}
-
-check_scripts :: proc(args: Run_Args) -> int {
+check_runs :: proc(args: Run_Args) -> int {
 	c := Check {
 		args = args,
 	}
 	exe, exe_err := os.get_executable_path(context.allocator)
-	scripts, glob_err := filepath.glob(SCRIPT_DIR + "/*.kscript", context.allocator)
-	if exe_err != nil || glob_err != nil {
-		fmt.printfln("FAIL  could not list the scripts in %s", SCRIPT_DIR)
+	if exe_err != nil {
+		fmt.printfln("FAIL  could not find this executable: %v", exe_err)
 		return 2
 	}
 	c.exe = exe
-	slice.sort(scripts)
 	for page in pages[:page_count] do add_job(&c, {tour_name(page.name), "--tour", page.name})
-	for script in scripts do add_job(&c, {filepath.stem(script), "--harness", script})
+	for s in SCENARIOS do add_job(&c, {s.name, "--harness", s.name})
 	if len(c.jobs) == 0 || (len(args.names) > 0 && len(c.jobs) != len(args.names)) {
-		fmt.printfln("FAIL  expected scripts or tours named %v, found %d", args.names[:], len(c.jobs))
+		fmt.printfln("FAIL  expected scenarios or tours named %v, found %d", args.names[:], len(c.jobs))
 		return 2
 	}
 
