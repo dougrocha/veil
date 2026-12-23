@@ -216,11 +216,14 @@ a_whole_scale_is_told_to_the_surface_with_the_buffer :: proc(t: ^testing.T) {
 
 	// The pointer is in pixels too, before and after it next moves.
 	pointer_listener.button(&l.system, nil, 0, 0, 0x110, .pressed)
-	pointer_listener.motion(&l.system, nil, 0, 11 * 256, 20 * 256)
+	// 1.5 logical pixels away is still the same click: the double-click box is in logical pixels too.
+	pointer_listener.motion(&l.system, nil, 0, 11 * 256 + 128, 20 * 256)
+	pointer_listener.button(&l.system, nil, 0, 0, 0x110, .pressed)
 	events, _ = window_begin_frame(&l)
-	if testing.expect_value(t, len(events), 2) {
+	if testing.expect_value(t, len(events), 3) {
 		testing.expect_value(t, events[0].(input.Mouse_Event).pos, [2]f32{20, 40})
-		testing.expect_value(t, events[1].(input.Mouse_Move).pos, [2]f32{22, 40})
+		testing.expect_value(t, events[1].(input.Mouse_Move).pos, [2]f32{23, 40})
+		testing.expect_value(t, events[2].(input.Mouse_Event).clicks, 2)
 	}
 
 	// Not before the present: the surface may still get a buffer of the old, odd size.
