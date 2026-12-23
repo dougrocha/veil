@@ -118,6 +118,7 @@ Context :: struct {
 	instance:                        vk.Instance,
 	api_version:                     u32,
 	presentable:                     bool,
+	wayland_display:                 rawptr,
 	physical_device:                 vk.PhysicalDevice,
 	device:                          vk.Device,
 	vma_allocator:                   vma.Allocator,

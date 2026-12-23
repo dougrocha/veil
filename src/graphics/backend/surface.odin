@@ -23,15 +23,15 @@ queue_family_presents :: proc(
 	surface: Surface,
 ) -> bool {
 	if !ctx.presentable do return true
-	if surface.handle == 0 do return presentation_supported_without_surface(physical_device, family)
+	if surface.handle == 0 do return presentation_supported_without_surface(ctx, physical_device, family)
 	supported: b32
 	vk_check(vk.GetPhysicalDeviceSurfaceSupportKHR(physical_device, family, surface.handle, &supported))
 	return bool(supported)
 }
 
-when ODIN_OS != .Windows {
+when ODIN_OS != .Windows && ODIN_OS != .Linux {
 	@(private)
-	presentation_supported_without_surface :: proc(physical_device: vk.PhysicalDevice, family: u32) -> bool {
+	presentation_supported_without_surface :: proc(ctx: ^Context, physical_device: vk.PhysicalDevice, family: u32) -> bool {
 		return true
 	}
 }

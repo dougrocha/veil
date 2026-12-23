@@ -13,10 +13,11 @@ import vk "vendor:vulkan"
 VALIDATION_LAYER_NAME :: "VK_LAYER_KHRONOS_validation"
 
 InstanceDesc :: struct {
-	app_name:    cstring,
-	api_version: u32,
-	loader:      rawptr,
-	extensions:  []cstring,
+	app_name:        cstring,
+	api_version:     u32,
+	loader:          rawptr,
+	extensions:      []cstring,
+	wayland_display: rawptr, // lets device_init pick a queue that can present before a surface exists
 }
 
 DeviceProfile :: enum {
@@ -50,6 +51,7 @@ instance_init :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
 
 	ctx.api_version = desc.api_version if desc.api_version != 0 else vk.API_VERSION_1_3
 	ctx.presentable = extension_listed(desc.extensions, vk.KHR_SURFACE_EXTENSION_NAME)
+	ctx.wayland_display = desc.wayland_display
 	return instance_create(ctx, desc)
 }
 
