@@ -12,7 +12,7 @@
 - Build and run through `just`, never bare `odin`: the justfile sets the collections and the Slang rpath. On Windows, use the commands in `.claude/skills/verify-veil`.
 - Measure performance with the release build: `VEIL_SCENE=<name> VEIL_BENCH=600 VEIL_PRESENT_MODE=immediate just release`. `VEIL_BENCH_MOVE=1` moves the camera.
 - New pure logic gets a check in `tools/frame_checks`. Game logic in package `main` gets an `@(test)` proc.
-- `shared/` is vendored: don't edit it. Read the related note in `docs/` before you change a system.
+- `shared/` is vendored: don't edit it.
 - Run `just format` after you edit `.odin` files.
 
 ## Functional core, imperative shell

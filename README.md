@@ -36,7 +36,6 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
 - `tools/gpu_types_gen/` - generates `shaders/types.slang` from `@(shader_shared)` Odin declarations
-- `docs/` - design notes
 - `shared/` - vendored Odin bindings (Slang, VMA, tinyobj, Wayland)
 
 ## License
