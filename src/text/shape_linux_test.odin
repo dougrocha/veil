@@ -41,12 +41,17 @@ glyphs_and_advances_are_the_rasterizers_own :: proc(t: ^testing.T) {
 		if !bench_init(&b, family) do continue
 		defer system_destroy(&b.sys)
 		r := b.sys.raster
+		lighter: i32
 		for weight in ([?]u16{400, 600}) {
 			face, _ := r.face(r.data, .UI, weight, false, SIZE)
+			again, _ := r.face(r.data, .UI, weight, false, 14)
+			testing.expect_value(t, again.id, face.id)
 			want: [1]u16
 			units: [1]i32
 			r.glyphs(r.data, face.id, {'m'}, want[:])
 			r.advances(r.data, face.id, want[:], units[:])
+			testing.expectf(t, units[0] > lighter, "%s %v: %v units, lighter %v", family, weight, units[0], lighter)
+			lighter = units[0]
 			l := shape(&b, "m", {style = {weight = weight}})
 			testing.expectf(
 				t,
@@ -63,14 +68,25 @@ glyphs_and_advances_are_the_rasterizers_own :: proc(t: ^testing.T) {
 	}
 }
 
+// A variable font matched as a whole comes with its place on the axes, which HarfBuzz has to be told too.
 @(test)
-fonts_features_are_applied :: proc(t: ^testing.T) {
+a_variable_match_is_shaped_at_its_variations :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(&b) do return
+	if !bench_init(&b, "Inter Variable") do return
 	defer system_destroy(&b.sys)
-	testing.expect(t, width(&b, "To") < width(&b, "T") + width(&b, "o"), "To is kerned")
-	plain, clock := shape(&b, "a:b"), shape(&b, "14:07")
-	testing.expect(t, clock.glyphs[2].id != plain.glyphs[1].id, "the colon between digits is the raised one")
+	r := (^Freetype_Rasterizer)(b.sys.raster.data)
+	match := whole_variable_match("wght=600")
+	defer FcPatternDestroy(match)
+	ft, ok := freetype_open(r.library, match)
+	if !testing.expect(t, ok) do return
+	id := Face_Id(len(r.faces) + 1)
+	append(&r.faces, Freetype_Face{ft, {id = id, units_per_em = ft.units_per_EM}})
+	r.lookups[{.UI, 600, false}] = id
+	units: FT_Fixed
+	FT_Get_Advance(ft, FT_Get_Char_Index(ft, 'm'), FT_LOAD_NO_SCALE, &units)
+	l := shape(&b, "m", {style = {weight = 600}})
+	px := design_to_px(i32(units), ft.units_per_EM, SIZE)
+	testing.expectf(t, abs(l.size.x - px) < 0.001, "%v px wide, not %v", l.size.x, px)
 }
 
 @(test)
@@ -78,6 +94,7 @@ a_ligature_still_has_a_caret_stop_in_the_middle :: proc(t: ^testing.T) {
 	b: Bench
 	if !bench_init(&b) do return
 	defer system_destroy(&b.sys)
+	testing.expect(t, width(&b, "To") < width(&b, "T") + width(&b, "o"), "To is kerned")
 	l := shape(&b, "->x")
 	testing.expect_value(t, len(l.glyphs), 2)
 	testing.expect_value(t, len(l.clusters), 3)

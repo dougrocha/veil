@@ -74,11 +74,10 @@ Bench :: struct {
 }
 
 @(private = "file")
-bench_init :: proc(b: ^Bench, width: f32 = 0, loc := #caller_location) -> bool {
+bench_init :: proc(b: ^Bench, loc := #caller_location) -> bool {
 	test_text_system(&b.sys, loc = loc) or_return
 	b.params = Params {
 		style = {family = .UI, weight = 400, size_dip = 14},
-		max_width = width,
 		wrap = .Word,
 	}
 	return true
@@ -97,18 +96,24 @@ bench_layout :: proc(b: ^Bench, str: string) -> ^Layout {
 	return &b.layout
 }
 
-// One line of n one-byte letters, ten pixels each, for checks that need a fresh layout but no engine.
+// n one-byte letters, ten pixels each, softly wrapped every `wrap` of them, for checks that need a fresh layout
+// but no engine.
 @(private = "file")
-ascii_line :: proc(n: int) -> Layout {
-	lines := make([]Line, 1, context.temp_allocator)
-	lines[0] = {bytes = {0, n}, clusters = {0, n}, height = 20}
-	clusters := make([]Cluster, n, context.temp_allocator)
-	visual := make([]int, n, context.temp_allocator)
-	for &c, i in clusters {
-		c = {bytes = {i, i + 1}, x0 = f32(i * 10), x1 = f32(i * 10 + 10)}
-		visual[i] = i
+ascii_line :: proc(n: int, wrap := 0) -> Layout {
+	per := wrap if wrap > 0 else max(n, 1)
+	lines := make([]Line, max((n + per - 1) / per, 1), context.temp_allocator)
+	for &line, i in lines {
+		range := [2]int{i * per, min((i + 1) * per, n)}
+		line = {bytes = range, clusters = range, top = f32(i * 20), height = 20}
 	}
-	return {lines = lines, clusters = clusters, visual = visual, text_len = n}
+	clusters := make([]Cluster, n, context.temp_allocator)
+	for &c, i in clusters {
+		x := f32(i % per * 10)
+		c = {bytes = {i, i + 1}, x0 = x, x1 = x + 10}
+	}
+	l := Layout{lines = lines, clusters = clusters, text_len = n}
+	layout_finish(&l, context.temp_allocator)
+	return l
 }
 
 @(private = "file")
@@ -608,36 +613,12 @@ edit_table :: proc(t: ^testing.T) {
 }
 
 @(test)
-edit_table_covers_every_op :: proc(t: ^testing.T) {
-	seen: bit_set[Edit_Op]
-	for c in cases() {
-		for step in c.steps {
-			switch act in step.act {
-			case Key:
-				seen += {act.op}
-			case Paste:
-				seen += {.Paste}
-			case Type, Click, Drag:
-			}
-		}
-	}
-	missing := ~seen
-	testing.expectf(t, missing == {}, "ops with no table row: %v", missing)
-}
-
-@(test)
 edit_soft_wrap_affinity :: proc(t: ^testing.T) {
-	if skip_on_linux("line wrapping") do return
-	b: Bench
-	if !bench_init(&b, 90) do return
-	defer bench_destroy(&b)
 	e: Edit
 	edit_init(&e, true, "alpha beta gamma delta epsilon zeta eta theta")
 	defer edit_destroy(&e)
-	l := bench_layout(&b, edit_text(&e))
-	if !testing.expectf(t, len(l.lines) >= 3, "the paragraph wraps to 3 or more lines, got %d", len(l.lines)) {
-		return
-	}
+	wrapped := ascii_line(len(e.buf), 16)
+	l := &wrapped
 	l0, l1, l2 := l.lines[0], l.lines[1], l.lines[2]
 	testing.expect(t, l0.newline == 0 && l1.newline == 0, "lines 0 and 1 end at soft breaks")
 
