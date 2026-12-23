@@ -131,6 +131,8 @@ keys_reach_the_app_with_what_they_type :: proc(t: ^testing.T) {
 		{"Enter's control character isn't text", 0, 0, US, {28}, `+Enter`},
 		{"AltGr", ALT_GR, 0, DE, {16}, `+Q "@"`},
 		{"a dead key, then a Shift that types nothing", 0, 0, DE, {13, KEY_E, 42}, `+Equals +E "é" +Shift`},
+		{"a dead key in a shortcut", CTRL, 0, DE, {13}, `+Equals/Ctrl`},
+		{"starts no letter", 0, 0, DE, {KEY_E}, `+E "e"`},
 		{"Compose, with a Shift on the way", 0, 0, US, {58, 40, 42, KEY_E}, `+None +Quote +Shift +E "é"`},
 		{"keypad with Num Lock", 0, NUM_LOCK, US, {71}, `+Pad_7 "7"`},
 		{"keypad without", 0, 0, US, {71}, `+Home`},

@@ -179,10 +179,11 @@ key_push :: proc(k: ^Keyboard, code: u32, down, repeat: bool) {
 }
 
 // The text a press types, through dead keys and Compose. A repeat types its own key and leaves a
-// sequence as it is.
+// sequence as it is, and so does a shortcut, which types nothing.
 @(private = "file")
 key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32, repeat: bool) {
-	if k.state == nil do return
+	// AltGr is none of these.
+	if k.state == nil || k.mods & {.Ctrl, .Alt, .Win} != {} do return
 	status := xkb_compose_status.Nothing
 	// A modifier is ignored and leaves the last status, which says nothing about this press.
 	if k.compose != nil && !repeat && xkb_compose_state_feed(k.compose, sym) == .Accepted {
@@ -198,8 +199,6 @@ key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32, repeat: bool) {
 	case .Composing, .Cancelled:
 		return
 	}
-	// A shortcut types nothing. AltGr is none of these.
-	if k.mods & {.Ctrl, .Alt, .Win} != {} do return
 	// Enter, Backspace and the like have a control character, which isn't text.
 	if length <= 0 || length >= len(buf) || buf[0] < 0x20 || buf[0] == 0x7F do return
 	text_push(w, string(buf[:length]))
