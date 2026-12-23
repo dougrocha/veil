@@ -115,7 +115,15 @@ a_failed_present_is_not_waited_for :: proc(t: ^testing.T) {
 // libwayland aborts on an event whose listener proc is nil, and a binding update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
-	listeners := []any{registry_listener, wm_base_listener, xdg_surface_listener, toplevel_listener, frame_listener}
+	listeners := []any {
+		registry_listener,
+		wm_base_listener,
+		xdg_surface_listener,
+		toplevel_listener,
+		frame_listener,
+		seat_listener,
+		pointer_listener,
+	}
 	for listener in listeners {
 		for field in reflect.struct_fields_zipped(listener.id) {
 			set := (^rawptr)(reflect.struct_field_value(listener, field).data)^ != nil

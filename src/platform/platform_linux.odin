@@ -13,13 +13,23 @@ Platform :: struct {
 	registry:   ^wl.registry,
 	compositor: ^wl.compositor,
 	wm_base:    ^xdg.wm_base,
+	seat:       ^wl.seat,
+	pointer:    ^wl.pointer,
 	wake_fd:    linux.Fd,
 	ctx:        runtime.Context,
 	windows:    [dynamic]^Window,
+	hovered:    ^Window, // the window under the pointer
+	scroll:     Scroll_Frame,
+	look:       System_Look,
 }
 
 init :: proc(p: ^Platform) -> bool {
 	p.ctx = context
+	p.look = {
+		accent          = DEFAULT_ACCENT,
+		caret_blink_ms  = 530,
+		double_click_ms = 400,
+	}
 	p.display = wl.display_connect(nil)
 	if p.display == nil do return false
 	wake_fd, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
@@ -30,7 +40,9 @@ init :: proc(p: ^Platform) -> bool {
 	p.wake_fd = wake_fd
 	p.registry = wl.display_get_registry(p.display)
 	wl.registry_add_listener(p.registry, &registry_listener, p)
-	if wl.display_roundtrip(p.display) < 0 || p.compositor == nil || p.wm_base == nil {
+	// The first roundtrip brings the globals, the second what the seat can do.
+	answered := wl.display_roundtrip(p.display) >= 0 && wl.display_roundtrip(p.display) >= 0
+	if !answered || p.compositor == nil || p.wm_base == nil {
 		shutdown(p)
 		return false
 	}
@@ -41,6 +53,8 @@ shutdown :: proc(p: ^Platform) {
 	if p.display == nil do return
 	for len(p.windows) > 0 do window_destroy(p.windows[len(p.windows) - 1])
 	delete(p.windows)
+	if p.pointer != nil do wl.pointer_release(p.pointer)
+	if p.seat != nil do wl.seat_release(p.seat)
 	if p.wm_base != nil do xdg.wm_base_destroy(p.wm_base)
 	if p.compositor != nil do wl.compositor_destroy(p.compositor)
 	wl.registry_destroy(p.registry)
@@ -77,6 +91,10 @@ wake :: proc "contextless" (p: ^Platform) {
 	linux.write(p.wake_fd, one[:])
 }
 
+look :: proc(p: ^Platform) -> System_Look {
+	return p.look
+}
+
 // What follows prepare_read: flush, sleep up to ms on the socket (fds[0]) and the rest, then read or
 // cancel. A flush that stopped at a full socket also waits for room, or what is left could sleep as
 // long as the poll does.
@@ -110,6 +128,12 @@ registry_listener := wl.registry_listener {
 		case "xdg_wm_base":
 			p.wm_base = (^xdg.wm_base)(bind(registry, name, &xdg.wm_base_interface, version))
 			xdg.wm_base_add_listener(p.wm_base, &wm_base_listener, p)
+		case "wl_seat":
+			// Scrolling needs wl_pointer.frame, which is new in version 5.
+			if p.seat == nil && version >= 5 {
+				p.seat = (^wl.seat)(bind(registry, name, &wl.seat_interface, version))
+				wl.seat_add_listener(p.seat, &seat_listener, p)
+			}
 		}
 	},
 	global_remove = proc "c" (data: rawptr, registry: ^wl.registry, name: u32) {},
