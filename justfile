@@ -175,8 +175,9 @@ probe-wayland-build: vma wayland
 wayland:
     #!/usr/bin/env bash
     set -euo pipefail
-    pkg-config --print-errors --exists 'wayland-client >= 1.22' 'wayland-protocols >= 1.32' ||
-        { echo "install wayland 1.22 and wayland-protocols 1.32, or newer" >&2; exit 1; }
+    # Before 1.23 libwayland takes 4 KB a read, and key repeat needs one read to empty the socket.
+    pkg-config --print-errors --exists 'wayland-client >= 1.23' 'wayland-protocols >= 1.32' 'xkbcommon' ||
+        { echo "install wayland 1.23, wayland-protocols 1.32 and libxkbcommon, or newer" >&2; exit 1; }
     core=$(pkg-config --variable=pkgdatadir wayland-client)/wayland.xml
     protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
     shell=$protocols/stable/xdg-shell/xdg-shell.xml
