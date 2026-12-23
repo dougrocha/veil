@@ -19,8 +19,11 @@ Freetype_Rasterizer :: struct {
 }
 
 Freetype_Face :: struct {
-	ft:   FT_Face,
-	face: Face,
+	ft:    FT_Face,
+	face:  Face,
+	// Where the face came from, for the shaper.
+	path:  string,
+	index: c.int,
 }
 
 Freetype_Lookup :: struct {
@@ -57,6 +60,7 @@ freetype_destroy :: proc(r: ^Freetype_Rasterizer) {
 	if r == nil do return
 	// Frees the faces too.
 	FT_Done_FreeType(r.library)
+	for f in r.faces do delete(f.path, r.faces.allocator)
 	delete(r.ui_font)
 	delete(r.faces)
 	delete(r.lookups)
@@ -89,7 +93,11 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 		descent      = -ft.descender,
 		line_gap     = ft.height - (ft.ascender - ft.descender),
 	}
-	append(&r.faces, Freetype_Face{ft, face})
+	path: cstring
+	index: c.int
+	FcPatternGetString(match, "file", 0, &path)
+	FcPatternGetInteger(match, "index", 0, &index)
+	append(&r.faces, Freetype_Face{ft, face, strings.clone_from_cstring(path, r.faces.allocator), index})
 	r.lookups[key] = face.id
 	return face, true
 }

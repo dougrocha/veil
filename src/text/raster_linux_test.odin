@@ -2,6 +2,8 @@
 package text
 
 import "core:log"
+import "core:mem"
+import "core:os"
 import "core:testing"
 
 @(private = "file")
@@ -115,4 +117,24 @@ a_variable_match_draws_at_its_variations :: proc(t: ^testing.T) {
 		FT_Get_Advance(ft, FT_Get_Char_Index(ft, 'm'), FT_LOAD_NO_SCALE, &widths[i])
 	}
 	testing.expectf(t, widths[1] > widths[0], "semibold m is %v units, regular %v", widths[1], widths[0])
+}
+
+@(test)
+a_face_keeps_its_file_path_past_a_short_lived_allocator :: proc(t: ^testing.T) {
+	if !installed("Inter") do return
+	d, ok := freetype_create()
+	if !testing.expect(t, ok) do return
+	defer freetype_destroy(d)
+	r := freetype_rasterizer(d)
+	buffer: [4096]u8
+	arena: mem.Arena
+	mem.arena_init(&arena, buffer[:])
+	{
+		context.allocator = mem.arena_allocator(&arena)
+		_, found := r.face(r.data, .UI, 400, false, 14)
+		testing.expect(t, found)
+	}
+	// The arena's memory goes to something else.
+	mem.zero_slice(buffer[:])
+	testing.expectf(t, os.exists(d.faces[0].path), "the face's file is %q", d.faces[0].path)
 }
