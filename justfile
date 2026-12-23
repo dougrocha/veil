@@ -162,6 +162,15 @@ probe-draw *args: vma
     odin build tools/probe_draw {{check_flags}} -vet-unused -vet-packages:probe_draw -out:build/probe_draw.bin
     ./build/probe_draw.bin {{args}}
 
+# Open the Wayland probe window: -animate keeps a spinner turning, -log prints events and frames. Linux only.
+probe-wayland *args: probe-wayland-build
+    ./build/probe_wayland {{args}}
+
+[private]
+probe-wayland-build: vma
+    mkdir -p build
+    odin build tools/probe_wayland {{check_flags}} -vet-unused -vet-packages:probe_wayland,platform -out:build/probe_wayland
+
 # Regenerate the Wayland bindings in shared/odin-wayland from its protocols/*.xml. Linux only.
 wayland out="shared/odin-wayland":
     #!/usr/bin/env bash
