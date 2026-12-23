@@ -20,8 +20,7 @@ seat_listener := wl.seat_listener {
 			p.pointer = wl.seat_get_pointer(seat)
 			wl.pointer_add_listener(p.pointer, &pointer_listener, p)
 		} else if !has_pointer && p.pointer != nil {
-			wl.pointer_release(p.pointer)
-			p.pointer = nil
+			pointer_destroy(p)
 			pointer_left(p)
 		}
 	},
@@ -33,9 +32,11 @@ pointer_listener := wl.pointer_listener {
 	enter = proc "c" (data: rawptr, pointer: ^wl.pointer, serial: u32, surface: ^wl.surface, x, y: wl.fixed_t) {
 		p := (^Platform)(data)
 		context = p.ctx
+		p.enter_serial = serial
 		for w in p.windows {
 			if w.surface == surface do p.hovered = w
 		}
+		cursor_apply(p)
 		pointer_moved(p, x, y)
 	},
 	leave = proc "c" (data: rawptr, pointer: ^wl.pointer, serial: u32, surface: ^wl.surface) {

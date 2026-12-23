@@ -39,6 +39,7 @@ Window :: struct {
 	buffer_scale:       i32, // the buffer scale the surface was last told
 	entered:            [dynamic]^Output, // the ones the surface is on
 	pointer:            [2]f32,
+	cursor:             input.Cursor,
 	clicks:             Click_Tracker,
 }
 
