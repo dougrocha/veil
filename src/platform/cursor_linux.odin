@@ -35,16 +35,15 @@ window_set_cursor :: proc(w: ^Window, cursor: input.Cursor) {
 }
 
 // The compositor forgets the cursor when the pointer leaves, so this runs on every enter too. Without
-// wp_cursor_shape the cursor can only be hidden.
+// wp_cursor_shape the cursor is left alone, Hidden too: a hidden one couldn't be brought back.
 @(private)
 cursor_apply :: proc(p: ^Platform) {
 	w := p.hovered
-	if w == nil || p.pointer == nil do return
+	if w == nil || p.pointer == nil || p.cursor_shapes == nil do return
 	if w.cursor == .Hidden {
 		wl.pointer_set_cursor(p.pointer, p.enter_serial, nil, 0, 0)
 		return
 	}
-	if p.cursor_shapes == nil do return
 	if p.cursor_device == nil {
 		p.cursor_device = wp.cursor_shape_manager_v1_get_pointer(p.cursor_shapes, p.pointer)
 	}
