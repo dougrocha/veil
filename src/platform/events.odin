@@ -1,0 +1,69 @@
+package platform
+
+import "core:mem/virtual"
+import "core:strings"
+
+import "../input"
+
+Event_Queue :: struct {
+	events:     [dynamic]input.Event,
+	text_arena: virtual.Arena,
+}
+
+@(private)
+event_queue_init :: proc(q: ^Event_Queue) -> bool {
+	q.events = make([dynamic]input.Event, 0, 64)
+	return virtual.arena_init_growing(&q.text_arena) == nil
+}
+
+@(private)
+event_queue_destroy :: proc(q: ^Event_Queue) {
+	delete(q.events)
+	virtual.arena_destroy(&q.text_arena)
+}
+
+// Frees the events and their strings together, so no event can outlive its text.
+@(private)
+event_queue_clear :: proc(q: ^Event_Queue) {
+	clear(&q.events)
+	virtual.arena_free_all(&q.text_arena)
+}
+
+@(private)
+event_push :: proc(q: ^Event_Queue, event: input.Event) {
+	if n := len(q.events); n > 0 {
+		#partial switch e in event {
+		case input.Mouse_Move:
+			if _, is_move := q.events[n - 1].(input.Mouse_Move); is_move {
+				q.events[n - 1] = event
+				return
+			}
+		case input.Resize_Event:
+			if _, is_resize := q.events[n - 1].(input.Resize_Event); is_resize {
+				q.events[n - 1] = event
+				return
+			}
+		}
+	}
+	append(&q.events, event)
+}
+
+@(private)
+event_text :: proc(q: ^Event_Queue, text: string) -> string {
+	return strings.clone(text, virtual.arena_allocator(&q.text_arena))
+}
+
+@(private)
+text_push :: proc(q: ^Event_Queue, text: string) {
+	if len(text) == 0 do return
+	if n := len(q.events); n > 0 {
+		if last, is_text := q.events[n - 1].(input.Text_Event); is_text {
+			joined := make([]u8, len(last.text) + len(text), virtual.arena_allocator(&q.text_arena))
+			copy(joined, last.text)
+			copy(joined[len(last.text):], text)
+			q.events[n - 1] = input.Text_Event{text = string(joined)}
+			return
+		}
+	}
+	event_push(q, input.Text_Event{text = event_text(q, text)})
+}

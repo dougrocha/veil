@@ -2,6 +2,8 @@ package platform
 
 import "core:testing"
 
+import "../input"
+
 @(test)
 click_counting :: proc(t: ^testing.T) {
 	tracker: Click_Tracker
@@ -57,4 +59,37 @@ caption_hits :: proc(t: ^testing.T) {
 dp_scales_with_dpi :: proc(t: ^testing.T) {
 	testing.expect_value(t, dp_to_px({480, 320}, 144), [2]i32{720, 480})
 	testing.expect_value(t, dp_to_px({481, 321}, 120), [2]i32{601, 401})
+}
+
+@(test)
+moves_and_resizes_collapse_only_in_a_row :: proc(t: ^testing.T) {
+	q: Event_Queue
+	testing.expect(t, event_queue_init(&q))
+	defer event_queue_destroy(&q)
+	event_push(&q, input.Mouse_Move{pos = {1, 1}})
+	event_push(&q, input.Mouse_Move{pos = {2, 2}})
+	event_push(&q, input.Resize_Event{size = {10, 10}})
+	event_push(&q, input.Resize_Event{size = {20, 20}})
+	event_push(&q, input.Mouse_Move{pos = {3, 3}})
+	testing.expect_value(t, len(q.events), 3)
+	testing.expect_value(t, q.events[0].(input.Mouse_Move).pos, [2]f32{2, 2})
+	testing.expect_value(t, q.events[1].(input.Resize_Event).size, [2]i32{20, 20})
+	testing.expect_value(t, q.events[2].(input.Mouse_Move).pos, [2]f32{3, 3})
+}
+
+@(test)
+typed_text_joins_and_outlives_the_source :: proc(t: ^testing.T) {
+	q: Event_Queue
+	testing.expect(t, event_queue_init(&q))
+	defer event_queue_destroy(&q)
+	source := [1]u8{'a'}
+	text_push(&q, string(source[:]))
+	source = {'b'}
+	text_push(&q, "")
+	text_push(&q, string(source[:]))
+	source = {'x'}
+	testing.expect_value(t, len(q.events), 1)
+	testing.expect_value(t, q.events[0].(input.Text_Event).text, "ab")
+	event_queue_clear(&q)
+	testing.expect_value(t, len(q.events), 0)
 }

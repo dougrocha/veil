@@ -1,7 +1,6 @@
 #+build windows
 package platform
 
-import "core:mem/virtual"
 import "core:unicode/utf16"
 import "core:unicode/utf8"
 import win "core:sys/windows"
@@ -165,19 +164,4 @@ char_message :: proc(w: ^Window, unit: u16) {
 	if result != .Rune || !char_is_text(r) do return
 	bytes, n := utf8.encode_rune(r)
 	text_push(w, string(bytes[:n]))
-}
-
-@(private)
-text_push :: proc(w: ^Window, text: string) {
-	if len(text) == 0 do return
-	if n := len(w.events); n > 0 {
-		if last, is_text := w.events[n - 1].(input.Text_Event); is_text {
-			joined := make([]u8, len(last.text) + len(text), virtual.arena_allocator(&w.text_arena))
-			copy(joined, last.text)
-			copy(joined[len(last.text):], text)
-			w.events[n - 1] = input.Text_Event{text = string(joined)}
-			return
-		}
-	}
-	event_push(w, input.Text_Event{text = event_text(w, text)})
 }

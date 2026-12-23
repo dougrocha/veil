@@ -1,8 +1,6 @@
 #+build windows
 package platform
 
-import "core:mem/virtual"
-import "core:strings"
 import win "core:sys/windows"
 
 import "../input"
@@ -25,7 +23,7 @@ Window :: struct {
 	damaged:        bool,
 	cloaked:        bool,
 	modal:          bool,
-	events:         [dynamic]input.Event,
+	using queue:    Event_Queue,
 	platform:       ^Platform,
 	kind:           Window_Kind,
 	background:     bool,
@@ -44,7 +42,6 @@ Window :: struct {
 	show_maximized: bool,
 	ime_caret:      [4]f32,
 	clicks:         Click_Tracker,
-	text_arena:     virtual.Arena,
 }
 
 @(private)
@@ -71,10 +68,9 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	w.min_size = desc.min_size
 	w.on_tick = desc.on_tick
 	w.user = desc.user
-	w.events = make([dynamic]input.Event, 0, 64)
 	w.caption_rects = make([dynamic]Hit_Rect, 0, 16)
 	w.ime_attached = true
-	if virtual.arena_init_growing(&w.text_arena) != nil {
+	if !event_queue_init(w) {
 		window_free(w)
 		return nil
 	}
@@ -316,16 +312,14 @@ window_wants_frame :: proc(w: ^Window) -> bool {
 }
 
 window_clear_events :: proc(w: ^Window) {
-	clear(&w.events)
-	virtual.arena_free_all(&w.text_arena)
+	event_queue_clear(w)
 	w.damaged = false
 }
 
 @(private)
 window_free :: proc(w: ^Window) {
-	delete(w.events)
 	delete(w.caption_rects)
-	virtual.arena_destroy(&w.text_arena)
+	event_queue_destroy(w)
 	free(w)
 }
 
@@ -412,28 +406,4 @@ window_load_icon :: proc(w: ^Window, icon: u16) {
 		w.icons[i] = rawptr(handle)
 		win.SendMessageW(hwnd, win.WM_SETICON, win.WPARAM(kinds[i]), win.LPARAM(uintptr(handle)))
 	}
-}
-
-@(private)
-event_push :: proc(w: ^Window, event: input.Event) {
-	if n := len(w.events); n > 0 {
-		#partial switch e in event {
-		case input.Mouse_Move:
-			if _, is_move := w.events[n - 1].(input.Mouse_Move); is_move {
-				w.events[n - 1] = event
-				return
-			}
-		case input.Resize_Event:
-			if _, is_resize := w.events[n - 1].(input.Resize_Event); is_resize {
-				w.events[n - 1] = event
-				return
-			}
-		}
-	}
-	append(&w.events, event)
-}
-
-@(private)
-event_text :: proc(w: ^Window, text: string) -> string {
-	return strings.clone(text, virtual.arena_allocator(&w.text_arena))
 }
