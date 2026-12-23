@@ -17,7 +17,8 @@ FRACTIONAL_SCALE_VERSION :: 1
 SCALE_ONE :: 120
 
 // With viewporter and fractional-scale the buffer has exactly the pixels the window covers, and a
-// viewport maps it back to the window's logical size. Without them the scale is a whole number.
+// viewport maps it back to the window's logical size. Without them the scale is a whole number: the
+// one the compositor prefers, or before wl_compositor 6 the largest of the outputs the window is on.
 @(private)
 window_scale_init :: proc(w: ^Window) {
 	w.scale = 1
@@ -34,6 +35,7 @@ window_scale_init :: proc(w: ^Window) {
 window_scale_destroy :: proc(w: ^Window) {
 	if w.fractional != nil do wp.fractional_scale_v1_destroy(w.fractional)
 	if w.viewport != nil do wp.viewport_destroy(w.viewport)
+	delete(w.entered)
 }
 
 // Derives client and scale from the logical size and what the compositor said about scale, and reports
@@ -47,6 +49,8 @@ window_update :: proc(w: ^Window, maximized: bool) {
 		if w.preferred_fraction != 0 do scale120 = w.preferred_fraction
 	case w.preferred_scale != 0:
 		scale120 = w.preferred_scale * SCALE_ONE
+	case:
+		for o in w.entered do scale120 = max(scale120, o.scale * SCALE_ONE)
 	}
 
 	scale := f32(scale120) / SCALE_ONE
@@ -82,8 +86,20 @@ window_send_scale :: proc(w: ^Window) {
 
 @(private)
 surface_listener := wl.surface_listener {
-	enter = proc "c" (data: rawptr, surface: ^wl.surface, output: ^wl.output) {},
-	leave = proc "c" (data: rawptr, surface: ^wl.surface, output: ^wl.output) {},
+	enter = proc "c" (data: rawptr, surface: ^wl.surface, output: ^wl.output) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		window_entered(w, output)
+	},
+	leave = proc "c" (data: rawptr, surface: ^wl.surface, output: ^wl.output) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		for o in w.entered {
+			if o.handle != output do continue
+			window_left(w, o)
+			return
+		}
+	},
 	preferred_buffer_scale = proc "c" (data: rawptr, surface: ^wl.surface, factor: i32) {
 		w := (^Window)(data)
 		context = w.platform.ctx
