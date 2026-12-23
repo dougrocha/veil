@@ -54,7 +54,8 @@ window_update :: proc(w: ^Window, maximized: bool) {
 	}
 
 	scale := f32(scale120) / SCALE_ONE
-	if scale != w.scale {
+	rescaled := scale != w.scale
+	if rescaled {
 		w.pointer *= scale / w.scale // where it was, in the new pixels, for a click before it moves
 		w.scale = scale
 		dpi := u32((96 * scale120 + SCALE_ONE / 2) / SCALE_ONE)
@@ -67,6 +68,8 @@ window_update :: proc(w: ^Window, maximized: bool) {
 		w.maximized = maximized
 		event_push(w, input.Resize_Event{size = client, maximized = maximized})
 	}
+	// A resting pointer gets no motion from the compositor, and it is at other pixels now.
+	if rescaled && w.platform.hovered == w do event_push(w, input.Mouse_Move{pos = w.pointer})
 }
 
 // Sent just before a present, so that it takes effect with a buffer of the matching size: a buffer

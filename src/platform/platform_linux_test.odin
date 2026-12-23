@@ -209,7 +209,10 @@ a_whole_scale_is_told_to_the_surface_with_the_buffer :: proc(t: ^testing.T) {
 
 	surface_listener.preferred_buffer_scale(&l.window, l.surface, 2)
 	events, _ := window_begin_frame(&l)
-	expect_rescaled(t, events, 2, 192, {200, 100})
+	if !testing.expect_value(t, len(events), 3) do return
+	expect_rescaled(t, events[:2], 2, 192, {200, 100})
+	// The pointer hasn't moved, but it is at other pixels.
+	testing.expect_value(t, events[2].(input.Mouse_Move).pos, [2]f32{20, 40})
 
 	// The pointer is in pixels too, before and after it next moves.
 	pointer_listener.button(&l.system, nil, 0, 0, 0x110, .pressed)
