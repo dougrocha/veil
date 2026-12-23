@@ -337,68 +337,46 @@ the_cursor_is_set_on_every_enter_and_change :: proc(t: ^testing.T) {
 	expect_shape(t, &l, 43, .default)
 }
 
-// Stands in for the compositor while window_create_overlay blocks: it answers the roundtrip, and once
-// the layer surface is committed it sends that surface one event.
+// Stands in for the compositor while window_create_overlay blocks: once the layer surface is committed,
+// it sends that surface one event.
 @(private = "file")
 Answer :: struct {
 	peer:     linux.Fd,
 	shell:    u32, // the layer shell's id
 	opcode:   u32, // of zwlr_layer_surface_v1's configure or closed
 	args:     []u32,
-	registry: u32, // its id when output 7 is unplugged just before the roundtrip is answered, else 0
+	registry: u32, // its id when output 7 is unplugged ahead of that event, else 0
 	returned: ^bool, // window_create_overlay has
 }
 
 @(private = "file")
 answer_overlay :: proc(a: Answer) {
-	synced, answered: bool
+	answered := false
 	for _ in 0 ..< 1000 {
 		if sync.atomic_load(a.returned) do return
-		if !synced do synced = answer_sync(a)
 		if !answered do answered = answer_commit(a)
 		time.sleep(time.Millisecond)
 	}
 	linux.shutdown(a.peer, .RDWR) // still blocked: fail the test instead of hanging it
 }
 
-// What the client has sent, only looked at: the test reads the requests afterwards.
-@(private = "file")
-peek_words :: proc(peer: linux.Fd, words: []u32) -> []u32 {
-	size, _ := linux.recv(peer, slice.to_bytes(words), {.PEEK, .DONTWAIT})
-	return words[:max(size, 0) / size_of(u32)]
-}
-
-@(private = "file")
-answer_sync :: proc(a: Answer) -> bool {
-	buf: [256]u32
-	words := peek_words(a.peer, buf[:])
-	for at := 0; at < len(words); at += int(words[at + 1] >> 16) / size_of(u32) {
-		// wl_display is object 1, and sync its first request.
-		if words[at] != 1 || words[at + 1] & 0xFFFF != 0 do continue
-		if a.registry != 0 {
-			// wl_registry.global_remove
-			removed := [3]u32{a.registry, 3 * size_of(u32) << 16 | 1, 7}
-			linux.send(a.peer, slice.to_bytes(removed[:]), {})
-		}
-		// wl_callback.done
-		done := [3]u32{words[at + 2], 3 * size_of(u32) << 16, 0}
-		linux.send(a.peer, slice.to_bytes(done[:]), {})
-		return true
-	}
-	return false
-}
-
 @(private = "file")
 answer_commit :: proc(a: Answer) -> bool {
-	buf: [256]u32
-	words := peek_words(a.peer, buf[:])
+	words: [256]u32
+	// Only looked at: the test reads the requests afterwards.
+	size, _ := linux.recv(a.peer, ([^]u8)(&words)[:size_of(words)], {.PEEK, .DONTWAIT})
 	layer, surface: u32
-	for at := 0; at < len(words); at += int(words[at + 1] >> 16) / size_of(u32) {
+	for at := 0; at < size / size_of(u32); at += int(words[at + 1] >> 16) / size_of(u32) {
 		object, opcode := words[at], words[at + 1] & 0xFFFF
 		if object == a.shell && opcode == wlr.LAYER_SHELL_V1_GET_LAYER_SURFACE {
 			layer, surface = words[at + 2], words[at + 3]
 		}
 		if surface != 0 && object == surface && opcode == wl.SURFACE_COMMIT {
+			if a.registry != 0 {
+				// wl_registry.global_remove
+				removed := [3]u32{a.registry, 3 * size_of(u32) << 16 | 1, 7}
+				linux.send(a.peer, slice.to_bytes(removed[:]), {})
+			}
 			event := make([dynamic]u32, context.temp_allocator)
 			append(&event, layer, u32(2 + len(a.args)) * size_of(u32) << 16 | a.opcode)
 			append(&event, ..a.args)
@@ -562,7 +540,7 @@ an_overlay_that_cannot_be_made_says_why :: proc(t: ^testing.T) {
 	// Closed instead of configured.
 	w, err = overlay_answered(&l, 7, LAYER_CLOSED)
 	testing.expect_value(t, err, Overlay_Error.No_Output)
-	// Unplugged, with the news still on its way when the app asks.
+	// Unplugged before the compositor read the request: it configures the window all the same.
 	wl.registry_add_listener(l.registry, &registry_listener, &l.system)
 	w, err = overlay_answered(&l, 7, LAYER_CONFIGURE, {31, 1280, 800}, unplug = true)
 	testing.expect_value(t, err, Overlay_Error.No_Output)
