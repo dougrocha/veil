@@ -27,8 +27,6 @@ ui() {
 
 # The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
 ui_core() {
-    # Built by the renderer stage too, so this stage must not run beside it.
-    just vma
     mkdir -p build
     for package in draw input text ui uitest; do
         odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
@@ -98,6 +96,9 @@ if [ -e "$pass" ]; then
     echo "ready: these files already passed on this computer$skipped"
     exit
 fi
+
+# Parts that run side by side all need it, and must not build it at the same time.
+[ $system = windows ] || just vma
 
 logs=$passes/logs
 mkdir -p "$logs"
