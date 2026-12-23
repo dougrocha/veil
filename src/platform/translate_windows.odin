@@ -8,34 +8,6 @@ import win "core:sys/windows"
 
 import "../input"
 
-Click_Tracker :: struct {
-	button: input.Mouse_Button,
-	pos:    [2]i32,
-	time:   u32,
-	count:  u8,
-}
-
-click_track :: proc(
-	t: ^Click_Tracker,
-	button: input.Mouse_Button,
-	pos: [2]i32,
-	time_ms: u32,
-	max_ms: u32,
-	slop: [2]i32,
-) -> u8 {
-	near := abs(pos.x - t.pos.x) <= slop.x / 2 && abs(pos.y - t.pos.y) <= slop.y / 2
-	soon := time_ms - t.time <= max_ms
-	if t.count > 0 && t.button == button && near && soon && t.count < 3 {
-		t.count += 1
-	} else {
-		t.count = 1
-	}
-	t.button = button
-	t.pos = pos
-	t.time = time_ms
-	return t.count
-}
-
 Surrogate_Result :: enum u8 {
 	Pending,
 	Rune,
