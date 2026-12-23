@@ -99,6 +99,7 @@ fi
 
 # Parts that run side by side all need it, and must not build it at the same time.
 [ $system = windows ] || just vma
+[ $system != linux ] || just kb
 
 logs=$passes/logs
 mkdir -p "$logs"

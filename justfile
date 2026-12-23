@@ -147,6 +147,18 @@ vma:
     c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
     ar rcs "$lib" build/vk_mem_alloc.o
 
+# Build kb_text_shape, the text shaper, as the static library shared/kb_text_shape links.
+kb:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lib=shared/kb_text_shape/lib/kb_text_shape.a
+    [ "$lib" -nt shared/kb_text_shape/kb_text_shape.h ] && exit 0
+    mkdir -p build "$(dirname "$lib")"
+    printf '#include <stdint.h>\n#include <string.h>\n#define KB_TEXT_SHAPE_NO_CRT\n#define KB_TEXT_SHAPE_IMPLEMENTATION\n#include "kb_text_shape.h"\n' >build/kb_text_shape.c
+    cc -O2 -fPIC -w -Ishared/kb_text_shape -c build/kb_text_shape.c -o build/kb_text_shape.o
+    rm -f "$lib"
+    ar rcs "$lib" build/kb_text_shape.o
+
 # Run the @(test) procs in src (game logic: world, entities, app).
 test: prepare
     odin test src {{build_flags}} -out:build/veil-test

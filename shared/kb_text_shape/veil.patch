@@ -1,0 +1,21 @@
+--- a/kb_text_shape.h
++++ b/kb_text_shape.h
+@@ -21682,7 +21682,7 @@
+   {
+     Result.Type = KBTS__HANGUL_SYLLABLE_TYPE_L;
+   }
+-  else if((Codepoint >= 0xAC00) && (Codepoint <= 0xD7A3))
++  else if(0) // VEIL: keep precomposed syllables
+   {
+     Result.Type = KBTS__HANGUL_SYLLABLE_TYPE_LVT;
+ 
+@@ -29881,7 +29881,8 @@
+ 
+           void *TableBase = KBTS__POINTER_OFFSET(void, FontData, TableOffset);
+           char *TableEnd = (char *)TableBase + TableLength;
+-          if(((char *)TableBase >= (char *)(Tables + DirectoryTableCount)) && (TableEnd <= FileEnd))
++          // VEIL: a collection face may share tables that come before its directory.
++          if((DirectoryOffset || ((char *)TableBase >= (char *)(Tables + DirectoryTableCount))) && (TableEnd <= FileEnd))
+           {
+             kbts_blob_table_id TableId = 0;
+ 
