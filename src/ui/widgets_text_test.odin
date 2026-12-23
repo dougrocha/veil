@@ -142,11 +142,12 @@ bench_view :: proc(r: ^Rig) {
 }
 
 @(private = "file")
-bench_init :: proc(t: ^testing.T, b: ^Bench, initial := "", scale: f32 = 1) -> bool {
-	_, _, ok := txt.dwrite_system_init(&b.sys, .Grayscale, {}, "en-us")
-	if !testing.expect(t, ok, "DirectWrite text system") do return false
+bench_init :: proc(b: ^Bench, initial := "", scale: f32 = 1, needs_engine := true, loc := #caller_location) -> bool {
+	engine := txt.test_text_system(&b.sys, needs_engine, loc)
+	if !engine && needs_engine do return false
 	r := &b.rig
-	init(&r.c, &b.sys)
+	init(&r.c, &b.sys if engine else nil)
+	if !engine do r.c.measure = {nil, fake_measure}
 	r.c.clipboard = {&b.board, board_read, board_write}
 	r.theme = theme_make(true)
 	r.size = {400, 300} * scale
@@ -246,8 +247,10 @@ layout_of :: proc(b: ^Bench, str: string) -> ^txt.Layout {
 
 @(private = "file")
 byte_at :: proc(b: ^Bench, byte: int) -> Vec2 {
-	r := txt.caret(layout_now(b), byte)
 	box := part(b, "content" if b.kind == .Editor else "area")
+	// Without a text engine fake_measure sizes the text, one GLYPH for each byte.
+	if b.c.text == nil do return {box.x + GLYPH * b.scale * f32(byte) + 0.1, box.y + box.h / 2}
+	r := txt.caret(layout_now(b), byte)
 	return {box.x + r.x + 0.1, box.y + r.y + r.h / 2}
 }
 
@@ -295,7 +298,7 @@ IME_END :: input.Ime_Event {
 @(test)
 text_field_types_selects_cuts_pastes_and_undoes :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	testing.expect_value(t, b.focused, true)
@@ -350,7 +353,7 @@ text_field_types_selects_cuts_pastes_and_undoes :: proc(t: ^testing.T) {
 @(test)
 text_field_leaves_unused_keys_for_the_app :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b, "abc") do return
+	if !bench_init(&b, "abc", needs_engine = false) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	expect_state(t, &b, "abc|")
@@ -381,7 +384,7 @@ text_field_leaves_unused_keys_for_the_app :: proc(t: ^testing.T) {
 @(test)
 text_field_focus_selects_all_but_a_click_does_not :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b, "abc def") do return
+	if !bench_init(&b, "abc def") do return
 	defer bench_destroy(&b)
 	step(&b, key(.Tab))
 	testing.expect_value(t, b.c.focus, FIELD)
@@ -407,7 +410,7 @@ text_field_focus_selects_all_but_a_click_does_not :: proc(t: ^testing.T) {
 @(test)
 text_field_mouse_selects_by_letter_word_and_line :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b, "say hello there") do return
+	if !bench_init(&b, "say hello there") do return
 	defer bench_destroy(&b)
 	click_text(&b, byte_at(&b, 6))
 	expect_state(t, &b, "say he|llo there")
@@ -437,7 +440,7 @@ text_field_scrolls_to_keep_the_caret_visible :: proc(t: ^testing.T) {
 	for scale in ([?]f32{1, 1.5, 2}) {
 		b: Bench
 		b.box_width = 120
-		if !bench_init(t, &b, "", scale) do return
+		if !bench_init(&b, "", scale) do return
 		defer bench_destroy(&b)
 		click(&b.rig, "field")
 		area := part(&b, "area")
@@ -479,7 +482,7 @@ text_field_drag_scrolls_past_the_edge_and_then_rests :: proc(t: ^testing.T) {
 	b: Bench
 	b.box_width = 120
 	long := "one two three four five six seven eight nine ten eleven twelve"
-	if !bench_init(t, &b, long) do return
+	if !bench_init(&b, long) do return
 	defer bench_destroy(&b)
 	area := part(&b, "area")
 	start := byte_at(&b, 4)
@@ -511,7 +514,7 @@ text_field_drag_scrolls_past_the_edge_and_then_rests :: proc(t: ^testing.T) {
 @(test)
 text_field_composes_through_an_ime :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b, "ab") do return
+	if !bench_init(&b, "ab") do return
 	defer bench_destroy(&b)
 	click_text(&b, byte_at(&b, 1))
 	plain := (b.out.ime_rect.? or_else {}).x
@@ -556,7 +559,7 @@ text_field_composes_through_an_ime :: proc(t: ^testing.T) {
 @(test)
 text_field_edits_mixed_direction_text :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	write_keys(&b, "ab ")
@@ -603,7 +606,7 @@ text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
 	b.kind = .Editor
 	b.box_width = 160
 	b.style.height = dip(80)
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	write_keys(&b, "alpha beta gamma delta epsilon zeta")
@@ -682,7 +685,7 @@ text_editor_wraps_right_to_left_text :: proc(t: ^testing.T) {
 	b: Bench
 	b.kind = .Editor
 	b.box_width = 150
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	for _ in 0 ..< 8 do write_keys(&b, SHALOM + " ")
@@ -723,7 +726,7 @@ text_editor_drags_a_selection_past_the_bottom :: proc(t: ^testing.T) {
 	b: Bench
 	b.kind = .Editor
 	b.style.height = dip(60)
-	if !bench_init(t, &b, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10") do return
+	if !bench_init(&b, "1\n2\n3\n4\n5\n6\n7\n8\n9\n10") do return
 	defer bench_destroy(&b)
 	area := part(&b, "area")
 	step(&b, move_to({area.x + 9, area.y + 10}), press_at({area.x + 9, area.y + 10}))
@@ -756,7 +759,7 @@ text_editor_read_only_still_selects_and_copies :: proc(t: ^testing.T) {
 	b.kind = .Editor
 	b.style.read_only = true
 	b.style.height = fit(0, 60)
-	if !bench_init(t, &b, "one line") do return
+	if !bench_init(&b, "one line") do return
 	defer bench_destroy(&b)
 	testing.expect_value(t, at(&b, "field").h, 30)
 	click_text(&b, byte_at(&b, 1), 2)
@@ -773,7 +776,7 @@ text_editor_read_only_still_selects_and_copies :: proc(t: ^testing.T) {
 search_field_clears_by_button_and_escape :: proc(t: ^testing.T) {
 	b: Bench
 	b.kind = .Search
-	if !bench_init(t, &b) do return
+	if !bench_init(&b, needs_engine = false) do return
 	defer bench_destroy(&b)
 	_, found := tree_find(b.out.tree, .Button, "Clear")
 	testing.expect(t, !found, "an empty search has no clear button")
@@ -806,7 +809,7 @@ search_field_clears_by_button_and_escape :: proc(t: ^testing.T) {
 text_field_context_menu_hook :: proc(t: ^testing.T) {
 	b: Bench
 	b.menu = true
-	if !bench_init(t, &b, "say hello there") do return
+	if !bench_init(&b, "say hello there") do return
 	defer bench_destroy(&b)
 	at := byte_at(&b, 6)
 	step(&b, move_to(at), press_at(at, 1, .Right))
@@ -853,7 +856,7 @@ rename_field_puts_the_caret_in_the_cleaned_name :: proc(t: ^testing.T) {
 	b.kind = .Rename
 	b.label = "one\r\ntwo"
 	b.box_width = 360
-	if !bench_init(t, &b) do return
+	if !bench_init(&b, needs_engine = false) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	write_keys(&b, "x")
@@ -863,7 +866,7 @@ rename_field_puts_the_caret_in_the_cleaned_name :: proc(t: ^testing.T) {
 @(test)
 leaving_a_field_mid_composition_drops_the_ime_for_a_frame :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	step(&b, input.Ime_Event{phase = .Update, text = "ni", cursor = 2})
@@ -882,7 +885,7 @@ rename_field_edits_in_place :: proc(t: ^testing.T) {
 	b.label = "cat-loaf.gif"
 	b.menu = true
 	b.box_width = 360
-	if !bench_init(t, &b) do return
+	if !bench_init(&b, needs_engine = false) do return
 	defer bench_destroy(&b)
 	idle, has_label := tree_find(b.out.tree, .Button, "Name")
 	testing.expect(t, has_label && idle.value == "cat-loaf.gif")
@@ -940,7 +943,7 @@ text_field_shows_an_error_and_takes_no_input_when_disabled :: proc(t: ^testing.T
 	b: Bench
 	b.style.error = "That name is taken."
 	b.style.placeholder = "Name"
-	if !bench_init(t, &b, "abc") do return
+	if !bench_init(&b, "abc", needs_engine = false) do return
 	defer bench_destroy(&b)
 	rest(t, &b)
 	_, told := tree_find(b.out.tree, .Text, "That name is taken.")
@@ -962,7 +965,7 @@ text_field_shows_an_error_and_takes_no_input_when_disabled :: proc(t: ^testing.T
 @(test)
 focused_field_blinks_without_animating :: proc(t: ^testing.T) {
 	b: Bench
-	if !bench_init(t, &b, "abc") do return
+	if !bench_init(&b, "abc") do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
 	rest(t, &b)
@@ -982,7 +985,7 @@ focused_field_blinks_without_animating :: proc(t: ^testing.T) {
 an_unset_recorder_reads_as_a_button_you_can_press :: proc(t: ^testing.T) {
 	b: Bench
 	b.kind = .Recorder
-	if !bench_init(t, &b) do return
+	if !bench_init(&b) do return
 	defer bench_destroy(&b)
 	inks: [2]int
 	for p in b.list.prims[.Base] {
@@ -1006,7 +1009,7 @@ key_recorder_reports_combos_and_reasons :: proc(t: ^testing.T) {
 			return .Record if combo.mods & {.Ctrl, .Alt, .Win} != {} else .Reject
 		},
 	}
-	if !bench_init(t, &b) do return
+	if !bench_init(&b, needs_engine = false) do return
 	defer bench_destroy(&b)
 	value :: proc(b: ^Bench) -> string {
 		node, _ := tree_find(b.out.tree, .Key_Recorder, "Quick Pick")

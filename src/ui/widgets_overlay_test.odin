@@ -480,8 +480,7 @@ picker_filters_and_picks_by_keyboard :: proc(t: ^testing.T) {
 	b.anchor = anchor_box(OPENER)
 	bench_init(&b, picker_view)
 	sys: txt.System
-	_, _, ok := txt.dwrite_system_init(&sys, .Grayscale, {}, "en-us")
-	if !testing.expect(t, ok, "DirectWrite text system") do return
+	if !txt.test_text_system(&sys) do return
 	defer txt.system_destroy(&sys)
 	b.c.text = &sys
 	open_by_key(&b)
