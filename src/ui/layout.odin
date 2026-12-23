@@ -231,19 +231,27 @@ distribute :: proc(c: ^Context, b: ^Box, i: int, inner: f32) {
 
 	space := max(inner - used, 0)
 	for settled := false; weight > 0 && !settled; {
-		settled = true
+		// As in CSS flexbox, only the bounds on the side of the total violation are pinned: the
+		// others may stop applying once those have taken their space.
+		violation := f32(0)
 		for child := b.first; child != nil; child = child.next {
 			if .Floating in child.flags || child.extent[i] >= 0 do continue
-			size := axis_size(child, i)
-			share := space * fill_weight(size) / weight
-			low := child.natural[i] if scrolling else 0
-			bounded := size_clamp(c, size, max(share, low))
-			if bounded == share do continue
+			share, bounded := fill_share(c, child, i, space, weight, scrolling)
+			violation += bounded - share
+		}
+		settled = true
+		pinned, pinned_weight := f32(0), f32(0)
+		for child := b.first; child != nil; child = child.next {
+			if .Floating in child.flags || child.extent[i] >= 0 do continue
+			share, bounded := fill_share(c, child, i, space, weight, scrolling)
+			if bounded == share || (violation > 0 && bounded < share) || (violation < 0 && bounded > share) do continue
 			child.extent[i] = bounded
-			space = max(space - bounded, 0)
-			weight -= fill_weight(size)
+			pinned += bounded
+			pinned_weight += fill_weight(axis_size(child, i))
 			settled = false
 		}
+		space = max(space - pinned, 0)
+		weight -= pinned_weight
 	}
 	for child := b.first; child != nil; child = child.next {
 		if .Floating in child.flags do continue
@@ -256,6 +264,14 @@ distribute :: proc(c: ^Context, b: ^Box, i: int, inner: f32) {
 		}
 		layout_assign(c, child, i, child.extent[i])
 	}
+}
+
+@(private = "file")
+fill_share :: proc(c: ^Context, child: ^Box, i: int, space, weight: f32, scrolling: bool) -> (share, bounded: f32) {
+	size := axis_size(child, i)
+	share = space * fill_weight(size) / weight
+	low := child.natural[i] if scrolling else 0
+	return share, size_clamp(c, size, max(share, low))
 }
 
 @(private = "file")
