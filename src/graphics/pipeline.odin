@@ -9,9 +9,8 @@ PipelineRegistry :: struct {
 	shaders:   [PipelineKind]backend.Shader,
 }
 
-pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
-	reg := &engine.pipeline_registry
-
+// The modules the app compiles at startup, with the entry points its pipelines take from each.
+pipeline_shaders :: proc() -> map[string][dynamic]backend.ShaderEntryPoint {
 	uses := make(map[string][dynamic]backend.ShaderEntryPoint, context.temp_allocator)
 	for spec in PIPELINE_SPECS {
 		entries, found := uses[spec.shader]
@@ -27,9 +26,14 @@ pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
 		}
 		uses[spec.shader] = entries
 	}
+	return uses
+}
+
+pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
+	reg := &engine.pipeline_registry
 
 	shaders := make(map[string]backend.Shader, context.temp_allocator)
-	for name, entries in uses {
+	for name, entries in pipeline_shaders() {
 		shaders[name] = shader_load(engine, name, entries[:]) or_return
 	}
 

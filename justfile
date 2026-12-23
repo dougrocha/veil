@@ -63,12 +63,12 @@ gpu-types-check: gpu-types-tool
     ./build/gpu_types_gen --check
 
 # Bake the offline shaders (shader_bake's table) to the committed SPIR-V beside their packages.
-shaders: gpu-types slang-glslang
+shaders: gpu-types slang-glslang vma
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake
 
-# Fails when the committed SPIR-V is stale.
-shaders-check: gpu-types-check slang-glslang
+# Fails when the committed SPIR-V is stale, or a shader the app compiles at startup doesn't compile.
+shaders-check: gpu-types-check slang-glslang vma
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake --check
 

@@ -5,6 +5,7 @@ import "core:fmt"
 import "core:log"
 import "core:os"
 
+import "veil:graphics"
 import "veil:shaderc"
 
 Bake :: struct {
@@ -30,6 +31,20 @@ fail :: proc(message: string, args: ..any) -> ! {
 	os.exit(1)
 }
 
+// The app compiles these when it starts and nothing bakes them, so a check only compiles them.
+compile_runtime_shaders :: proc(compiler: ^shaderc.Compiler) {
+	// The app takes the count from the device. Any count compiles the same code.
+	system := graphics.ShaderSystem{bindless_texture_count = 1}
+	options := graphics.shader_options(&system)
+	for module, entries in graphics.pipeline_shaders() {
+		names := make([]string, len(entries), context.temp_allocator)
+		for entry, i in entries do names[i] = entry.name
+		if _, ok := shaderc.compile(compiler, module, names, options, context.temp_allocator); !ok {
+			fail("could not compile %s", module)
+		}
+	}
+}
+
 is_spirv :: proc(code: []byte) -> bool {
 	if len(code) < 4 || len(code) % 4 != 0 do return false
 	return (cast(^u32le)raw_data(code))^ == SPIRV_MAGIC
@@ -43,6 +58,8 @@ main :: proc() {
 	compiler: shaderc.Compiler
 	if !shaderc.compiler_init(&compiler) do fail("could not start Slang")
 	defer shaderc.compiler_destroy(&compiler)
+
+	if check do compile_runtime_shaders(&compiler)
 
 	stale := false
 	for bake in BAKES {
