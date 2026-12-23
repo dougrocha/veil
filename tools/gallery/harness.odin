@@ -222,7 +222,7 @@ harness_pump :: proc(h: ^Host) {
 	platform.pump(&h.system)
 	h.in_tick = false
 	h.client = h.window.client
-	platform.window_clear_events(h.window)
+	platform.window_begin_frame(h.window)
 }
 
 @(private = "file")

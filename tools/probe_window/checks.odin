@@ -63,7 +63,7 @@ check_first_frame :: proc(probe: ^Probe, host: ^Host) {
 	settle(probe)
 	expect(probe, host.presented == 1, "the loop presented exactly one first frame (%d)", host.presented)
 	expect(probe, host.first_present_cloaked, "the first frame was presented while the window was still cloaked")
-	expect(probe, !platform.window_is_cloaked(w), "window_presented uncloaked it after the first present")
+	expect(probe, !platform.window_is_cloaked(w), "window_present uncloaked it after the first present")
 	if len(host.pixels) == 0 {
 		expect(probe, false, "first frame readback")
 		return

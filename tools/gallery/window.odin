@@ -130,8 +130,7 @@ window_present :: proc(h: ^Host, copy_to := backend.Buffer(u8){}, content: Maybe
 			backend.copy_image_to_buffer(cmd, backbuffer, copy_to, width, height)
 			backend.cmd_barrier_transfer_write_to_host_read(cmd, copy_to)
 		}
-		backend.frame_end_direct(&h.gpu, &h.swapchain, cmd) or_continue
-		platform.window_presented(h.window)
+		platform.window_present(h.window, backend.frame_end_direct, &h.gpu, &h.swapchain, cmd) or_continue
 		h.hash = result.hash
 		return true
 	}

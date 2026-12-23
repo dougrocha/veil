@@ -329,7 +329,9 @@ probe_tick :: proc(user: rawptr) {
 host_frame :: proc(probe: ^Probe, host: ^Host) {
 	ctx := &probe.ctx
 	w := host.window
-	for e in w.events {
+	events, can_draw := platform.window_begin_frame(w)
+	if !can_draw do return
+	for e in events {
 		#partial switch v in e {
 		case input.Text_Event:
 			append(&host.seen, input.Text_Event{text = strings.clone(v.text)})
@@ -339,7 +341,6 @@ host_frame :: proc(probe: ^Probe, host: ^Host) {
 			append(&host.seen, e)
 		}
 	}
-	platform.window_clear_events(w)
 
 	size := client_size(w)
 	cmd, ok := backend.frame_begin(ctx, &host.swapchain, u32(size.x), u32(size.y))
@@ -404,7 +405,7 @@ host_frame :: proc(probe: ^Probe, host: ^Host) {
 		backend.cmd_barrier_transfer_write_to_host_read(cmd, probe.readback)
 	}
 	cloaked_before := platform.window_is_cloaked(w)
-	if !backend.frame_end_direct(ctx, &host.swapchain, cmd) {
+	if !platform.window_present(w, backend.frame_end_direct, ctx, &host.swapchain, cmd) {
 		host.retry = true
 		return
 	}
@@ -412,7 +413,6 @@ host_frame :: proc(probe: ^Probe, host: ^Host) {
 	if host.presented == 1 do host.first_present_cloaked = cloaked_before
 	host.extent = extent
 	if client_size(w) != extent do host.extent_mismatches += 1
-	platform.window_presented(w)
 
 	if capture {
 		backend.device_wait_idle(ctx)
