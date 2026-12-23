@@ -56,6 +56,17 @@ pool_is_full :: proc(pool: ^Pool($T)) -> bool {
 	return pool.high_water >= u32(len(pool.values)) && len(pool.free_list) == 0
 }
 
+// Doubles the pool. Handles stay valid, pointers from pool_get do not.
+pool_grow :: proc(pool: ^Pool($T)) {
+	values := make([]T, len(pool.values) * 2, pool.allocator)
+	generations := make([]Generation, len(values), pool.allocator)
+	copy(values, pool.values)
+	copy(generations, pool.generations)
+	delete(pool.values, pool.allocator)
+	delete(pool.generations, pool.allocator)
+	pool.values, pool.generations = values, generations
+}
+
 pool_alloc :: proc(pool: ^Pool($T), value: T, loc := #caller_location) -> Handle(T) {
 	assert(!pool_is_full(pool), "pool does not have a free slot", loc)
 

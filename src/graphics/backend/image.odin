@@ -22,7 +22,8 @@ image_aspect_to_vk :: proc(flags: ImageAspectFlags) -> vk.ImageAspectFlags {
 
 Image :: handles.Handle(ImageSlot)
 
-MAX_IMAGES :: 2048
+@(private)
+MIN_IMAGE_CAPACITY :: 2048
 
 @(private)
 ImageSlot :: struct {
@@ -67,8 +68,15 @@ image_desc_default :: proc(extent: Extent3D, format: Format, usage: ImageUsageFl
 	return ImageDesc{extent = extent, format = format, usage = usage, mip_levels = 1, array_layers = 1, samples = 1}
 }
 
-images_init :: proc(ctx: ^Context, capacity: u32, allocator: mem.Allocator) {
-	ctx.images = handles.pool_init(capacity, ImageSlot, allocator)
+images_init :: proc(ctx: ^Context, allocator: mem.Allocator) {
+	ctx.images = handles.pool_init(MIN_IMAGE_CAPACITY, ImageSlot, allocator)
+}
+
+// Vulkan has no image count limit, so the pool grows. An image_slot pointer does not outlive this call.
+@(private)
+image_add :: proc(ctx: ^Context, slot: ImageSlot) -> Image {
+	if handles.pool_is_full(&ctx.images) do handles.pool_grow(&ctx.images)
+	return handles.pool_alloc(&ctx.images, slot)
 }
 
 images_destroy :: proc(ctx: ^Context) {
@@ -147,7 +155,7 @@ image_create :: proc(ctx: ^Context, desc: ImageDesc) -> Image {
 		}
 	}
 
-	return handles.pool_alloc(&ctx.images, slot)
+	return image_add(ctx, slot)
 }
 
 render_target_create :: proc(
@@ -192,7 +200,7 @@ image_adopt :: proc(ctx: ^Context, image: vk.Image, desc: ImageDesc) -> Image {
 	slot.layout = make([]vk.ImageLayout, desc.mip_levels * desc.array_layers)
 	for &l in slot.layout do l = .UNDEFINED
 	slot.view = image_view_create(ctx, &slot, .D2, 0, desc.mip_levels, 0, desc.array_layers)
-	return handles.pool_alloc(&ctx.images, slot)
+	return image_add(ctx, slot)
 }
 
 @(private)
