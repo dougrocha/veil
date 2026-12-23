@@ -37,6 +37,7 @@ Window :: struct {
 	preferred_scale:    i32, // a whole number, 0 until the compositor says
 	destination:        [2]i32, // the viewport size the surface was last told
 	buffer_scale:       i32, // the buffer scale the surface was last told
+	entered:            [dynamic]^Output, // the ones the surface is on
 	pointer:            [2]f32,
 	clicks:             Click_Tracker,
 }

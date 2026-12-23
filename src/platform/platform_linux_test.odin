@@ -52,6 +52,9 @@ lone_window_init :: proc(l: ^Lone_Window, fractional := false) {
 lone_window_destroy :: proc(l: ^Lone_Window) {
 	if l.frame != nil do wl.callback_destroy(l.frame)
 	window_scale_destroy(l)
+	for o in l.system.outputs do output_destroy(o)
+	delete(l.system.outputs)
+	delete(l.system.windows)
 	wl.surface_destroy(l.surface)
 	if l.system.viewporter != nil do wp.viewporter_destroy(l.system.viewporter)
 	if l.system.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(l.system.fractional_scales)
@@ -228,6 +231,41 @@ a_whole_scale_is_told_to_the_surface_with_the_buffer :: proc(t: ^testing.T) {
 	)
 }
 
+@(test)
+an_unplugged_output_stops_counting :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	append(&l.system.windows, &l.window)
+	// As on a compositor before wl_compositor 6: only the outputs say what the scale is.
+	for id in ([]u32{7, 8}) do registry_listener.global(&l.system, l.registry, id, "wl_output", OUTPUT_VERSION)
+	if !testing.expect_value(t, len(l.system.outputs), 2) do return
+	dense, plain := l.system.outputs[0], l.system.outputs[1]
+	output_listener.scale(dense, dense.handle, 2)
+	window_configure(&l, {size = {100, 50}})
+	window_show(&l, false)
+	_, _ = window_begin_frame(&l)
+
+	surface_listener.enter(&l.window, l.surface, plain.handle)
+	surface_listener.enter(&l.window, l.surface, dense.handle)
+	events, _ := window_begin_frame(&l)
+	expect_rescaled(t, events, 2, 192, {200, 100})
+
+	registry_listener.global_remove(&l.system, l.registry, dense.id) // with no wl_surface.leave first
+	events, _ = window_begin_frame(&l)
+	expect_rescaled(t, events, 1, 96, {100, 50})
+	testing.expect_value(t, len(l.system.outputs), 1)
+
+	output_listener.scale(plain, plain.handle, 3)
+	output_listener.done(plain, plain.handle)
+	events, _ = window_begin_frame(&l)
+	expect_rescaled(t, events, 3, 288, {300, 150})
+
+	surface_listener.leave(&l.window, l.surface, plain.handle)
+	events, _ = window_begin_frame(&l)
+	expect_rescaled(t, events, 1, 96, {100, 50})
+}
+
 // libwayland aborts on an event whose listener proc is nil, and a system update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
@@ -244,6 +282,7 @@ listeners_set_every_proc :: proc(t: ^testing.T) {
 		{frame_listener, wl.callback_interface, 1},
 		{surface_listener, wl.surface_interface, COMPOSITOR_VERSION},
 		{fractional_scale_listener, wp.fractional_scale_v1_interface, FRACTIONAL_SCALE_VERSION},
+		{output_listener, wl.output_interface, OUTPUT_VERSION},
 		{seat_listener, wl.seat_interface, SEAT_VERSION},
 		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
 	}

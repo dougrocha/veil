@@ -21,6 +21,7 @@ Platform :: struct {
 	wake_fd:           linux.Fd,
 	ctx:               runtime.Context,
 	windows:           [dynamic]^Window,
+	outputs:           [dynamic]^Output, // the monitors plugged in now
 	hovered:           ^Window, // the window under the pointer
 	scroll:            Scroll_Frame,
 	look:              System_Look,
@@ -56,6 +57,8 @@ shutdown :: proc(p: ^Platform) {
 	if p.display == nil do return
 	for len(p.windows) > 0 do window_destroy(p.windows[len(p.windows) - 1])
 	delete(p.windows)
+	for o in p.outputs do output_destroy(o)
+	delete(p.outputs)
 	if p.pointer != nil do wl.pointer_release(p.pointer)
 	if p.seat != nil do wl.seat_release(p.seat)
 	if p.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(p.fractional_scales)
@@ -136,6 +139,8 @@ registry_listener := wl.registry_listener {
 			p.compositor = (^wl.compositor)(
 				wl.registry_bind(registry, name, &wl.compositor_interface, min(version, COMPOSITOR_VERSION)),
 			)
+		case "wl_output":
+			output_add(p, registry, name, version)
 		case "xdg_wm_base":
 			p.wm_base = (^xdg.wm_base)(
 				wl.registry_bind(registry, name, &xdg.wm_base_interface, min(version, WM_BASE_VERSION)),
@@ -162,7 +167,11 @@ registry_listener := wl.registry_listener {
 			}
 		}
 	},
-	global_remove = proc "c" (data: rawptr, registry: ^wl.registry, name: u32) {},
+	global_remove = proc "c" (data: rawptr, registry: ^wl.registry, name: u32) {
+		p := (^Platform)(data)
+		context = p.ctx
+		output_remove(p, name)
+	},
 }
 
 @(private)
