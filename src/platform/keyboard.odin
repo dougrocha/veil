@@ -22,11 +22,14 @@ Key_Repeat :: struct {
 @(private)
 key_map :: proc(evdev_code: u32, syms: Key_Syms) -> input.Key {
 	KEYPAD_FIRST, KEYPAD_LAST :: 0xff80, 0xffbd
+	KEYPAD_DELETE :: 0xff9f
 	DIGIT_ROW_FIRST, DIGIT_ROW_LAST :: 2, 11
 
 	if syms.current >= KEYPAD_FIRST && syms.current <= KEYPAD_LAST {
 		if key := key_from_sym(syms.current); key != .None do return key
 	}
+	// Some layouts type a symbol of their own on the keypad's decimal key: a plain point in fr(oss).
+	if syms.unshifted == KEYPAD_DELETE && syms.current != KEYPAD_DELETE && syms.current != 0 do return .Pad_Decimal
 	if evdev_code >= DIGIT_ROW_FIRST && evdev_code <= DIGIT_ROW_LAST {
 		for sym in ([2]u32{syms.unshifted, syms.shifted}) {
 			if sym >= '0' && sym <= '9' do return input.Key(sym)
