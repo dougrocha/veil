@@ -2,7 +2,8 @@
 package probe_wayland
 
 // A window of shapes that follow the pointer, to try src/platform on a compositor by hand or from a script.
-// -animate keeps a spinner turning; -log prints every event and frame.
+// Each small square gives the pointer one input.Cursor. The stripes are one pixel wide, so they smear
+// when anything resamples the window. -animate keeps a spinner turning; -log prints events and frames.
 
 import "core:fmt"
 import "core:log"
@@ -137,7 +138,7 @@ probe_close :: proc(p: ^Probe) {
 
 run :: proc(p: ^Probe) {
 	w := p.window
-	seen := 0
+	seen, outputs := 0, 0
 	retry, suspended: bool
 	for !stopped {
 		if platform.pump(&p.system) do return
@@ -147,6 +148,10 @@ run :: proc(p: ^Probe) {
 			if _, closed := event.(input.Close_Event); closed do return
 		}
 		seen = len(w.events)
+		if outputs != len(p.system.outputs) {
+			outputs = len(p.system.outputs)
+			note(p, "outputs %d", outputs)
+		}
 		if suspended != w.suspended {
 			suspended = w.suspended
 			note(p, "suspended %v", suspended)
@@ -157,12 +162,22 @@ run :: proc(p: ^Probe) {
 		if due do events, due = platform.window_begin_frame(w)
 		if due {
 			for event in events do scene_apply(&p.scene, event)
-			scene_build(&p.scene, &p.list, w.client, p.animate)
+			platform.window_set_cursor(w, scene_cursor(&p.scene, w.scale))
+			scene_build(&p.scene, &p.list, w.client, w.scale, p.animate)
 			started := time.tick_now()
 			retry = !present(p)
 			took := time.duration_milliseconds(time.tick_since(started))
 			unsent := ", not presented" if retry else ""
-			note(p, "frame %d at %v took %d events, %.1f ms%s", p.frames, w.client, len(events), took, unsent)
+			note(
+				p,
+				"frame %d at %v scale %v took %d events, %.1f ms%s",
+				p.frames,
+				w.client,
+				w.scale,
+				len(events),
+				took,
+				unsent,
+			)
 			seen = 0
 			free_all(context.temp_allocator)
 		}
@@ -199,35 +214,66 @@ scene_apply :: proc(s: ^Scene, event: input.Event) {
 	}
 }
 
-// Tiles that light up and count clicks, a spinner, two scroll thumbs, and a crosshair on the pointer.
-scene_build :: proc(s: ^Scene, l: ^draw.List, size: [2]i32, animate: bool) {
+contains :: proc(r: draw.Rect, at: [2]f32) -> bool {
+	return at.x >= r.x && at.x < r.x + r.w && at.y >= r.y && at.y < r.y + r.h
+}
+
+cursor_square :: proc(cursor: input.Cursor, scale: f32) -> draw.Rect {
+	return {(32 + f32(cursor) * 24) * scale, 120 * scale, 20 * scale, 20 * scale}
+}
+
+scene_cursor :: proc(s: ^Scene, scale: f32) -> input.Cursor {
+	for cursor in input.Cursor {
+		if s.inside && contains(cursor_square(cursor, scale), s.pointer) do return cursor
+	}
+	return .Arrow
+}
+
+// Tiles that light up and count clicks, the cursor squares, stripes, a spinner, two scroll thumbs,
+// and a crosshair on the pointer. Everything but the stripes and the hairlines grows with the scale.
+scene_build :: proc(s: ^Scene, l: ^draw.List, size: [2]i32, scale: f32, animate: bool) {
 	width, height := f32(size.x), f32(size.y)
 	draw.list_reset(l, {0, 0, width, height})
 
 	for i in 0 ..< 3 {
-		r := draw.Rect{32 + f32(i) * 104, 32, 88, 72}
-		hot :=
-			s.inside && s.pointer.x >= r.x && s.pointer.x < r.x + r.w && s.pointer.y >= r.y && s.pointer.y < r.y + r.h
+		r := draw.Rect{(32 + f32(i) * 104) * scale, 32 * scale, 88 * scale, 72 * scale}
+		hot := s.inside && contains(r, s.pointer)
 		fill := TILE
 		if hot do fill = ACCENT if .Left in s.held else HOVER
-		draw.shadow(l, r, 12, 18, {0, 6}, SHADOW)
-		draw.rect(l, r, fill, 12)
+		draw.shadow(l, r, 12 * scale, 18 * scale, {0, 6 * scale}, SHADOW)
+		draw.rect(l, r, fill, 12 * scale)
 		if hot {
-			for dot in 0 ..< int(s.clicks) do draw.rect(l, {r.x + 12 + f32(dot) * 16, r.y + 52, 8, 8}, INK, 4)
+			for dot in 0 ..< int(s.clicks) {
+				at := [2]f32{r.x + (12 + f32(dot) * 16) * scale, r.y + 52 * scale}
+				draw.rect(l, {at.x, at.y, 8 * scale, 8 * scale}, INK, 4 * scale)
+			}
 		}
 	}
 
-	center := [2]f32{width / 2, height / 2 + 32}
-	turn := f32(math.mod(f64(time.to_unix_nanoseconds(time.now())) / 1e9, 1)) if animate else 0
-	draw.arc(l, center, 48, 8, 0, math.TAU, FAINT)
-	draw.arc(l, center, 48, 8, turn * math.TAU - math.PI / 2, math.TAU / 4, ACCENT)
+	for cursor in input.Cursor {
+		r := cursor_square(cursor, scale)
+		draw.rect(l, r, HOVER if s.inside && contains(r, s.pointer) else TILE, 4 * scale)
+	}
 
-	s.scroll.x = clamp(s.scroll.x, 0, width - 160)
-	s.scroll.y = clamp(s.scroll.y, 0, height - 120)
-	draw.rect(l, {32, height - 24, width - 96, 8}, FAINT, 4)
-	draw.rect(l, {32 + s.scroll.x, height - 24, 64, 8}, INK, 4)
-	draw.rect(l, {width - 24, 32, 8, height - 72}, FAINT, 4)
-	draw.rect(l, {width - 24, 32 + s.scroll.y, 8, 48}, INK, 4)
+	// On whole pixels: 32 one-pixel columns beside 32 one-pixel rows.
+	stripes := [2]f32{math.round(32 * scale), math.round(160 * scale)}
+	for i in 0 ..< 32 {
+		at := f32(i) * 2
+		draw.rect(l, {stripes.x + at, stripes.y, 1, 64}, INK)
+		draw.rect(l, {stripes.x + 80, stripes.y + at, 64, 1}, INK)
+	}
+
+	center := [2]f32{width / 2, height / 2 + 32 * scale}
+	turn := f32(math.mod(f64(time.to_unix_nanoseconds(time.now())) / 1e9, 1)) if animate else 0
+	draw.arc(l, center, 48 * scale, 8 * scale, 0, math.TAU, FAINT)
+	draw.arc(l, center, 48 * scale, 8 * scale, turn * math.TAU - math.PI / 2, math.TAU / 4, ACCENT)
+
+	s.scroll.x = clamp(s.scroll.x, 0, width - 160 * scale)
+	s.scroll.y = clamp(s.scroll.y, 0, height - 120 * scale)
+	draw.rect(l, {32 * scale, height - 24 * scale, width - 96 * scale, 8 * scale}, FAINT, 4 * scale)
+	draw.rect(l, {32 * scale + s.scroll.x, height - 24 * scale, 64 * scale, 8 * scale}, INK, 4 * scale)
+	draw.rect(l, {width - 24 * scale, 32 * scale, 8 * scale, height - 72 * scale}, FAINT, 4 * scale)
+	draw.rect(l, {width - 24 * scale, 32 * scale + s.scroll.y, 8 * scale, 48 * scale}, INK, 4 * scale)
 
 	if s.inside {
 		color := ACCENT
@@ -236,8 +282,8 @@ scene_build :: proc(s: ^Scene, l: ^draw.List, size: [2]i32, animate: bool) {
 		if .Middle in s.held do color = GREEN
 		draw.rect(l, {s.pointer.x, 0, 1, height}, FAINT)
 		draw.rect(l, {0, s.pointer.y, width, 1}, FAINT)
-		draw.arc(l, s.pointer, 14 if s.held != {} else 20, 3, 0, math.TAU, color)
-		draw.rect(l, {s.pointer.x - 3, s.pointer.y - 3, 6, 6}, INK, 3)
+		draw.arc(l, s.pointer, (14 if s.held != {} else 20) * scale, 3 * scale, 0, math.TAU, color)
+		draw.rect(l, {s.pointer.x - 3 * scale, s.pointer.y - 3 * scale, 6 * scale, 6 * scale}, INK, 3 * scale)
 	}
 }
 
