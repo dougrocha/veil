@@ -1,0 +1,123 @@
+#+build linux
+package platform
+
+import "base:runtime"
+import "core:sys/linux"
+import "core:sys/posix"
+
+import wl "shared:odin-wayland"
+import "shared:odin-wayland/xdg"
+
+Platform :: struct {
+	display:    ^wl.display,
+	registry:   ^wl.registry,
+	compositor: ^wl.compositor,
+	wm_base:    ^xdg.wm_base,
+	wake_fd:    linux.Fd,
+	ctx:        runtime.Context,
+	windows:    [dynamic]^Window,
+}
+
+init :: proc(p: ^Platform) -> bool {
+	p.ctx = context
+	p.display = wl.display_connect(nil)
+	if p.display == nil do return false
+	wake_fd, err := linux.eventfd(0, {.CLOEXEC, .NONBLOCK})
+	if err != .NONE {
+		wl.display_disconnect(p.display)
+		return false
+	}
+	p.wake_fd = wake_fd
+	p.registry = wl.display_get_registry(p.display)
+	wl.registry_add_listener(p.registry, &registry_listener, p)
+	if wl.display_roundtrip(p.display) < 0 || p.compositor == nil || p.wm_base == nil {
+		shutdown(p)
+		return false
+	}
+	return true
+}
+
+shutdown :: proc(p: ^Platform) {
+	if p.display == nil do return
+	for len(p.windows) > 0 do window_destroy(p.windows[len(p.windows) - 1])
+	delete(p.windows)
+	if p.wm_base != nil do xdg.wm_base_destroy(p.wm_base)
+	if p.compositor != nil do wl.compositor_destroy(p.compositor)
+	wl.registry_destroy(p.registry)
+	wl.display_disconnect(p.display)
+	linux.close(p.wake_fd)
+	p^ = {}
+}
+
+// quit means the connection to the compositor is gone.
+pump :: proc(p: ^Platform) -> (quit: bool) {
+	for wl.display_prepare_read(p.display) != 0 {
+		if wl.display_dispatch_pending(p.display) < 0 do return true
+	}
+	socket := [1]linux.Poll_Fd{{fd = linux.Fd(wl.display_get_fd(p.display))}}
+	poll_display(p, socket[:], 0)
+	return wl.display_dispatch_pending(p.display) < 0
+}
+
+// Only reads: pump is what turns what arrived into events.
+wait :: proc(p: ^Platform, ms: u32) -> (woke: bool) {
+	// The Vulkan driver reads the same connection, so the intent to read comes before the poll.
+	if wl.display_prepare_read(p.display) != 0 do return true
+	fds := [2]linux.Poll_Fd{{fd = linux.Fd(wl.display_get_fd(p.display))}, {fd = p.wake_fd, events = {.IN}}}
+	ready := poll_display(p, fds[:], -1 if ms == max(u32) else i32(min(ms, u32(max(i32)))))
+	if fds[1].revents != {} {
+		count: [8]u8
+		linux.read(p.wake_fd, count[:])
+	}
+	return ready > 0
+}
+
+wake :: proc "contextless" (p: ^Platform) {
+	one := transmute([8]u8)u64(1)
+	linux.write(p.wake_fd, one[:])
+}
+
+// What follows prepare_read: flush, sleep up to ms on the socket (fds[0]) and the rest, then read or
+// cancel. A flush that stopped at a full socket also waits for room, or what is left could sleep as
+// long as the poll does.
+@(private = "file")
+poll_display :: proc(p: ^Platform, fds: []linux.Poll_Fd, ms: i32) -> (ready: i32) {
+	socket := &fds[0]
+	socket.events = {.IN}
+	if wl.display_flush(p.display) < 0 && posix.errno() == .EAGAIN do socket.events += {.OUT}
+	ready, _ = linux.poll(fds, ms)
+	if .OUT in socket.revents do wl.display_flush(p.display)
+	// An error or hangup is read too, so that libwayland records it.
+	if socket.revents - {.OUT} != {} do wl.display_read_events(p.display)
+	else do wl.display_cancel_read(p.display)
+	return
+}
+
+@(private = "file")
+bind :: proc "contextless" (registry: ^wl.registry, name: u32, interface: ^wl.interface, version: u32) -> rawptr {
+	return wl.registry_bind(registry, name, interface, min(version, u32(interface.version)))
+}
+
+// libwayland aborts on an event whose listener proc is nil, so every listener sets them all.
+@(private)
+registry_listener := wl.registry_listener {
+	global = proc "c" (data: rawptr, registry: ^wl.registry, name: u32, interface: cstring, version: u32) {
+		p := (^Platform)(data)
+		context = p.ctx
+		switch string(interface) {
+		case "wl_compositor":
+			p.compositor = (^wl.compositor)(bind(registry, name, &wl.compositor_interface, version))
+		case "xdg_wm_base":
+			p.wm_base = (^xdg.wm_base)(bind(registry, name, &xdg.wm_base_interface, version))
+			xdg.wm_base_add_listener(p.wm_base, &wm_base_listener, p)
+		}
+	},
+	global_remove = proc "c" (data: rawptr, registry: ^wl.registry, name: u32) {},
+}
+
+@(private)
+wm_base_listener := xdg.wm_base_listener {
+	ping = proc "c" (data: rawptr, wm_base: ^xdg.wm_base, serial: u32) {
+		xdg.wm_base_pong(wm_base, serial)
+	},
+}

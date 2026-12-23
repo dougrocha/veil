@@ -1,4 +1,4 @@
-#+build windows
+#+build linux, windows
 package platform
 
 import "../input"
@@ -29,7 +29,10 @@ window_present :: proc(
 	gpu: G,
 	swapchain: S,
 	cmd: C,
-) -> (presented: bool) {
+) -> (
+	presented: bool,
+) {
+	when ODIN_OS == .Linux do frame_request(w) // the present is what commits the request
 	presented = end(gpu, swapchain, cmd)
 	if presented do window_presented(w)
 	return
