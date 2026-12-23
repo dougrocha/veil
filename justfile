@@ -156,6 +156,12 @@ frame-checks: prepare
     odin build tools/frame_checks {{build_flags}} -out:build/frame-checks
     ./build/frame-checks
 
+# Check the 2D renderer off-screen on this computer's GPU; PNGs go to build/probe_draw. Linux only.
+probe-draw *args: vma
+    mkdir -p build
+    odin build tools/probe_draw {{check_flags}} -o:speed -vet-unused -vet-packages:main -out:build/probe_draw.bin
+    ./build/probe_draw.bin {{args}}
+
 # Regenerate the Wayland bindings in shared/odin-wayland from its protocols/*.xml. Linux only.
 wayland out="shared/odin-wayland":
     #!/usr/bin/env bash
