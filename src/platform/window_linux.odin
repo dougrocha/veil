@@ -6,31 +6,39 @@ import "core:path/filepath"
 import "core:strings"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
 
 import "../input"
 
 Window :: struct {
-	surface:     ^wl.surface,
-	client:      [2]i32,
-	scale:       f32,
-	visible:     bool,
-	minimized:   bool, // Wayland never says
-	maximized:   bool,
-	suspended:   bool, // the compositor isn't showing the window; it doesn't say so under a fullscreen window
-	damaged:     bool,
-	using queue: Event_Queue,
-	taken:       Event_Queue, // what the current frame holds
-	platform:    ^Platform,
-	xdg_surface: ^xdg.surface,
-	toplevel:    ^xdg.toplevel,
-	frame:       ^wl.callback, // asked for and not answered
-	waiting:     bool, // a present has committed the request
-	configured:  bool,
-	floating:    [2]i32, // the size to use when the compositor leaves it to us
-	next:        Toplevel_State, // collected until xdg_surface.configure
-	pointer:     [2]f32,
-	clicks:      Click_Tracker,
+	surface:            ^wl.surface,
+	client:             [2]i32, // in pixels
+	scale:              f32,
+	visible:            bool,
+	minimized:          bool, // Wayland never says
+	maximized:          bool,
+	suspended:          bool, // the compositor isn't showing the window; it doesn't say so under a fullscreen window
+	damaged:            bool,
+	using queue:        Event_Queue,
+	taken:              Event_Queue, // what the current frame holds
+	platform:           ^Platform,
+	xdg_surface:        ^xdg.surface,
+	toplevel:           ^xdg.toplevel,
+	frame:              ^wl.callback, // asked for and not answered
+	waiting:            bool, // a present has committed the request
+	configured:         bool,
+	logical:            [2]i32, // the size the compositor knows; client is this times scale
+	floating:           [2]i32, // the logical size to use when the compositor leaves it to us
+	next:               Toplevel_State, // collected until xdg_surface.configure
+	viewport:           ^wp.viewport, // nil when the scale can only be a whole number
+	fractional:         ^wp.fractional_scale_v1,
+	preferred_fraction: i32, // in 120ths, 0 until the compositor says
+	preferred_scale:    i32, // a whole number, 0 until the compositor says
+	destination:        [2]i32, // the viewport size the surface was last told
+	buffer_scale:       i32, // the buffer scale the surface was last told
+	pointer:            [2]f32,
+	clicks:             Click_Tracker,
 }
 
 @(private)
@@ -44,7 +52,6 @@ Toplevel_State :: struct {
 window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	w := new(Window)
 	w.platform = p
-	w.scale = 1
 	w.floating = desc.size
 	if !event_queue_init(&w.queue) || !event_queue_init(&w.taken) {
 		window_free(w)
@@ -52,6 +59,7 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	}
 
 	w.surface = wl.compositor_create_surface(p.compositor)
+	window_scale_init(w)
 	w.xdg_surface = xdg.wm_base_get_xdg_surface(p.wm_base, w.surface)
 	xdg.surface_add_listener(w.xdg_surface, &xdg_surface_listener, w)
 	w.toplevel = xdg.surface_get_toplevel(w.xdg_surface)
@@ -84,6 +92,7 @@ window_destroy :: proc(w: ^Window) {
 	if w.frame != nil do wl.callback_destroy(w.frame)
 	xdg.toplevel_destroy(w.toplevel)
 	xdg.surface_destroy(w.xdg_surface)
+	window_scale_destroy(w)
 	wl.surface_destroy(w.surface)
 	wl.display_flush(p.display)
 	window_free(w)
@@ -121,17 +130,14 @@ window_presented :: proc(w: ^Window) {
 	w.waiting = true
 }
 
-@(private = "file")
+@(private)
 window_configure :: proc(w: ^Window, next: Toplevel_State) {
 	size := next.size
 	if size.x <= 0 do size.x = w.floating.x
 	if size.y <= 0 do size.y = w.floating.y
 	if !next.maximized && !next.fullscreen do w.floating = size
-	if size != w.client || next.maximized != w.maximized {
-		w.client = size
-		w.maximized = next.maximized
-		event_push(w, input.Resize_Event{size = size, maximized = next.maximized})
-	}
+	w.logical = size
+	window_update(w, next.maximized)
 	w.suspended = next.suspended
 	// The next frame also commits the ack. A window that stopped being shown needs no frame.
 	if !next.suspended do w.damaged = true

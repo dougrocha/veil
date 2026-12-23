@@ -11,7 +11,10 @@ import "core:thread"
 import "core:time"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
+
+import "../input"
 
 // A window whose compositor never answers: the test reads its requests, and answers itself.
 @(private = "file")
@@ -22,8 +25,9 @@ Lone_Window :: struct {
 	peer:         linux.Fd,
 }
 
+// With fractional, the compositor offers wp_viewporter and wp_fractional_scale_manager_v1.
 @(private = "file")
-lone_window_init :: proc(l: ^Lone_Window) {
+lone_window_init :: proc(l: ^Lone_Window, fractional := false) {
 	ends: [2]linux.Fd
 	linux.socketpair(.UNIX, .STREAM, {}, &ends)
 	l.peer = ends[1]
@@ -31,8 +35,13 @@ lone_window_init :: proc(l: ^Lone_Window) {
 	l.system.display = wl.display_connect_to_fd(i32(ends[0]))
 	l.registry = wl.display_get_registry(l.system.display)
 	l.system.compositor = (^wl.compositor)(wl.registry_bind(l.registry, 1, &wl.compositor_interface, 1))
+	if fractional {
+		registry_listener.global(&l.system, l.registry, 2, "wp_viewporter", 1)
+		registry_listener.global(&l.system, l.registry, 3, "wp_fractional_scale_manager_v1", 1)
+	}
 	l.surface = wl.compositor_create_surface(l.system.compositor)
 	l.platform = &l.system
+	window_scale_init(l)
 	l.visible = true
 	event_queue_init(&l.queue)
 	event_queue_init(&l.taken)
@@ -42,7 +51,10 @@ lone_window_init :: proc(l: ^Lone_Window) {
 @(private = "file")
 lone_window_destroy :: proc(l: ^Lone_Window) {
 	if l.frame != nil do wl.callback_destroy(l.frame)
+	window_scale_destroy(l)
 	wl.surface_destroy(l.surface)
+	if l.system.viewporter != nil do wp.viewporter_destroy(l.system.viewporter)
+	if l.system.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(l.system.fractional_scales)
 	wl.compositor_destroy(l.system.compositor)
 	wl.registry_destroy(l.registry)
 	wl.display_disconnect(l.system.display)
@@ -51,17 +63,41 @@ lone_window_destroy :: proc(l: ^Lone_Window) {
 	event_queue_destroy(&l.taken)
 }
 
+@(private = "file")
+Request :: struct {
+	object: u32,
+	opcode: u32,
+	args:   []i32,
+}
+
+// What was sent since the last call.
+@(private = "file")
+lone_window_sent :: proc(l: ^Lone_Window) -> []Request {
+	wl.display_flush(l.system.display)
+	words := make([]u32, 256, context.temp_allocator)
+	size, _ := linux.recv(l.peer, ([^]u8)(raw_data(words))[:len(words) * size_of(u32)], {.DONTWAIT})
+	requests := make([dynamic]Request, context.temp_allocator)
+	for at := 0; at < size / size_of(u32); {
+		length := int(words[at + 1] >> 16) / size_of(u32)
+		args := transmute([]i32)words[at + 2:at + length]
+		append(&requests, Request{object = words[at], opcode = words[at + 1] & 0xFFFF, args = args})
+		at += length
+	}
+	return requests[:]
+}
+
 // The opcodes sent since the last call. After init only the surface sends any.
 @(private = "file")
 lone_window_requests :: proc(l: ^Lone_Window) -> []u32 {
-	wl.display_flush(l.system.display)
-	words: [256]u32
-	size, _ := linux.recv(l.peer, ([^]u8)(&words)[:size_of(words)], {.DONTWAIT})
-	opcodes := make([dynamic]u32, context.temp_allocator)
-	for at := 0; at < size / size_of(u32); at += int(words[at + 1] >> 16) / size_of(u32) {
-		append(&opcodes, words[at + 1] & 0xFFFF)
-	}
-	return opcodes[:]
+	sent := lone_window_sent(l)
+	opcodes := make([]u32, len(sent), context.temp_allocator)
+	for request, i in sent do opcodes[i] = request.opcode
+	return opcodes
+}
+
+@(private = "file")
+is_request :: proc(r: Request, object: rawptr, opcode: u32, args: ..i32) -> bool {
+	return r.object == wl.proxy_get_id((^wl.proxy)(object)) && r.opcode == opcode && slice.equal(r.args, args)
 }
 
 @(private = "file")
@@ -115,6 +151,83 @@ a_failed_present_is_not_waited_for :: proc(t: ^testing.T) {
 	testing.expectf(t, asked_once, "both presents share one callback request: %v", requests)
 }
 
+// A new scale is reported before the size that follows from it.
+@(private = "file")
+expect_rescaled :: proc(t: ^testing.T, events: []input.Event, scale: f32, dpi: u32, size: [2]i32) {
+	if !testing.expectf(t, len(events) == 2, "want a scale and a size: %v", events) do return
+	testing.expect_value(t, events[0].(input.Scale_Event), input.Scale_Event{dpi = dpi, scale = scale})
+	testing.expect_value(t, events[1].(input.Resize_Event), input.Resize_Event{size = size})
+}
+
+@(test)
+a_fractional_scale_draws_every_pixel_the_window_covers :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l, fractional = true)
+	defer lone_window_destroy(&l)
+	window_configure(&l, {size = {101, 51}})
+	window_show(&l, false)
+	_, _ = window_begin_frame(&l)
+
+	surface_listener.preferred_buffer_scale(&l.window, l.surface, 2) // sent along with the fraction
+	fractional_scale_listener.preferred_scale(&l.window, l.fractional, 180)
+	events, _ := window_begin_frame(&l)
+	expect_rescaled(t, events, 1.5, 144, {152, 77}) // 151.5 by 76.5, halves rounded up
+	testing.expect_value(t, l.client, [2]i32{152, 77})
+
+	lone_window_sent(&l)
+	testing.expect(t, lone_window_present(&l, true))
+	sent := lone_window_sent(&l)
+	mapped := false
+	for request in sent[:len(sent) - 1] {
+		if is_request(request, l.viewport, wp.VIEWPORT_SET_DESTINATION, 101, 51) do mapped = true
+	}
+	last := sent[len(sent) - 1]
+	testing.expectf(
+		t,
+		mapped && is_request(last, l.surface, wl.SURFACE_COMMIT),
+		"the present has to commit the viewport's size: %v",
+		sent,
+	)
+}
+
+@(test)
+a_whole_scale_is_told_to_the_surface_with_the_buffer :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	window_configure(&l, {size = {100, 50}})
+	window_show(&l, false)
+	l.system.hovered = &l.window
+	pointer_listener.motion(&l.system, nil, 0, 10 * 256, 20 * 256)
+	_, _ = window_begin_frame(&l)
+
+	surface_listener.preferred_buffer_scale(&l.window, l.surface, 2)
+	events, _ := window_begin_frame(&l)
+	expect_rescaled(t, events, 2, 192, {200, 100})
+
+	// The pointer is in pixels too, before and after it next moves.
+	pointer_listener.button(&l.system, nil, 0, 0, 0x110, .pressed)
+	pointer_listener.motion(&l.system, nil, 0, 11 * 256, 20 * 256)
+	events, _ = window_begin_frame(&l)
+	if testing.expect_value(t, len(events), 2) {
+		testing.expect_value(t, events[0].(input.Mouse_Event).pos, [2]f32{20, 40})
+		testing.expect_value(t, events[1].(input.Mouse_Move).pos, [2]f32{22, 40})
+	}
+
+	// Not before the present: the surface may still get a buffer of the old, odd size.
+	testing.expect_value(t, len(lone_window_sent(&l)), 0)
+	testing.expect(t, lone_window_present(&l, true))
+	sent := lone_window_sent(&l)
+	testing.expectf(
+		t,
+		len(sent) == 3 &&
+		is_request(sent[1], l.surface, wl.SURFACE_SET_BUFFER_SCALE, 2) &&
+		is_request(sent[2], l.surface, wl.SURFACE_COMMIT),
+		"want the frame request, the scale, then the commit: %v",
+		sent,
+	)
+}
+
 // libwayland aborts on an event whose listener proc is nil, and a system update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
@@ -129,6 +242,8 @@ listeners_set_every_proc :: proc(t: ^testing.T) {
 		{xdg_surface_listener, xdg.surface_interface, WM_BASE_VERSION},
 		{toplevel_listener, xdg.toplevel_interface, WM_BASE_VERSION},
 		{frame_listener, wl.callback_interface, 1},
+		{surface_listener, wl.surface_interface, COMPOSITOR_VERSION},
+		{fractional_scale_listener, wp.fractional_scale_v1_interface, FRACTIONAL_SCALE_VERSION},
 		{seat_listener, wl.seat_interface, SEAT_VERSION},
 		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
 	}
