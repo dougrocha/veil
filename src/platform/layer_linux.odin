@@ -24,7 +24,7 @@ Overlay_Error :: enum {
 //
 // It is shown, drawn and destroyed like any window. When its output goes away it gets a Close_Event
 // and can't be drawn from then on: destroy its swapchain and Vulkan surface, then the window.
-// Like window_create it dispatches events, which can change p.outputs: loop over those by index.
+// It dispatches events, so p.outputs can change under a loop: compare them with your windows on every turn.
 window_create_overlay :: proc(p: ^Platform, output: u32, namespace: string) -> (w: ^Window, err: Overlay_Error) {
 	if p.layer_shell == nil do return nil, .No_Layer_Shell
 	target := output_find(p, output)

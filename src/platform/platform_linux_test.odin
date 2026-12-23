@@ -442,7 +442,6 @@ an_overlay_covers_its_output_on_top_with_the_keyboard :: proc(t: ^testing.T) {
 
 	w, err := overlay_answered(&l, 7, LAYER_CONFIGURE, {31, 1280, 800})
 	if !testing.expect_value(t, err, Overlay_Error.None) do return
-	defer window_destroy(w)
 	testing.expect_value(t, w.client, [2]i32{1280, 800})
 
 	sent := lone_window_sent(&l)
@@ -475,18 +474,36 @@ an_overlay_covers_its_output_on_top_with_the_keyboard :: proc(t: ^testing.T) {
 	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_ANCHOR, 15)
 	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_EXCLUSIVE_ZONE, -1)
 	expect_before_commit(t, sent, w, w.layer, wlr.LAYER_SURFACE_V1_SET_KEYBOARD_INTERACTIVITY, 1)
-	opaque := false
+	surface := wl.proxy_get_id((^wl.proxy)(w.surface))
+	region: u32
 	for r in sent {
-		if r.object == wl.proxy_get_id((^wl.proxy)(w.surface)) && r.opcode == wl.SURFACE_SET_OPAQUE_REGION {
-			opaque = r.args[0] != 0
-		}
+		if r.object == surface && r.opcode == wl.SURFACE_SET_OPAQUE_REGION do region = u32(r.args[0])
 	}
-	testing.expectf(t, opaque, "no opaque region: %v", sent)
+	covered := false
+	for r in sent {
+		if r.object != region || r.opcode != wl.REGION_ADD || len(r.args) != 4 do continue
+		x, y, width, height := i64(r.args[0]), i64(r.args[1]), i64(r.args[2]), i64(r.args[3])
+		covered |= x <= 0 && y <= 0 && x + width >= 1280 && y + height >= 800
+	}
+	testing.expectf(t, covered, "the opaque region doesn't cover the surface: %v", sent)
 	acked := false
 	for r in sent {
 		if is_request(r, w.layer, wlr.LAYER_SURFACE_V1_ACK_CONFIGURE, 31) do acked = true
 	}
 	testing.expectf(t, acked, "the configure wasn't acknowledged: %v", sent)
+
+	// Destroying the surface while it still has its role is a protocol error.
+	layer := wl.proxy_get_id((^wl.proxy)(w.layer))
+	window_destroy(w)
+	role_gone := false
+	for r in lone_window_sent(&l) {
+		if r.object == layer && r.opcode == wlr.LAYER_SURFACE_V1_DESTROY do role_gone = true
+		if r.object == surface && r.opcode == wl.SURFACE_DESTROY {
+			testing.expect(t, role_gone, "the surface was destroyed with its layer surface still there")
+			return
+		}
+	}
+	testing.expect(t, false, "the surface wasn't destroyed")
 }
 
 // Presenting to a layer surface whose output is gone blocks for good.
