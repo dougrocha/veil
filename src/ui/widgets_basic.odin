@@ -490,7 +490,7 @@ keycap :: proc(c: ^Context, combo: input.Key_Combo) -> ^Box {
 		.Ctrl  = "Ctrl",
 		.Shift = "Shift",
 		.Alt   = "Alt",
-		.Win   = "Win",
+		.Win   = input.WIN_NAME,
 	}
 	for mod in ([?]input.Mod{.Ctrl, .Alt, .Shift, .Win}) {
 		if mod in combo.mods do keycap_text(c, MOD_NAMES[mod])
