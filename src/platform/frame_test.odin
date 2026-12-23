@@ -1,4 +1,4 @@
-#+build windows
+#+build linux, windows
 package platform
 
 import "core:testing"

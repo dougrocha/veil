@@ -1,0 +1,185 @@
+#+build linux
+package platform
+
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+
+import wl "shared:odin-wayland"
+import "shared:odin-wayland/xdg"
+
+import "../input"
+
+Window :: struct {
+	surface:     ^wl.surface,
+	client:      [2]i32,
+	scale:       f32,
+	visible:     bool,
+	minimized:   bool, // Wayland never says
+	maximized:   bool,
+	suspended:   bool, // the compositor isn't showing the window; it doesn't say so under a fullscreen window
+	damaged:     bool,
+	using queue: Event_Queue,
+	taken:       Event_Queue, // what the current frame holds
+	platform:    ^Platform,
+	xdg_surface: ^xdg.surface,
+	toplevel:    ^xdg.toplevel,
+	frame:       ^wl.callback, // asked for and not answered
+	waiting:     bool, // a present has committed the request
+	configured:  bool,
+	floating:    [2]i32, // the size to use when the compositor leaves it to us
+	next:        Toplevel_State, // collected until xdg_surface.configure
+}
+
+@(private)
+Toplevel_State :: struct {
+	size:       [2]i32,
+	maximized:  bool,
+	fullscreen: bool,
+	suspended:  bool,
+}
+
+window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
+	w := new(Window)
+	w.platform = p
+	w.scale = 1
+	w.floating = desc.size
+	if !event_queue_init(&w.queue) || !event_queue_init(&w.taken) {
+		window_free(w)
+		return nil
+	}
+
+	w.surface = wl.compositor_create_surface(p.compositor)
+	w.xdg_surface = xdg.wm_base_get_xdg_surface(p.wm_base, w.surface)
+	xdg.surface_add_listener(w.xdg_surface, &xdg_surface_listener, w)
+	w.toplevel = xdg.surface_get_toplevel(w.xdg_surface)
+	xdg.toplevel_add_listener(w.toplevel, &toplevel_listener, w)
+	xdg.toplevel_set_title(w.toplevel, strings.clone_to_cstring(desc.title, context.temp_allocator))
+	app_id := strings.clone_to_cstring(filepath.base(os.args[0]), context.temp_allocator)
+	xdg.toplevel_set_app_id(w.toplevel, app_id)
+	xdg.toplevel_set_min_size(w.toplevel, desc.min_size.x, desc.min_size.y)
+	wl.surface_commit(w.surface)
+	append(&p.windows, w)
+
+	for !w.configured {
+		if wl.display_dispatch(p.display) < 0 {
+			window_destroy(w)
+			return nil
+		}
+	}
+	return w
+}
+
+window_destroy :: proc(w: ^Window) {
+	p := w.platform
+	for other, i in p.windows {
+		if other == w {
+			ordered_remove(&p.windows, i)
+			break
+		}
+	}
+	if w.frame != nil do wl.callback_destroy(w.frame)
+	xdg.toplevel_destroy(w.toplevel)
+	xdg.surface_destroy(w.xdg_surface)
+	wl.surface_destroy(w.surface)
+	wl.display_flush(p.display)
+	window_free(w)
+}
+
+@(private = "file")
+window_free :: proc(w: ^Window) {
+	event_queue_destroy(&w.queue)
+	event_queue_destroy(&w.taken)
+	free(w)
+}
+
+// The surface appears with its first buffer, and Wayland has no way to ask for focus.
+window_show :: proc(w: ^Window, activate: bool) {
+	w.visible = true
+	w.damaged = true
+}
+
+// False from a present until the compositor asks for the next frame. A second frame before that
+// blocks in vkAcquireNextImageKHR for as long as the window is hidden.
+window_can_draw :: proc(w: ^Window) -> bool {
+	return w.visible && !w.waiting
+}
+
+// A present that failed leaves its request on the surface for the next one.
+@(private)
+frame_request :: proc(w: ^Window) {
+	if w.frame != nil do return
+	w.frame = wl.surface_frame(w.surface)
+	wl.callback_add_listener(w.frame, &frame_listener, w)
+}
+
+@(private)
+window_presented :: proc(w: ^Window) {
+	w.waiting = true
+}
+
+@(private = "file")
+window_configure :: proc(w: ^Window, next: Toplevel_State) {
+	size := next.size
+	if size.x <= 0 do size.x = w.floating.x
+	if size.y <= 0 do size.y = w.floating.y
+	if !next.maximized && !next.fullscreen do w.floating = size
+	if size != w.client || next.maximized != w.maximized {
+		w.client = size
+		w.maximized = next.maximized
+		event_push(w, input.Resize_Event{size = size, maximized = next.maximized})
+	}
+	w.suspended = next.suspended
+	// The next frame also commits the ack. A window that stopped being shown needs no frame.
+	if !next.suspended do w.damaged = true
+	w.configured = true
+}
+
+@(private)
+frame_listener := wl.callback_listener {
+	done = proc "c" (data: rawptr, callback: ^wl.callback, time_ms: u32) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		wl.callback_destroy(callback)
+		w.frame = nil
+		w.waiting = false
+	},
+}
+
+@(private)
+xdg_surface_listener := xdg.surface_listener {
+	configure = proc "c" (data: rawptr, surface: ^xdg.surface, serial: u32) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		xdg.surface_ack_configure(surface, serial)
+		window_configure(w, w.next)
+	},
+}
+
+@(private)
+toplevel_listener := xdg.toplevel_listener {
+	configure = proc "c" (data: rawptr, toplevel: ^xdg.toplevel, width, height: i32, states: ^wl.array) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		w.next = {
+			size = {width, height},
+		}
+		for state in ([^]xdg.toplevel_state)(states.data)[:states.size / size_of(xdg.toplevel_state)] {
+			#partial switch state {
+			case .maximized:
+				w.next.maximized = true
+			case .fullscreen:
+				w.next.fullscreen = true
+			case .suspended:
+				w.next.suspended = true
+			}
+		}
+	},
+	close = proc "c" (data: rawptr, toplevel: ^xdg.toplevel) {
+		w := (^Window)(data)
+		context = w.platform.ctx
+		event_push(w, input.Close_Event{})
+	},
+	configure_bounds = proc "c" (data: rawptr, toplevel: ^xdg.toplevel, width, height: i32) {},
+	wm_capabilities = proc "c" (data: rawptr, toplevel: ^xdg.toplevel, capabilities: ^wl.array) {},
+}
