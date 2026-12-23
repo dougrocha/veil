@@ -29,6 +29,8 @@ Window :: struct {
 	configured:  bool,
 	floating:    [2]i32, // the size to use when the compositor leaves it to us
 	next:        Toplevel_State, // collected until xdg_surface.configure
+	pointer:     [2]f32,
+	clicks:      Click_Tracker,
 }
 
 @(private)
@@ -78,6 +80,7 @@ window_destroy :: proc(w: ^Window) {
 			break
 		}
 	}
+	if p.hovered == w do p.hovered = nil
 	if w.frame != nil do wl.callback_destroy(w.frame)
 	xdg.toplevel_destroy(w.toplevel)
 	xdg.surface_destroy(w.xdg_surface)
