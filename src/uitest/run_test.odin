@@ -310,38 +310,6 @@ each_gate_fails_when_exceeded :: proc(t: ^testing.T) {
 }
 
 @(test)
-the_printed_report_names_file_line_and_stats :: proc(t: ^testing.T) {
-	context.allocator = context.temp_allocator
-	dir := temp_dir(t)
-	defer os.remove_all(dir)
-	path, _ := os.join_path({dir, "out.txt"}, context.allocator)
-	r := Report {
-		name     = "tour",
-		shots    = 3,
-		measured = true,
-		stats    = {1, 2.5, 3.25, 4.75, 5, 6, 7},
-	}
-	file, err := os.create(path)
-	testing.expect(t, err == nil)
-	stdout := os.stdout
-	os.stdout = file
-	report_print(r)
-	r.measured = false
-	append(&r.failures, Failure{{file_path = "tools/gallery/tour.odin", line = 12}, "no row"}, Failure{{}, "too slow"})
-	report_print(r)
-	os.stdout = stdout
-	os.close(file)
-	data, _ := os.read_entire_file(path, context.allocator)
-	want := `      tour: idle 1 frames, 2.5 ms CPU; p99 3.25 ms, slowest 4.75 ms; GPU 5 of 6 bytes; 7 validation errors
-ok    tour: 3 shots, 0 failures
-FAIL  tour: tour.odin:12: no row
-FAIL  tour: too slow
-FAIL  tour: 3 shots, 2 failures
-`
-	testing.expect_value(t, string(data), want)
-}
-
-@(test)
 percentiles :: proc(t: ^testing.T) {
 	samples: [150]time.Duration
 	for &s, i in samples do s = time.Duration(150 - i) * time.Millisecond

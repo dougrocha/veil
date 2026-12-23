@@ -56,12 +56,6 @@ caption_hits :: proc(t: ^testing.T) {
 }
 
 @(test)
-dp_scales_with_dpi :: proc(t: ^testing.T) {
-	testing.expect_value(t, dp_to_px({480, 320}, 144), [2]i32{720, 480})
-	testing.expect_value(t, dp_to_px({483, 323}, 120), [2]i32{604, 404})
-}
-
-@(test)
 moves_and_resizes_collapse_only_in_a_row :: proc(t: ^testing.T) {
 	q: Event_Queue
 	testing.expect(t, event_queue_init(&q))

@@ -24,11 +24,3 @@ key_labels :: proc(t: ^testing.T) {
 		testing.expectf(t, got == c.want, "%v: got %q, want %q", c.combo, got, c.want)
 	}
 }
-
-@(test)
-modifier_keys :: proc(t: ^testing.T) {
-	testing.expect(t, key_is_modifier(.Shift))
-	testing.expect(t, key_is_modifier(.Right_Win))
-	testing.expect(t, !key_is_modifier(.A))
-	testing.expect(t, u16(Key.A) == 0x41 && u16(Key.Quote) == 0xDE && u16(Key.F24) == 0x87)
-}

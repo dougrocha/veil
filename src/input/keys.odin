@@ -120,6 +120,9 @@ Key :: enum u16 {
 	Quote        = 0xDE,
 }
 
+// The values are Windows' virtual-key codes.
+#assert(u16(Key.A) == 0x41 && u16(Key.Quote) == 0xDE && u16(Key.F24) == 0x87)
+
 Key_Combo :: struct {
 	key:  Key,
 	mods: Mods,

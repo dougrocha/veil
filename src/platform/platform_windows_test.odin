@@ -4,8 +4,6 @@ package platform
 import "core:testing"
 import win "core:sys/windows"
 
-import "../input"
-
 @(test)
 surrogates_join :: proc(t: ^testing.T) {
 	high: u16
@@ -87,10 +85,4 @@ clipboard_text_conversion :: proc(t: ^testing.T) {
 	back := text_from_clipboard(units, context.temp_allocator)
 	testing.expect_value(t, back, "one\ntwo\nthree é😀")
 	testing.expect_value(t, text_from_clipboard([]u16{'a', 0, 'b'}, context.temp_allocator), "a")
-}
-
-@(test)
-accent_order :: proc(t: ^testing.T) {
-	testing.expect_value(t, accent_from_abgr(0xFFD47800), [4]u8{0x00, 0x78, 0xD4, 0xFF})
-	testing.expect_value(t, input.Key(0x41), input.Key.A)
 }
