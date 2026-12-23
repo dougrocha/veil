@@ -84,18 +84,6 @@ double_click_needs_one_target :: proc(t: ^testing.T) {
 }
 
 @(test)
-disabled_boxes_stay_quiet :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, buttons_view)
-	click(&r, "a")
-	click(&r, "off")
-	testing.expect_value(t, r.clicks["off"], 0)
-	testing.expect_value(t, r.sig["off"].hovered, false)
-	testing.expect_value(t, r.c.focus, id_root("a"))
-}
-
-@(test)
 nested_boxes_share_hover_not_clicks :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)

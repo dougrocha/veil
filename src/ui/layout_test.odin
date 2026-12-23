@@ -53,21 +53,6 @@ column_fits_content :: proc(t: ^testing.T) {
 	expect_rect(t, at(&r, "button"), {102, 52, 30, 28})
 }
 
-@(test)
-fill_respects_bounds :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, proc(r: ^Rig) {
-		row(&r.c, id_root("row"), {width = fill(), height = dip(10)})
-		block(r, "narrow", fill(1, 0, 50), fill())
-		block(r, "wide", fill(1, 250), fill())
-		block(r, "rest", fill(), fill())
-	})
-	testing.expect_value(t, at(&r, "narrow").w, 50)
-	testing.expect_value(t, at(&r, "wide").w, 250)
-	testing.expect_value(t, at(&r, "rest").w, 100)
-}
-
 @(private = "file")
 Fill_Case :: struct {
 	width:   f32,
@@ -78,13 +63,29 @@ Fill_Case :: struct {
 }
 
 @(private = "file")
-fill_cases :: proc() -> [4]Fill_Case {
+fill_cases :: proc() -> [5]Fill_Case {
 	return {
 		{width = 300, sizes = {0 = fill(1, 0, 120), 1 = fill(1, 200)}, expect = {100, 200, 0}},
 		{width = 300, sizes = {0 = fill(1, 160), 1 = fill(1, 0, 20)}, expect = {280, 20, 0}},
 		{width = 600, sizes = {fill(3, 0, 240), fill(1, 250), fill(2, 150)}, expect = {200, 250, 150}},
+		{width = 400, sizes = {fill(1, 0, 50), fill(1, 250), fill()}, expect = {50, 250, 100}},
 		{300, {.Scroll_X}, {0 = fill(1, 0, 120), 1 = fill()}, {0, 200, 0}, {100, 200, 0}},
 	}
+}
+
+@(test)
+a_fill_minimum_takes_its_room_from_what_can_shrink :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		row(&r.c, id_root("row"), {width = dip(300), height = dip(20)})
+		name := box(&r.c, id_root("name"))
+		label := "a very long image name that does not fit.png"
+		box_text(&r.c, name, label, r.theme.text[.Body], r.theme.colors.text, {trim = .Ellipsis})
+		block(r, "rest", fill(1, 250), fill())
+	})
+	testing.expect_value(t, at(&r, "name").w, 50)
+	testing.expect_value(t, at(&r, "rest").w, 250)
 }
 
 @(test)

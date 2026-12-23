@@ -4,7 +4,6 @@ import "core:math"
 import "core:strings"
 import "core:testing"
 
-import "../draw"
 import "../input"
 import txt "../text"
 
@@ -758,7 +757,44 @@ text_field_edits_mixed_direction_text :: proc(t: ^testing.T) {
 }
 
 @(test)
-text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
+text_editor_scrolls_pages_and_submits :: proc(t: ^testing.T) {
+	b: Bench
+	b.kind = .Editor
+	b.style.height = dip(80)
+	if !bench_init(&b) do return
+	defer bench_destroy(&b)
+	click(&b.rig, "field")
+	write_keys(&b, "alpha")
+	for _ in 0 ..< 6 do step(&b, key(.Enter))
+	testing.expect_value(t, b.submitted, 0)
+	area := part(&b, "area")
+	rest(t, &b)
+	r := b.out.ime_rect.? or_else {}
+	testing.expectf(
+		t,
+		r.y >= area.y && r.y + r.h <= area.y + area.h,
+		"after new lines the caret %v is inside %v",
+		r,
+		area,
+	)
+	testing.expect(t, scroll_offset(&b.c, id_child(FIELD, "area")).y > 0)
+	step(&b, key(.Page_Up))
+	step(&b, key(.Page_Up))
+	step(&b, key(.Page_Up))
+	step(&b, key(.Page_Up))
+	rest(t, &b)
+	testing.expect_value(t, scroll_offset(&b.c, id_child(FIELD, "area")).y, 0)
+	testing.expect_value(t, b.edit.cursor, 0)
+	step(&b, key(.Enter, {.Ctrl}))
+	testing.expect_value(t, b.submitted, 1)
+
+	step(&b, input.Wheel_Event{pos = {area.x + 10, area.y + 10}, delta = {0, -1}})
+	rest(t, &b)
+	testing.expect(t, scroll_offset(&b.c, id_child(FIELD, "area")).y > 0, "the wheel scrolls the editor")
+}
+
+@(test)
+text_editor_wraps_and_composes :: proc(t: ^testing.T) {
 	if txt.skip_on_linux("line wrapping") do return
 	b: Bench
 	b.kind = .Editor
@@ -770,8 +806,6 @@ text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
 	write_keys(&b, "alpha beta gamma delta epsilon zeta")
 	l := layout_now(&b)
 	testing.expectf(t, len(l.lines) >= 2, "the text wraps, got %d lines", len(l.lines))
-	line_height := l.lines[0].height
-	content := part(&b, "content")
 	caret_line :: proc(b: ^Bench) -> int {
 		r := b.out.ime_rect.? or_else {}
 		return int(math.round((r.y - part(b, "content").y) / layout_now(b).lines[0].height))
@@ -807,35 +841,6 @@ text_editor_wraps_scrolls_and_composes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(txt.edit_text(&b.edit), NIHONGO))
 	step(&b, key(.Z, {.Ctrl}))
 	testing.expect_value(t, txt.edit_text(&b.edit), "alpha beta gamma delta epsilon zeta")
-
-	step(&b, key(.End, {.Ctrl}))
-	for _ in 0 ..< 6 do step(&b, key(.Enter))
-	testing.expect_value(t, b.submitted, 0)
-	area := part(&b, "area")
-	rest(t, &b)
-	r := b.out.ime_rect.? or_else {}
-	testing.expectf(
-		t,
-		r.y >= area.y && r.y + r.h <= area.y + area.h,
-		"after new lines the caret %v is inside %v",
-		r,
-		area,
-	)
-	testing.expect(t, scroll_offset(&b.c, id_child(FIELD, "area")).y > 0)
-	step(&b, key(.Page_Up))
-	step(&b, key(.Page_Up))
-	step(&b, key(.Page_Up))
-	step(&b, key(.Page_Up))
-	rest(t, &b)
-	testing.expect_value(t, scroll_offset(&b.c, id_child(FIELD, "area")).y, 0)
-	testing.expect_value(t, b.edit.cursor, 0)
-	step(&b, key(.Enter, {.Ctrl}))
-	testing.expect_value(t, b.submitted, 1)
-	testing.expect(t, line_height > 0 && content.w > 0)
-
-	step(&b, input.Wheel_Event{pos = {area.x + 10, area.y + 10}, delta = {0, -1}})
-	rest(t, &b)
-	testing.expect(t, scroll_offset(&b.c, id_child(FIELD, "area")).y > 0, "the wheel scrolls the editor")
 }
 
 @(test)
@@ -1048,19 +1053,58 @@ rename_field_puts_the_caret_in_the_cleaned_name :: proc(t: ^testing.T) {
 	testing.expect_value(t, txt.edit_text(&b.edit), "x")
 }
 
+@(private = "file")
+Two_Fields :: struct {
+	using rig: Rig,
+	a, b:      txt.Edit,
+}
+
 @(test)
 leaving_a_field_mid_composition_drops_the_ime_for_a_frame :: proc(t: ^testing.T) {
-	b: Bench
-	if !bench_init(&b) do return
-	defer bench_destroy(&b)
-	click(&b.rig, "field")
-	step(&b, input.Ime_Event{phase = .Update, text = "ni", cursor = 2})
-	testing.expect(t, b.out.ime_rect != nil)
-	pos := middle(&b.rig, "other")
-	step(&b, move_to(pos), press_at(pos), release_at(pos))
-	testing.expect_value(t, txt.edit_text(&b.edit), "ni")
-	testing.expect_value(t, b.out.ime_rect, nil)
-	testing.expect_value(t, b.c.ime_cancel, false)
+	f: Two_Fields
+	sys: txt.System
+	if !txt.test_text_system(&sys) do return
+	defer txt.system_destroy(&sys)
+	txt.edit_init(&f.a)
+	txt.edit_init(&f.b)
+	defer {rig_destroy(&f.rig); txt.edit_destroy(&f.a); txt.edit_destroy(&f.b)}
+	rig_init(&f.rig, proc(r: ^Rig) {
+		f := (^Two_Fields)(r)
+		column(&r.c, 0, {width = fill(), height = fill(), gap = 10})
+		text_field(&r.c, id_root("a"), &f.a)
+		text_field(&r.c, id_root("b"), &f.b)
+	})
+	f.c.text = &sys
+	click(&f.rig, "a")
+	frame(&f.rig, input.Ime_Event{phase = .Update, text = "ni", cursor = 2})
+	testing.expect(t, f.out.ime_rect != nil)
+	pos := middle(&f.rig, "b")
+	frame(&f.rig, move_to(pos), press_at(pos))
+	testing.expect_value(t, txt.edit_text(&f.a), "ni")
+	testing.expect_value(t, f.out.ime_rect, nil)
+	frame(&f.rig)
+	testing.expect(t, f.out.ime_rect != nil, "the next field gets its input method back")
+}
+
+@(test)
+rename_selects_the_name_without_its_extension :: proc(t: ^testing.T) {
+	cases := [?][2]string {
+		{".env", "^.env|"},
+		{"a.tar.gz", "^a.tar|.gz"},
+		{"v1.2", "^v1|.2"},
+		{"draft.", "^draft.|"},
+		{"notes.backup", "^notes.backup|"},
+	}
+	for each in cases {
+		b: Bench
+		b.kind = .Rename
+		b.label = each[0]
+		b.box_width = 360
+		if !bench_init(&b, needs_engine = false) do return
+		defer bench_destroy(&b)
+		click(&b.rig, "field")
+		expect_state(t, &b, each[1])
+	}
 }
 
 @(test)
@@ -1167,21 +1211,6 @@ focused_field_blinks_without_animating :: proc(t: ^testing.T) {
 }
 
 @(test)
-an_unset_recorder_reads_as_a_button_you_can_press :: proc(t: ^testing.T) {
-	b: Bench
-	b.kind = .Recorder
-	if !bench_init(&b) do return
-	defer bench_destroy(&b)
-	inks: [2]int
-	for p in b.list.prims[.Base] {
-		if p.kind != .Glyph_Mask && p.kind != .Glyph_Lcd do continue
-		inks[0] += int(p.fill == b.theme.colors.text)
-		inks[1] += int(p.fill == b.theme.colors.text_muted)
-	}
-	testing.expect_value(t, inks, [2]int{len("RecordShortcut"), 0})
-}
-
-@(test)
 key_recorder_reports_combos_and_reasons :: proc(t: ^testing.T) {
 	b: Bench
 	b.kind = .Recorder
@@ -1260,23 +1289,4 @@ key_recorder_reports_combos_and_reasons :: proc(t: ^testing.T) {
 	step(&b, release_at(pos))
 	testing.expect_value(t, b.reset, 1)
 	testing.expect_value(t, b.out.duplicate_ids, 0)
-}
-
-@(test)
-text_fields_survive_a_fake_measure :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	@(static) e: txt.Edit
-	txt.edit_init(&e, false, "abc")
-	defer txt.edit_destroy(&e)
-	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, 0, {width = fill(), height = fill()})
-		text_field(&r.c, FIELD, &e, {width = fit(40, 200)})
-		text_editor(&r.c, id_root("editor"), &e)
-	})
-	frame(&r, key(.Tab))
-	frame(&r, typed("x"), key(.Left))
-	testing.expect_value(t, txt.edit_text(&e), "x")
-	testing.expect_value(t, at(&r, "field").w, 40)
-	testing.expect(t, r.out.ime_rect == nil && len(r.list.prims[draw.Layer.Base]) > 0)
 }

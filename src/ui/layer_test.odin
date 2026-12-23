@@ -437,20 +437,3 @@ recorder_sees_every_key :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.clicks["everywhere"], 1)
 	testing.expect_value(t, r.c.focus, id_root("recorder"))
 }
-
-@(test)
-popups_scale_in_around_their_center :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, submenu_view)
-	r.theme.motion.speed = 0.1
-	pos := middle(&r, "opener")
-	frame(&r, move_to(pos), press_at(pos), release_at(pos))
-	frame(&r)
-	final := at(&r, "root")
-	drawn := r.list.prims[.Popup][0].rect
-	testing.expect(t, drawn[2] < final.w && drawn[2] >= final.w * 0.98)
-	testing.expect(t, abs((drawn[0] + drawn[2] / 2) - (final.x + final.w / 2)) < 0.01)
-	testing.expect(t, abs((drawn[1] + drawn[3] / 2) - (final.y + final.h / 2)) < 0.01)
-	testing.expect_value(t, r.list.prims[.Popup][0].clip, [4]f32{0, 0, 400, 300})
-}

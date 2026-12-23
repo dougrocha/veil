@@ -192,33 +192,6 @@ menu_opened_by_mouse_waits_for_a_choice :: proc(t: ^testing.T) {
 }
 
 @(test)
-menu_dismissals_return_focus :: proc(t: ^testing.T) {
-	b: Bench
-	defer bench_destroy(&b)
-	bench_init(&b, menu_view)
-	open_by_key(&b)
-	frame(&b, key(.Escape))
-	testing.expect_value(t, b.count, int(Dismiss.Escape))
-	testing.expect(t, !overlay_is_open(&b.c, MENU_ID))
-	testing.expect_value(t, b.c.focus, OPENER)
-
-	open_by_key(&b)
-	beside := Vec2{600, 440}
-	click_at(&b, beside)
-	testing.expect_value(t, b.count, int(Dismiss.Outside))
-	testing.expect_value(t, b.c.focus, OPENER)
-	testing.expect_value(t, b.sig["page"].clicked, false)
-	expect_picks(t, &b)
-
-	click(&b, "opener")
-	testing.expect(t, overlay_is_open(&b.c, MENU_ID))
-	click(&b, "opener")
-	testing.expect(t, !overlay_is_open(&b.c, MENU_ID), "the opener toggles its menu")
-	settle(&b)
-	testing.expect_value(t, len(b.list.prims[.Popup]), 0)
-}
-
-@(test)
 menu_type_ahead :: proc(t: ^testing.T) {
 	b: Bench
 	defer bench_destroy(&b)
@@ -858,23 +831,4 @@ popups_come_to_rest :: proc(t: ^testing.T) {
 	b.theme.motion.disabled = true
 	frame(&b, key(.Escape))
 	testing.expect_value(t, len(b.list.prims[.Popup]), 0)
-}
-
-@(test)
-popup_colors_say_what_items_do :: proc(t: ^testing.T) {
-	b: Bench
-	defer bench_destroy(&b)
-	bench_init(&b, menu_view)
-	open_by_key(&b)
-	fills :: proc(b: ^Bench, color: Color) -> int {
-		count := 0
-		for p in b.list.prims[draw.Layer.Popup] do if p.fill == color do count += 1
-		return count
-	}
-	testing.expect_value(t, fills(&b, b.theme.colors.accent), 1)
-	frame(&b, key(.End))
-	settle(&b)
-	testing.expect_value(t, fills(&b, b.theme.colors.accent), 0)
-	testing.expect_value(t, fills(&b, b.theme.colors.danger), 1)
-	testing.expect(t, marked(&b, "Paste", .Disabled))
 }

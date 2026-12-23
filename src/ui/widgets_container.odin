@@ -530,8 +530,9 @@ items_track_selection :: proc(c: ^Context, l: ^List, s: ^Scroll) {
 		state.reveal = !s.used && now != nil
 	} else if now != state.selected {
 		state.reveal = now != nil && now != state.known
-		state.known = nil
 	}
+	// known covers one build: an app that ignored the click may select that row itself later.
+	state.known = nil
 	state.selected = now
 }
 
@@ -619,8 +620,9 @@ items_keys :: proc(c: ^Context, l: ^List) {
 	page := max(int(scroll_state(c, l.box.id).view.y / row_pitch(l)) - 1, 1)
 	for &q, i in c.queue {
 		e, is_key := q.event.(input.Key_Event)
-		if q.used || !is_key || !e.down || e.mods != {} do continue
-		if !is_within(c, q.focus, l.box.id) && (l.keys_from == 0 || q.focus != l.keys_from) do continue
+		driven := l.keys_from != 0 && q.focus == l.keys_from
+		if (q.used && !(driven && q.submitted)) || !is_key || !e.down || e.mods != {} do continue
+		if !driven && !is_within(c, q.focus, l.box.id) do continue
 		next := at
 		#partial switch e.key {
 		case .Down:

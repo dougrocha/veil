@@ -52,12 +52,13 @@ Signal :: struct {
 }
 
 Queued_Input :: struct {
-	event: input.Event,
-	focus: Id,
-	used:  bool,
-	waits: bool, // a shortcut wants it, but the focused text field chooses first
-	again: bool, // the field left it, so this build offers it to the shortcuts
-	scope: Id, // the key_scope of the shortcut that wanted it
+	event:     input.Event,
+	focus:     Id,
+	used:      bool,
+	waits:     bool, // a shortcut wants it, but the focused text field chooses first
+	again:     bool, // the field left it, so this build offers it to the shortcuts
+	submitted: bool, // a text field submitted with it; a list it drives still activates
+	scope:     Id, // the key_scope of the shortcut that wanted it
 }
 
 Input_Iter :: struct {

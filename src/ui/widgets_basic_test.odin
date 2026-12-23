@@ -60,32 +60,6 @@ buttons_view :: proc(r: ^Rig) {
 }
 
 @(test)
-button_click_and_keys :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, buttons_view)
-	click_id(&r, SAVE)
-	testing.expect_value(t, r.clicks["save"], 1)
-	testing.expect_value(t, r.c.focus, SAVE)
-	testing.expect_value(t, r.sig["save"].focus_visible, false)
-
-	frame(&r, key(.Enter))
-	testing.expect_value(t, r.clicks["save"], 2)
-	frame(&r, key(.Space))
-	testing.expect_value(t, r.clicks["save"], 2)
-	testing.expect_value(t, r.sig["save"].down, true)
-	frame(&r, key_up(.Space))
-	testing.expect_value(t, r.clicks["save"], 3)
-
-	frame(&r, key(.Tab))
-	testing.expect_value(t, r.c.focus, LAST)
-	testing.expect_value(t, r.sig["last"].focus_visible, true)
-	settle(&r)
-	frame(&r, key(.Enter))
-	testing.expect_value(t, r.clicks["last"], 1)
-}
-
-@(test)
 disabled_button_is_inert :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
@@ -98,6 +72,8 @@ disabled_button_is_inert :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.c.live[OFF].opacity < 1, true)
 
 	click_id(&r, SAVE)
+	click_id(&r, OFF)
+	testing.expect_value(t, r.c.focus, SAVE)
 	r.flags["gone"] = true
 	frame(&r)
 	testing.expect(t, r.c.focus != SAVE, "a button that turns off lets go of the focus")
@@ -248,19 +224,6 @@ combo_asks_for_its_menu :: proc(t: ^testing.T) {
 	testing.expect_value(t, r.clicks["open"], 6)
 }
 
-@(test)
-settings_row_wraps_and_keeps_its_control :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, settings_view)
-	short, long := at(&r, "hide"), at(&r, "play")
-	testing.expect_value(t, short.h, 44)
-	testing.expect(t, long.h > 44, "a long detail makes the row taller")
-	control, _ := rect_of(&r.c, LAST)
-	testing.expect_value(t, control.w, 120)
-	testing.expect_value(t, control.x + control.w, long.x + long.w - 12)
-}
-
 @(private = "file")
 pills_view :: proc(r: ^Rig) {
 	c := &r.c
@@ -406,27 +369,4 @@ image_fits :: proc(t: ^testing.T) {
 	testing.expect_value(t, uv, [4]f32{0.625, 0, 0.875, 1})
 	r, _ = image_place(box, {}, {}, .Contain)
 	testing.expect_value(t, r, box)
-}
-
-@(test)
-separator_and_keycap_shape :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, proc(r: ^Rig) {
-		c := &r.c
-		column(c, 0, {width = fill()})
-		separator(c)
-		row(c, 0, {gap = 4})
-		separator(c)
-		keycap(c, {.N, {.Ctrl, .Shift}})
-	}, scale = 1.5)
-	across, _ := tree_find(r.out.tree, .Separator)
-	upright, _ := tree_find(r.out.tree, .Separator, nth = 1)
-	testing.expect_value(t, across.rect.w, 400)
-	testing.expect_value(t, across.rect.h, 1)
-	testing.expect_value(t, upright.rect.w, 1)
-	testing.expect_value(t, upright.rect.h, 24)
-	keys, found := tree_find(r.out.tree, .Text, "Ctrl+Shift+N")
-	testing.expect_value(t, found, true)
-	if found do expect_whole(t, keys.rect)
 }

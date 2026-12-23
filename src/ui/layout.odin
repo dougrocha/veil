@@ -195,7 +195,7 @@ align_offset :: proc(b, child: ^Box, free: f32) -> f32 {
 @(private = "file")
 distribute :: proc(c: ^Context, b: ^Box, i: int, inner: f32) {
 	scrolling := scrolls(b, i)
-	used, give, weight := f32(0), f32(0), f32(0)
+	used, give, weight, reserved := f32(0), f32(0), f32(0), f32(0)
 	count := 0
 	for child := b.first; child != nil; child = child.next {
 		if .Floating in child.flags do continue
@@ -205,6 +205,7 @@ distribute :: proc(c: ^Context, b: ^Box, i: int, inner: f32) {
 		#partial switch size.kind {
 		case .Fill:
 			weight += fill_weight(size)
+			reserved += child.minimum[i]
 			child.extent[i] = -1
 			continue
 		case .Percent:
@@ -216,8 +217,8 @@ distribute :: proc(c: ^Context, b: ^Box, i: int, inner: f32) {
 	}
 	used += px(c, b.gap) * f32(max(count - 1, 0))
 
-	if used > inner && give > 0 && !scrolling {
-		need := min(used - inner, give)
+	if used + reserved > inner && give > 0 && !scrolling {
+		need := min(used + reserved - inner, give)
 		left := need
 		for child := b.first; child != nil; child = child.next {
 			if .Floating in child.flags || child.extent[i] < 0 do continue

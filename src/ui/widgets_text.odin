@@ -818,7 +818,10 @@ field_keys :: proc(c: ^Context, f: ^Field, out: ^Field_Signal) {
 			}
 			field_moved(c, f)
 		case input.Key_Event:
-			if event.down && field_key(c, f, out, event) do key_use(c, it.index - 1)
+			if event.down && field_key(c, f, out, event) {
+				key_use(c, it.index - 1)
+				q.submitted = event.key == .Enter && out.submitted
+			}
 		case input.Mouse_Event,
 		     input.Mouse_Move,
 		     input.Mouse_Leave,

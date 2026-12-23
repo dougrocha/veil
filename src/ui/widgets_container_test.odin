@@ -4,6 +4,7 @@ import "core:testing"
 
 import "../draw"
 import "../input"
+import txt "../text"
 
 @(private = "file")
 LIST := id_root("list")
@@ -21,6 +22,9 @@ Bench :: struct {
 	selected:   u64,
 	columns:    int,
 	keys_from:  Id,
+	query:      txt.Edit,
+	submitted:  int,
+	refuses:    bool, // the app ignores what the list asks it to select
 	result:     List_Result,
 	selects:    int,
 	activated:  u64,
@@ -44,6 +48,7 @@ bench_init :: proc(b: ^Bench, count: int, view: proc(r: ^Rig), size := Vec2{400,
 @(private = "file")
 bench_destroy :: proc(b: ^Bench) {
 	delete(b.keys)
+	txt.edit_destroy(&b.query)
 	rig_destroy(&b.rig)
 }
 
@@ -61,7 +66,7 @@ bench_items :: proc(b: ^Bench) -> Items {
 @(private = "file")
 bench_apply :: proc(b: ^Bench, result: List_Result) {
 	b.result = result
-	if i, ok := result.select.?; ok {
+	if i, ok := result.select.?; ok && !b.refuses {
 		b.selected = b.keys[i]
 		b.selects += 1
 	}
@@ -93,9 +98,8 @@ grid_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
 	if b.keys_from != 0 {
-		field := box(c, b.keys_from, {.Focusable, .Text_Input})
-		field.width, field.height = fill(), dip(30)
-		signal(c, field)
+		s := search_field(c, b.keys_from, &b.query, "Search", {width = fill(), height = dip(30)})
+		b.submitted += int(s.submitted)
 	}
 	l := grid_begin(
 		c,
@@ -444,10 +448,28 @@ a_search_field_drives_the_grid :: proc(t: ^testing.T) {
 	frame(&b, key(.Down), key(.Enter))
 	testing.expect_value(t, b.selected, 5)
 	testing.expect_value(t, b.activated, 5)
+	testing.expect_value(t, b.submitted, 1)
 	spot := item_middle(&b, 7)
 	frame(&b, press_at(spot), release_at(spot))
 	testing.expect_value(t, b.selected, 7)
 	testing.expect_value(t, b.c.focus, b.keys_from)
+}
+
+@(test)
+a_row_the_app_selects_after_ignoring_its_click_scrolls_into_view :: proc(t: ^testing.T) {
+	b: Bench
+	defer bench_destroy(&b)
+	bench_init(&b, 1_000, list_view)
+	b.refuses = true
+	spot := item_middle(&b, 2)
+	frame(&b, press_at(spot), release_at(spot))
+	settle(&b)
+	scroll_to(&b.c, LIST, {0, 5_000}, false)
+	frame(&b)
+	b.selected = 2
+	frame(&b)
+	settle(&b)
+	expect_in_view(t, &b, 2)
 }
 
 @(test)
@@ -552,7 +574,9 @@ scroll_area_keys_and_nesting :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
 		c := &r.c
-		scroll_area(c, OUTER, {axes = .Both, width = fill(), height = fill(), flags = {.Focusable}, gap = 10})
+		style := Scroll_Style{axes = .Both, width = fill(), height = fill(), flags = {.Focusable}, gap = 10}
+		style.gutter = r.flags["gutter"]
+		scroll_area(c, OUTER, style)
 		for _ in 0 ..< 20 {
 			b := box(c)
 			b.width, b.height = dip(700), dip(40)
@@ -574,6 +598,10 @@ scroll_area_keys_and_nesting :: proc(t: ^testing.T) {
 	frame(&r, press_at(pos), move_to(pos + {40, 0}))
 	testing.expect(t, scroll_offset(&r.c, OUTER).x > 0, "the lower bar drags sideways")
 	testing.expect_value(t, scroll_offset(&r.c, OUTER).y, 730)
+
+	r.flags["gutter"] = true
+	frame(&r)
+	testing.expect_value(t, scroll_state(&r.c, OUTER).limit, Vec2{314, 744})
 }
 
 @(test)
@@ -679,21 +707,6 @@ lists_fit_their_rows_up_to_a_limit :: proc(t: ^testing.T) {
 	region, _ = rect_of(&b.c, LIST)
 	expect_rect(t, region, {0, 0, 200, 44})
 	expect_in_view(t, &b, 1)
-}
-
-@(test)
-a_gutter_keeps_content_clear_of_the_bar :: proc(t: ^testing.T) {
-	r: Rig
-	defer rig_destroy(&r)
-	rig_init(&r, proc(r: ^Rig) {
-		c := &r.c
-		scroll_area(c, OUTER, {gutter = true, width = fill(), height = fill()})
-		b := box(c, id_root("tall"))
-		b.width, b.height = fill(), dip(900)
-	})
-	expect_rect(t, at(&r, "tall"), {0, 0, 386, 900})
-	bar, _ := rect_of(&r.c, id_child(OUTER, "scrollbar", 1))
-	expect_rect(t, bar, {386, 0, 14, 300})
 }
 
 @(test)
