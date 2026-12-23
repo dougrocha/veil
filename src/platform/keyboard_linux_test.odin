@@ -9,6 +9,7 @@ import "core:testing"
 import "core:time"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/xdg"
 
 import "../input"
 
@@ -128,6 +129,8 @@ keys_reach_the_app_with_what_they_type :: proc(t: ^testing.T) {
 		{"a letter", 0, 0, US, {KEY_A}, `+A "a"`},
 		{"shifted", SHIFT, 0, US, {KEY_A}, `+A/Shift "A"`},
 		{"Alt types nothing", ALT, 0, US, {KEY_A}, `+A/Alt`},
+		{"nor does Super", SUPER, 0, US, {KEY_A}, `+A/Win`},
+		{"nor Ctrl, on a key without a control character", CTRL, 0, US, {51}, `+Comma/Ctrl`},
 		{"Enter's control character isn't text", 0, 0, US, {28}, `+Enter`},
 		{"AltGr", ALT_GR, 0, DE, {16}, `+Q "@"`},
 		{"a dead key, then a Shift that types nothing", 0, 0, DE, {13, KEY_E, 42}, `+Equals +E "é" +Shift`},
@@ -213,8 +216,14 @@ nothing_held_or_half_typed_survives_a_focus_change :: proc(t: ^testing.T) {
 	l.system.hovered = &l.window
 	modifiers(&l, SHIFT, layout = DE)
 	pointer_listener.motion(&l.system, nil, 0, 0, 0)
+	pointer_listener.button(&l.system, nil, 0, 0, 0x110, .pressed)
+	pointer_listener.axis_discrete(&l.system, nil, .vertical_scroll, 1)
+	pointer_listener.frame(&l.system, nil)
 	events, _ := window_begin_frame(&l)
-	testing.expect_value(t, events[len(events) - 1].(input.Mouse_Move).mods, input.Mods{.Shift})
+	held := events[len(events) - 3:]
+	testing.expect_value(t, held[0].(input.Mouse_Move).mods, input.Mods{.Shift})
+	testing.expect_value(t, held[1].(input.Mouse_Event).mods, input.Mods{.Shift})
+	testing.expect_value(t, held[2].(input.Wheel_Event).mods, input.Mods{.Shift})
 
 	modifiers(&l, 0, layout = DE)
 	press(&l, KEY_A)
@@ -233,6 +242,24 @@ nothing_held_or_half_typed_survives_a_focus_change :: proc(t: ^testing.T) {
 	pump(&l.system)
 	press(&l, KEY_E)
 	testing.expect_value(t, seen(&l), `focus +E "e"`)
+
+	// A focused window that is destroyed: what is typed before the compositor knows goes nowhere.
+	registry_listener.global(&l.system, l.registry, 6, "xdg_wm_base", 1)
+	defer xdg.wm_base_destroy(l.system.wm_base)
+	doomed := new(Window)
+	doomed.platform = &l.system
+	event_queue_init(&doomed.queue)
+	event_queue_init(&doomed.taken)
+	doomed.surface = wl.compositor_create_surface(l.system.compositor)
+	doomed.xdg_surface = xdg.wm_base_get_xdg_surface(l.system.wm_base, doomed.surface)
+	doomed.toplevel = xdg.surface_get_toplevel(doomed.xdg_surface)
+	append(&l.system.windows, doomed)
+	keyboard_listener.leave(&l.system, l.system.keyboard.device, 4, l.surface)
+	keyboard_listener.enter(&l.system, l.system.keyboard.device, 5, doomed.surface, nil)
+	window_destroy(doomed)
+	press(&l, KEY_A)
+	time.sleep(3 * time.Millisecond)
+	testing.expect(t, !wait(&l.system, 0), "a key is repeating into a destroyed window")
 }
 
 @(test)
