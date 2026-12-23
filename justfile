@@ -179,24 +179,35 @@ wayland:
         { echo "install wayland 1.22 and wayland-protocols 1.32, or newer" >&2; exit 1; }
     core=$(pkg-config --variable=pkgdatadir wayland-client)/wayland.xml
     protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+    shell=$protocols/stable/xdg-shell/xdg-shell.xml
+    # Together package wp. tablet is here only because cursor-shape refers to its tool.
+    wp=("$protocols"/stable/viewporter/viewporter.xml "$protocols"/staging/fractional-scale/fractional-scale-v1.xml
+        "$protocols"/staging/cursor-shape/cursor-shape-v1.xml "$protocols"/unstable/tablet/tablet-unstable-v2.xml)
     out=shared/odin-wayland
+    generated=($out/wayland.odin $out/xdg/shell.odin)
+    for xml in "${wp[@]}"; do generated+=("$out/wp/$(basename "$xml" .xml).odin"); done
     stamp=build/wayland.sources
-    sources=$(cat "$core" "$protocols/stable/xdg-shell/xdg-shell.xml" $out/scanner/scanner.odin | git hash-object --stdin)
-    [ -f $out/wayland.odin ] && [ -f $out/xdg/shell.odin ] && [ "$(cat $stamp 2>/dev/null)" = "$sources" ] && exit 0
-    mkdir -p build $out/xdg
+    sources=$(cat "$core" "$shell" "${wp[@]}" $out/scanner/scanner.odin | git hash-object --stdin)
+    if [ "$(cat $stamp 2>/dev/null)" = "$sources" ] && ls "${generated[@]}" >/dev/null 2>&1; then exit 0; fi
+    mkdir -p build $out/xdg $out/wp
     # Moved into place only when complete: builds can run side by side.
     tmp=$(mktemp -d build/wayland.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
     odin build $out/scanner -out:"$tmp/scanner"
     generate() {
         # The scanner exits with 0 even when it can't write; only its last line tells.
-        [ "$("$tmp/scanner" "$1" "$tmp/$2.odin" "$2" | tail -n 1)" = Done ] ||
+        [ "$("$tmp/scanner" "$1" "$tmp/new.odin" "$3" "${@:4}" | tail -n 1)" = Done ] ||
             { echo "the scanner could not generate $2 from $1" >&2; exit 1; }
+        mv "$tmp/new.odin" "$2"
     }
-    generate "$core" wayland
-    generate "$protocols/stable/xdg-shell/xdg-shell.xml" xdg
-    mv "$tmp/wayland.odin" $out/wayland.odin
-    mv "$tmp/xdg.odin" $out/xdg/shell.odin
+    generate "$core" $out/wayland.odin wayland
+    generate "$shell" $out/xdg/shell.odin xdg
+    # Only one file of a package may declare the libwayland procs.
+    libwayland=()
+    for xml in "${wp[@]}"; do
+        generate "$xml" "$out/wp/$(basename "$xml" .xml).odin" wp "${libwayland[@]}"
+        libwayland=(-dont-emit-libwayland)
+    done
     echo "$sources" >"$tmp/stamp"
     mv "$tmp/stamp" $stamp
 
