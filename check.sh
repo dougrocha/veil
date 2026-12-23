@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 case $(uname -s) in
 MINGW* | MSYS*) system=windows stages=(ui) not_here="the 3D renderer" ;;
 Darwin) system=mac stages=(renderer ui_core) not_here="the Windows UI library and the baked draw2d.spv" ;;
-*) system=linux stages=(renderer "ui_core wayland probe_draw") not_here="the Windows UI library and the macOS build" ;;
+*) system=linux stages=(renderer "ui_core wayland probe_draw windows_types") not_here="running the Windows UI library, and the macOS build" ;;
 esac
 
 flags="-collection:shared=shared -collection:veil=src -custom-attribute:shader_shared"
@@ -42,6 +42,16 @@ wayland() {
     just wayland-globals-build probe-wayland-build
 }
 
+# Type-checks what Windows builds, so a shared change that breaks it fails here too.
+windows_types() {
+    for package in draw input platform text ui uitest; do
+        odin check src/$package $flags -target:windows_amd64 -no-entry-point
+    done
+    for tool in gallery probe_draw probe_text probe_glyphs probe_ui probe_window probe_present; do
+        odin check tools/$tool $flags -target:windows_amd64
+    done
+}
+
 # Renders off-screen: needs a GPU and the Vulkan validation layer, but no compositor.
 probe_draw() {
     just probe-draw
@@ -60,11 +70,21 @@ files_now() {
         GIT_INDEX_FILE=$tmp/index git write-tree
 }
 
-pass_for() {
-    local files
-    files=$(git ls-tree -r "$1") || return
-    echo "$passes/$system-$(grep -v '\.md$' <<<"$files" | git hash-object --stdin)"
+# A pass must not outlive what a build reads from outside the commit: Odin, and the bindings generated from the
+# system's Wayland protocol files.
+toolchain() {
+    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr}/*.odin}; }
 }
+
+pass_for() {
+    local files key
+    files=$(git ls-tree -r "$1") || return
+    key=$({ grep -v '\.md$' <<<"$files" && toolchain; } | git hash-object --stdin) || return
+    echo "$passes/$system-$key"
+}
+
+# Before any key: the bindings must be the ones this system's protocol files give now.
+[ $system != linux ] || just wayland
 
 if [ "${1-}" = passed ]; then
     pass=$(pass_for "${2:-HEAD}")
@@ -99,7 +119,6 @@ fi
 
 # Parts that run side by side all need it, and must not build it at the same time.
 [ $system = windows ] || just vma
-[ $system != linux ] || just wayland
 
 logs=$passes/logs
 mkdir -p "$logs"
