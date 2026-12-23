@@ -284,7 +284,7 @@ overlay_blur :: proc(c: ^Context) {
 @(private)
 overlay_escape :: proc(c: ^Context) {
 	for &q, i in c.queue {
-		if q.used || !key_matches(q.event, {key = .Escape}, false) do continue
+		if q.used || q.waits || key_is_stale(c, q) || !key_matches(q.event, {key = .Escape}, false) do continue
 		#reverse for o in c.overlays {
 			if .Escape in o.style.dismiss {
 				key_use(c, i)

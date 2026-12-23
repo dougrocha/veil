@@ -56,6 +56,8 @@ Bench :: struct {
 	recording: bool,
 	outside:   int,
 	escaped:   int,
+	early:     bool, // the app's shortcuts come before the field
+	gone:      bool,
 	focused:   bool,
 	asked_at:  Maybe(Vec2),
 }
@@ -87,7 +89,8 @@ bench_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
 	column(c, id_root("page"), {width = fill(), height = fill(), pad = pad_all(20), gap = 10})
-	{
+	if b.early do bench_shortcuts(b)
+	if !b.gone {
 		holder := column(c)
 		holder.width = dip(b.box_width)
 		if b.kind == .Recorder {
@@ -136,6 +139,13 @@ bench_view :: proc(r: ^Rig) {
 		}
 		overlay_end(c)
 	}
+	if !b.early do bench_shortcuts(b)
+}
+
+@(private = "file")
+bench_shortcuts :: proc(b: ^Bench) {
+	c := &b.rig.c
+	if shortcut(c, {.Enter, {}}) do b.outside += 1
 	if shortcut(c, {.C, {.Ctrl}}) do b.outside += 1
 	if shortcut(c, {.V, {.Ctrl}}) do b.outside += 1
 	if shortcut(c, {.A, {}}) do b.outside += 1
@@ -355,7 +365,13 @@ text_field_types_selects_cuts_pastes_and_undoes :: proc(t: ^testing.T) {
 
 @(test)
 text_field_leaves_unused_keys_for_the_app :: proc(t: ^testing.T) {
+	for early in ([2]bool{false, true}) do leaves_unused_keys(t, early)
+}
+
+@(private = "file")
+leaves_unused_keys :: proc(t: ^testing.T, early: bool) {
 	b: Bench
+	b.early = early
 	if !bench_init(&b, "abc", needs_engine = false) do return
 	defer bench_destroy(&b)
 	click(&b.rig, "field")
@@ -382,6 +398,143 @@ text_field_leaves_unused_keys_for_the_app :: proc(t: ^testing.T) {
 	step(&b, key(.A), typed("a"))
 	testing.expect_value(t, b.outside, 4)
 	expect_state(t, &b, "abca|")
+}
+
+@(test)
+text_editor_keeps_its_keys_from_an_earlier_shortcut :: proc(t: ^testing.T) {
+	b: Bench
+	b.kind = .Editor
+	b.early = true
+	if !bench_init(&b, needs_engine = false) do return
+	defer bench_destroy(&b)
+	click(&b.rig, "field")
+	step(&b, key(.Enter))
+	step(&b, key(.Down))
+	testing.expect_value(t, b.outside, 0)
+	testing.expect_value(t, txt.edit_text(&b.edit), "\n")
+}
+
+@(test)
+text_field_and_shortcut_share_a_frame_of_events :: proc(t: ^testing.T) {
+	for early in ([2]bool{false, true}) {
+		b: Bench
+		b.early = early
+		if !bench_init(&b, "abc", needs_engine = false) do return
+		defer bench_destroy(&b)
+		click(&b.rig, "field")
+		board_write(&b.board, "x")
+		step(&b, key(.V, {.Ctrl}))
+		testing.expect_value(t, b.board.reads, 1)
+
+		step(&b, compose("ni", 2), key(.Enter), key(.Down))
+		testing.expect_value(t, b.outside, 0)
+		testing.expect_value(t, b.submitted, 0)
+		step(&b, IME_END, key(.Down))
+		testing.expect_value(t, b.outside, 1)
+
+		b.gone = true
+		step(&b, key(.V, {.Ctrl}))
+		testing.expect_value(t, b.outside, 2)
+	}
+}
+
+@(test)
+first_shortcut_wins_around_a_text_field :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		c := &r.c
+		if shortcut(c, {key = .Escape}) do r.clicks["above"] += 1
+		if shortcut(c, {key = .Menu}) do r.clicks["menu"] += 1
+		b := box(c, id_root("field"), {.Focusable, .Text_Input, .Context_Menu})
+		b.width, b.height = dip(80), dip(20)
+		if shortcut(c, {key = .Escape}) do r.clicks["below"] += 1
+		if overlay_begin(c, id_root("card"), {dismiss = {.Escape}, keys = .Pass}) != nil do overlay_end(c)
+	})
+	click(&r, "field")
+	overlay_open(&r.c, id_root("card"))
+	frame(&r)
+	testing.expect_value(t, r.c.focus, id_root("field"))
+	frame(&r, key(.Escape))
+	testing.expect_value(t, r.clicks["above"], 1)
+	testing.expect_value(t, r.clicks["below"], 0)
+	testing.expect(t, overlay_is_open(&r.c, id_root("card")))
+	frame(&r, key(.Menu))
+	testing.expect_value(t, r.clicks["menu"], 1)
+}
+
+@(test)
+a_waiting_key_stays_in_its_dialog :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		c := &r.c
+		if shortcut(c, {.K, {.Ctrl}}) do r.clicks["page"] += 1
+		if overlay_begin(c, id_root("dialog"), {keys = .Capture}) != nil {
+			if shortcut(c, {.K, {.Ctrl}}) do r.clicks["dialog"] += 1
+			b := box(c, id_root("field"), {.Focusable, .Text_Input})
+			b.width, b.height = dip(80), dip(20)
+			it := inputs(c, b)
+			for q in input_next(&it) {
+				if key_matches(q.event, {key = .Enter}, false) {
+					q.used = true
+					overlay_close(c, id_root("dialog"))
+				}
+			}
+			overlay_end(c)
+		}
+	})
+	overlay_open(&r.c, id_root("dialog"))
+	frame(&r)
+	focus(&r.c, id_root("field"))
+	frame(&r)
+	frame(&r, key(.K, {.Ctrl}))
+	testing.expect_value(t, r.clicks["dialog"], 1)
+	frame(&r, key(.K, {.Ctrl}), key(.Enter))
+	testing.expect(t, !overlay_is_open(&r.c, id_root("dialog")))
+	testing.expect_value(t, r.clicks["page"], 0)
+}
+
+@(test)
+a_waiting_key_stops_at_a_new_dialog :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		c := &r.c
+		shortcut(c, {key = .Escape})
+		shortcut(c, {key = .Menu})
+		b := box(c, id_root("field"), {.Focusable, .Text_Input, .Context_Menu})
+		b.width, b.height = dip(80), dip(20)
+		if box_key(c, b, {key = .Enter}) do overlay_open(c, id_root("dialog"))
+		if signal(c, b).context_at != nil do r.clicks["menu"] += 1
+		if overlay_begin(c, id_root("dialog"), {dismiss = {.Escape}, keys = .Capture}) != nil do overlay_end(c)
+	})
+	click(&r, "field")
+	frame(&r, key(.Escape), key(.Menu), key(.Enter))
+	frame(&r)
+	testing.expect(t, overlay_is_open(&r.c, id_root("dialog")))
+	testing.expect_value(t, r.clicks["menu"], 0)
+	frame(&r, key(.Escape))
+	testing.expect(t, !overlay_is_open(&r.c, id_root("dialog")))
+}
+
+@(test)
+a_waiting_menu_key_still_opens_the_field_menu :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		c := &r.c
+		if !r.flags["typed"] && shortcut(c, {key = .Menu}) do r.clicks["app"] += 1
+		b := box(c, id_root("field"), {.Focusable, .Text_Input, .Context_Menu})
+		b.width, b.height = dip(80), dip(20)
+		if box_key(c, b, {key = .Enter}) do r.flags["typed"] = true
+		if _, asked := signal(c, b).context_at.?; asked do r.clicks["menu"] += 1
+	})
+	click(&r, "field")
+	frame(&r, key(.Enter), key(.Menu))
+	frame(&r)
+	testing.expect_value(t, r.clicks["app"], 0)
+	testing.expect_value(t, r.clicks["menu"], 1)
 }
 
 @(test)
@@ -777,7 +930,13 @@ text_editor_read_only_still_selects_and_copies :: proc(t: ^testing.T) {
 
 @(test)
 search_field_clears_by_button_and_escape :: proc(t: ^testing.T) {
+	for early in ([2]bool{false, true}) do clears_by_button_and_escape(t, early)
+}
+
+@(private = "file")
+clears_by_button_and_escape :: proc(t: ^testing.T, early: bool) {
 	b: Bench
+	b.early = early
 	b.kind = .Search
 	if !bench_init(&b, needs_engine = false) do return
 	defer bench_destroy(&b)
