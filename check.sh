@@ -28,7 +28,7 @@ ui() {
 # The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
 ui_core() {
     mkdir -p build
-    for package in draw input text ui uitest; do
+    for package in draw input platform text ui uitest; do
         odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
     done
 }
