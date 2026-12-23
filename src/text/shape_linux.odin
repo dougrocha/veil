@@ -7,6 +7,10 @@ import "core:c"
 import "core:os"
 import kb "shared:kb_text_shape"
 
+// kb slows down badly past 65536 codepoints in one go, and its breaker loses where a script starts
+// past 32768, so a longer line is broken and shaped in pieces.
+LINUX_PIECE :: 16 << 10
+
 // Shapes left to right only. Right-to-left text is laid out in logical order.
 Linux_Shaper :: struct {
 	raster:    ^Freetype_Rasterizer,
@@ -153,6 +157,18 @@ linux_breaks :: proc(text: []rune) -> (flags: []kb.break_flags, scripts: []kb.sc
 	return
 }
 
+// Where a piece of a longer line ends: after its last space, or failing that at its last grapheme.
+@(private = "file")
+linux_piece_end :: proc(piece: []rune, flags: []kb.break_flags) -> int {
+	last := len(piece)
+	for i := len(piece) - 1; i > 0; i -= 1 {
+		if .GRAPHEME not_in flags[i] do continue
+		if piece[i - 1] == ' ' do return i
+		if last == len(piece) do last = i
+	}
+	return last
+}
+
 // Shapes one run of a line, in one face and one script, starting at pen. at has the byte of each
 // codepoint and one past the last, and flags likewise. Returns where the run ends.
 @(private = "file")
@@ -263,16 +279,24 @@ linux_shape_line :: proc(b: ^Builder, str: string, start: int) -> bool {
 	}
 	append(&at, start + len(str))
 
-	flags, scripts := linux_breaks(line[:])
 	pen: f32
-	for i := 0; i < len(line); {
-		end := i + 1
-		for ; end < len(line); end += 1 {
-			// A run can't cut a grapheme.
-			if .GRAPHEME in flags[end] && scripts[end] != scripts[i] do break
+	for from := 0; from < len(line); {
+		piece := line[from:min(len(line), from + LINUX_PIECE)]
+		flags, scripts := linux_breaks(piece)
+		count := len(piece)
+		if from + count < len(line) do count = linux_piece_end(piece, flags)
+
+		for i := 0; i < count; {
+			end := i + 1
+			for ; end < count; end += 1 {
+				// A run can't cut a grapheme.
+				if .GRAPHEME in flags[end] && scripts[end] != scripts[i] do break
+			}
+			run_at := at[from + i:from + end + 1]
+			pen = linux_shape_run(b, piece[i:end], run_at, flags[i:end + 1], scripts[i], pen) or_return
+			i = end
 		}
-		pen = linux_shape_run(b, line[i:end], at[i:end + 1], flags[i:end + 1], scripts[i], pen) or_return
-		i = end
+		from += count
 	}
 	return true
 }
