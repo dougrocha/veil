@@ -96,11 +96,6 @@ pointer_listener := wl.pointer_listener {
 		axis: wl.pointer_axis,
 		direction: wl.pointer_axis_relative_direction,
 	) {},
-	warp = proc "c" (data: rawptr, pointer: ^wl.pointer, x, y: wl.fixed_t) {
-		p := (^Platform)(data)
-		context = p.ctx
-		pointer_moved(p, x, y)
-	},
 }
 
 @(private = "file")
