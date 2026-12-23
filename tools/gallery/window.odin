@@ -61,8 +61,8 @@ window_clipboard :: proc(h: ^Host) -> ui.Clipboard {
 			text, _ := platform.clipboard_text((^platform.Platform)(data), allocator)
 			return text
 		},
-		write = proc(data: rawptr, text: string) {
-			platform.clipboard_set_text((^platform.Platform)(data), text)
+		write = proc(data: rawptr, text: string) -> bool {
+			return platform.clipboard_set_text((^platform.Platform)(data), text)
 		},
 	}
 }

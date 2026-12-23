@@ -937,12 +937,13 @@ field_op :: proc(c: ^Context, f: ^Field, out: ^Field_Signal, op: txt.Edit_Op, ex
 	#partial switch op {
 	case .Copy, .Cut:
 		if f.edit.cursor == f.edit.anchor do return false
+		copied := c.clipboard.write != nil && c.clipboard.write(c.clipboard.data, txt.edit_selected_text(f.edit))
+		if op == .Cut && !copied do return true
 	case .Paste:
 		if c.clipboard.read != nil do pasted = c.clipboard.read(c.clipboard.data, context.temp_allocator)
 		if pasted == "" do return false
 	}
 	r := txt.edit_op(f.edit, field_layout(c, f), op, extend, pasted)
-	if r.copied != "" && c.clipboard.write != nil do c.clipboard.write(c.clipboard.data, r.copied)
 	out.changed |= r.edited
 	if op != .Copy do caret_reset(c)
 	if op != .Copy && op != .Select_All do f.view.reveal = REVEAL_TRIES

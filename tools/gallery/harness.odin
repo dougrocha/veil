@@ -231,7 +231,10 @@ harness_clipboard :: proc() -> ui.Clipboard {
 		read = proc(data: rawptr, allocator := context.temp_allocator) -> string {
 			return strings.clone(fake_clipboard, allocator)
 		},
-		write = proc(data: rawptr, text: string) {clipboard_replace(text)},
+		write = proc(data: rawptr, text: string) -> bool {
+			clipboard_replace(text)
+			return true
+		},
 	}
 }
 

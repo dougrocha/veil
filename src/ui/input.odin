@@ -66,7 +66,7 @@ Input_Iter :: struct {
 Clipboard :: struct {
 	data:  rawptr,
 	read:  proc(data: rawptr, allocator := context.temp_allocator) -> string,
-	write: proc(data: rawptr, text: string),
+	write: proc(data: rawptr, text: string) -> bool,
 }
 
 @(private)
