@@ -35,9 +35,11 @@ frame_end :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer, pres
 	frame_submit_present(ctx, swapchain, cmd)
 }
 
-frame_end_direct :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) {
+// False when nothing was presented (OUT_OF_DATE).
+@(require_results)
+frame_end_direct :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) -> (presented: bool) {
 	image_barrier(cmd, frame_backbuffer(swapchain), .Present, ImageAspectFlags{.Color})
-	frame_submit_present(ctx, swapchain, cmd)
+	return frame_submit_present(ctx, swapchain, cmd)
 }
 
 frame_begin_offscreen :: proc(ctx: ^Context) -> CommandBuffer {
@@ -61,12 +63,10 @@ frame_slot :: proc(ctx: ^Context) -> int {
 }
 
 @(private = "file")
-frame_submit_present :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) {
+frame_submit_present :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) -> (presented: bool) {
 	cmd_end_recording(cmd)
 	queue_submit_frame(ctx, cmd, swapchain)
-	switch queue_present_frame(ctx, swapchain) {
-	case .Success:
-	case .OutOfDate, .Suboptimal:
-		swapchain.require_recreate = true
-	}
+	result := queue_present_frame(ctx, swapchain)
+	if result != .Success do swapchain.require_recreate = true
+	return result != .OutOfDate
 }
