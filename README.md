@@ -16,7 +16,7 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 
 ## Build
 
-Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler. The Wayland tools on Linux also need `wayland-protocols`.
+Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler. The Wayland tools on Linux also need `wayland-protocols` and `libxkbcommon`.
 
 ```sh
 git clone --recurse-submodules https://github.com/dougrocha/veil

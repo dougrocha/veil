@@ -26,6 +26,7 @@ Platform :: struct {
 	windows:           [dynamic]^Window,
 	outputs:           [dynamic]^Output, // the monitors plugged in now
 	hovered:           ^Window, // the window under the pointer
+	keyboard:          Keyboard,
 	scroll:            Scroll_Frame,
 	look:              System_Look,
 }
@@ -45,6 +46,12 @@ init :: proc(p: ^Platform) -> bool {
 		return false
 	}
 	p.wake_fd = wake_fd
+	// Before the roundtrips, which bring the keymap.
+	if !keyboard_init(&p.keyboard, locale_name()) {
+		wl.display_disconnect(p.display)
+		linux.close(wake_fd)
+		return false
+	}
 	p.registry = wl.display_get_registry(p.display)
 	wl.registry_add_listener(p.registry, &registry_listener, p)
 	// The first roundtrip brings the globals, the second what the seat can do.
@@ -62,6 +69,7 @@ shutdown :: proc(p: ^Platform) {
 	delete(p.windows)
 	for o in p.outputs do output_destroy(o)
 	delete(p.outputs)
+	keyboard_destroy(&p.keyboard)
 	pointer_destroy(p)
 	if p.cursor_shapes != nil do wp.cursor_shape_manager_v1_destroy(p.cursor_shapes)
 	if p.seat != nil do wl.seat_release(p.seat)

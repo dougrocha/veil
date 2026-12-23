@@ -91,6 +91,7 @@ window_destroy :: proc(w: ^Window) {
 		}
 	}
 	if p.hovered == w do p.hovered = nil
+	if p.keyboard.window == w do keyboard_focus(&p.keyboard, nil)
 	if w.frame != nil do wl.callback_destroy(w.frame)
 	xdg.toplevel_destroy(w.toplevel)
 	xdg.surface_destroy(w.xdg_surface)
