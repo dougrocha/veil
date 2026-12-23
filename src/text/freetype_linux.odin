@@ -70,6 +70,19 @@ FT_Bitmap :: struct {
 	palette:                  rawptr,
 }
 
+FT_Var_Axis :: struct {
+	name:                  cstring,
+	minimum, def, maximum: FT_Fixed,
+	tag:                   c.ulong,
+	strid:                 c.uint,
+}
+
+FT_MM_Var :: struct {
+	num_axis, num_designs, num_namedstyles: c.uint,
+	axis:                                   [^]FT_Var_Axis,
+	namedstyle:                             rawptr,
+}
+
 @(default_calling_convention = "c")
 foreign freetype {
 	FT_Init_FreeType :: proc(library: ^FT_Library) -> c.int ---
@@ -81,4 +94,8 @@ foreign freetype {
 	FT_Get_Char_Index :: proc(face: FT_Face, codepoint: c.ulong) -> c.uint ---
 	FT_Load_Glyph :: proc(face: FT_Face, glyph: c.uint, flags: i32) -> c.int ---
 	FT_Get_Advance :: proc(face: FT_Face, glyph: c.uint, flags: i32, advance: ^FT_Fixed) -> c.int ---
+	FT_Get_MM_Var :: proc(face: FT_Face, master: ^^FT_MM_Var) -> c.int ---
+	FT_Done_MM_Var :: proc(library: FT_Library, master: ^FT_MM_Var) -> c.int ---
+	FT_Get_Var_Design_Coordinates :: proc(face: FT_Face, count: c.uint, coords: [^]FT_Fixed) -> c.int ---
+	FT_Set_Var_Design_Coordinates :: proc(face: FT_Face, count: c.uint, coords: [^]FT_Fixed) -> c.int ---
 }

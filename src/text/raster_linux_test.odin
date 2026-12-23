@@ -90,3 +90,29 @@ advances_are_freetypes_own_in_static_and_variable_fonts :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+// Fontconfig's answer when it picks a variable font as a whole, built here so no user setting matters.
+@(test)
+a_variable_match_draws_at_its_variations :: proc(t: ^testing.T) {
+	if !installed("Inter Variable") do return
+	found := fontconfig_match({"Inter Variable"}, 400, false)
+	defer FcPatternDestroy(found)
+	file: cstring
+	FcPatternGetString(found, "file", 0, &file)
+	library: FT_Library
+	if !testing.expect_value(t, FT_Init_FreeType(&library), 0) do return
+	defer FT_Done_FreeType(library)
+
+	widths: [2]FT_Fixed
+	for variations, i in ([2]cstring{"", "junk,slnt=x,wght=600,opsz=12"}) {
+		match := FcPatternCreate()
+		defer FcPatternDestroy(match)
+		FcPatternAddString(match, "file", file)
+		FcPatternAddInteger(match, "index", 0)
+		if variations != "" do FcPatternAddString(match, "fontvariations", variations)
+		ft, ok := freetype_open(library, match)
+		if !testing.expect(t, ok) do return
+		FT_Get_Advance(ft, FT_Get_Char_Index(ft, 'm'), FT_LOAD_NO_SCALE, &widths[i])
+	}
+	testing.expectf(t, widths[1] > widths[0], "semibold m is %v units, regular %v", widths[1], widths[0])
+}
