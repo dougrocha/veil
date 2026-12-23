@@ -3,6 +3,7 @@ package probe_draw
 import "base:runtime"
 import "core:fmt"
 import win "core:sys/windows"
+import "core:time"
 
 import backend "veil:graphics/backend"
 import "veil:text"
@@ -20,6 +21,12 @@ SEM_NOGPFAULTERRORBOX :: 0x0002
 SEM_NOOPENFILEERRORBOX :: 0x8000
 
 vulkan_loader :: backend.vulkan_loader_win32
+
+// Times the stress test's render calls.
+RENDER_CLOCK_NAME :: "wall"
+render_clock :: proc() -> time.Duration {
+	return time.tick_diff({}, time.tick_now())
+}
 
 // No error dialogs, below normal priority, and a time limit.
 host_init :: proc() {

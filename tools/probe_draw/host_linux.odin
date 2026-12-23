@@ -4,8 +4,13 @@ import "core:sys/posix"
 
 import backend "veil:graphics/backend"
 import "veil:text"
+import "veil:uitest"
 
 vulkan_loader :: backend.vulkan_loader_linux
+
+// Times the stress test's render calls. CPU time, so a busy computer can't fail it by preempting us.
+render_clock :: uitest.thread_cpu
+RENDER_CLOCK_NAME :: "thread CPU"
 
 // Below normal priority, and a time limit.
 host_init :: proc() {
