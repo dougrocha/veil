@@ -296,7 +296,7 @@ present_with_readback :: proc(probe: ^Probe, w: ^Window, name: string, clear: [4
 	backend.image_barrier(cmd, backbuffer, .Transfer_Src, backend.ImageAspectFlags{.Color})
 	backend.copy_image_to_buffer(cmd, backbuffer, probe.readback, extent.width, extent.height)
 	backend.cmd_barrier_transfer_write_to_host_read(cmd, probe.readback)
-	backend.frame_end_direct(ctx, &w.swapchain, cmd)
+	expect(probe, backend.frame_end_direct(ctx, &w.swapchain, cmd), "%s: the frame was presented", name)
 	backend.device_wait_idle(ctx)
 
 	pixels := make([]u8, int(extent.width) * int(extent.height) * 4, context.temp_allocator)
@@ -370,8 +370,8 @@ alternate :: proc(probe: ^Probe, windows: []Window) {
 		extent := w.swapchain.extent
 		extents[{extent.width, extent.height}] += 1
 		record_scene(probe, cmd, backend.frame_backbuffer(&w.swapchain), extent.width, extent.height, frame_color(presented))
-		backend.frame_end_direct(ctx, &w.swapchain, cmd)
-		presented += 1
+		if backend.frame_end_direct(ctx, &w.swapchain, cmd) do presented += 1
+		else do skipped += 1
 	}
 	elapsed := time.tick_since(start)
 

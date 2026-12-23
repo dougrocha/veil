@@ -404,7 +404,10 @@ host_frame :: proc(probe: ^Probe, host: ^Host) {
 		backend.cmd_barrier_transfer_write_to_host_read(cmd, probe.readback)
 	}
 	cloaked_before := platform.window_is_cloaked(w)
-	backend.frame_end_direct(ctx, &host.swapchain, cmd)
+	if !backend.frame_end_direct(ctx, &host.swapchain, cmd) {
+		host.retry = true
+		return
+	}
 	host.presented += 1
 	if host.presented == 1 do host.first_present_cloaked = cloaked_before
 	host.extent = extent
