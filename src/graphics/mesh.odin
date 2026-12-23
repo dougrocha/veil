@@ -4,10 +4,7 @@ import "core:fmt"
 import "core:log"
 import "core:math/linalg"
 import "core:mem/virtual"
-import "core:path/filepath"
 import "core:strings"
-
-import "shared:tinyobj"
 
 import "backend"
 
@@ -117,57 +114,7 @@ model_load :: proc(engine: ^Engine, path: string) -> ModelHandle {
 		return handle
 	}
 
-	ext := filepath.ext(path)
-	if ext == ".gltf" || ext == ".glb" {
-		return model_load_gltf(engine, path)
-	}
-
-	obj, ok := tinyobj.load_from_file_path(path, allocator = context.temp_allocator)
-	if !ok {
-		log.errorf("Failed to read model from {}", path)
-		return INVALID_MODEL
-	}
-
-	vertices := make([dynamic]MeshVertex, context.temp_allocator)
-	indices := make([dynamic]u32, context.temp_allocator)
-	unique_vertices := make(map[MeshVertex]u32, context.temp_allocator)
-
-	for shape in obj.shapes {
-		for index in obj.attrib.faces[shape.face_offset:shape.face_offset + shape.length] {
-			normal: Vec3 = {0.0, 1.0, 0.0}
-			if index.vn_idx != tinyobj.INVALID_INDEX {
-				normal = {
-					obj.attrib.normals[3 * index.vn_idx + 0],
-					obj.attrib.normals[3 * index.vn_idx + 1],
-					obj.attrib.normals[3 * index.vn_idx + 2],
-				}
-			}
-
-			uv: Vec2
-			if index.vt_idx != tinyobj.INVALID_INDEX {
-				uv = {obj.attrib.texcoords[2 * index.vt_idx + 0], 1.0 - obj.attrib.texcoords[2 * index.vt_idx + 1]}
-			}
-
-			vertex := MeshVertex {
-				pos    = {
-					obj.attrib.vertices[3 * index.v_idx + 0],
-					obj.attrib.vertices[3 * index.v_idx + 1],
-					obj.attrib.vertices[3 * index.v_idx + 2],
-				},
-				uv     = uv,
-				normal = normal,
-			}
-
-			_, val, inserted, _ := map_entry(&unique_vertices, vertex)
-			if inserted {
-				val^ = u32(len(vertices))
-				append(&vertices, vertex)
-			}
-			append(&indices, val^)
-		}
-	}
-
-	return model_register(engine, path, vertices[:], indices[:])
+	return model_load_gltf(engine, path)
 }
 
 MeshVertex :: struct {
@@ -294,10 +241,9 @@ model_compute_bounds :: proc(model: ^Model) {
 	model.bounds = BoundingSphere{center, radius}
 }
 
-// Loads a file as separately spawnable pieces. glTF files get one part per mesh node, or one per
-// primitive of each mesh node with split_primitives (for files flattened into a single mesh, like
-// Sponza). Other formats come back as a single part. A part bound to another material comes from
-// model_with_material on that part's model.
+// Loads a file as separately spawnable pieces: one part per mesh node, or one per primitive of each
+// mesh node with split_primitives (for files flattened into a single mesh, like Sponza). A part bound
+// to another material comes from model_with_material on that part's model.
 model_load_parts :: proc(engine: ^Engine, path: string, split_primitives := false) -> []ModelPart {
 	key := fmt.tprintf("{}#split", path) if split_primitives else path
 	if parts, ok := engine.model_system.parts_map[key]; ok {
@@ -305,20 +251,7 @@ model_load_parts :: proc(engine: ^Engine, path: string, split_primitives := fals
 	}
 
 	allocator := virtual.arena_allocator(&engine.model_system.arena)
-	parts: []ModelPart
-	ext := filepath.ext(path)
-	if ext == ".gltf" || ext == ".glb" {
-		parts = model_load_gltf_parts(engine, path, split_primitives)
-	} else {
-		model := model_load(engine, path)
-		if model != INVALID_MODEL {
-			parts = make([]ModelPart, 1, allocator)
-			parts[0] = {
-				model     = model,
-				transform = transform_create(),
-			}
-		}
-	}
+	parts := model_load_gltf_parts(engine, path, split_primitives)
 	if len(parts) > 0 {
 		engine.model_system.parts_map[strings.clone(key, allocator)] = parts
 	}

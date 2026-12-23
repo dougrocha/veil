@@ -8,7 +8,7 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 - Clustered light binning
 - Cascaded shadow maps with PCF
 - GPU frustum culling and indirect draws
-- glTF and OBJ model loading
+- glTF model loading
 - Bloom and tonemapping
 - Particles, lines, text and UI overlay
 - Object picking, selection outlines and gizmos
@@ -36,7 +36,7 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
 - `tools/gpu_types_gen/` - generates `shaders/types.slang` from `@(shader_shared)` Odin declarations
-- `shared/` - vendored Odin bindings (Slang, VMA, tinyobj) and the Wayland scanner
+- `shared/` - vendored Odin bindings (Slang, VMA) and the Wayland scanner
 
 ## License
 
@@ -53,7 +53,6 @@ The code is under the [MIT License](LICENSE). Third-party code and assets keep t
 | Asset | Source | License |
 | --- | --- | --- |
 | `assets/models/sponza-gltf-pbr/` | Crytek Sponza by Frank Meinl, Crytek (glTF PBR conversion: TODO) | CC BY 3.0 |
-| `assets/models/viking_room.obj`, `assets/textures/viking_room.png` | "Viking room" by nigelgoh on Sketchfab, via [vulkan-tutorial.com](https://vulkan-tutorial.com) | CC BY 4.0 |
 | `lion_head`, `namaqualand_boulder_02`, `rubber_duck_toy`, `wooden_gate` | [Poly Haven](https://polyhaven.com) | CC0 |
 | `assets/starmap_2020_4k_print.jpg` | [NASA/Goddard Scientific Visualization Studio, Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851) | Public domain |
 | `assets/textures/megumi.jpeg` | TODO | TODO |
