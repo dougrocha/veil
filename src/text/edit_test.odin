@@ -97,6 +97,20 @@ bench_layout :: proc(b: ^Bench, str: string) -> ^Layout {
 	return &b.layout
 }
 
+// One line of n one-byte letters, ten pixels each, for checks that need a fresh layout but no engine.
+@(private = "file")
+ascii_line :: proc(n: int) -> Layout {
+	lines := make([]Line, 1, context.temp_allocator)
+	lines[0] = {bytes = {0, n}, clusters = {0, n}, height = 20}
+	clusters := make([]Cluster, n, context.temp_allocator)
+	visual := make([]int, n, context.temp_allocator)
+	for &c, i in clusters {
+		c = {bytes = {i, i + 1}, x0 = f32(i * 10), x1 = f32(i * 10 + 10)}
+		visual[i] = i
+	}
+	return {lines = lines, clusters = clusters, visual = visual, text_len = n}
+}
+
 @(private = "file")
 state_parse :: proc(s: string) -> (str: string, cursor, anchor: int) {
 	out := strings.builder_make(context.temp_allocator)
@@ -745,6 +759,12 @@ edit_composition :: proc(t: ^testing.T) {
 	testing.expectf(t, d.text == "abにef", "display text %q", d.text)
 	testing.expect(t, d.composing == {2, 5} && d.caret == 5 && d.selection == {5, 5}, "display ranges")
 
+	// The layout fits the buffer, so only the composition can stop these.
+	l := ascii_line(len(e.buf))
+	r := edit_op(&e, &l, .Left)
+	testing.expect(t, !r.moved && !r.edited, "keys are ignored while composing")
+	testing.expect(t, !edit_click(&e, &l, {0, 1}, 1, false), "clicks are ignored while composing")
+
 	edit_preedit(&e, {text = "日本", cursor = 3, target = {3, 6}})
 	d = edit_display(&e)
 	testing.expectf(t, d.text == "ab日本ef", "display text %q", d.text)
@@ -764,40 +784,15 @@ edit_composition :: proc(t: ^testing.T) {
 }
 
 @(test)
-edit_ignores_input_while_composing :: proc(t: ^testing.T) {
-	b: Bench
-	if !bench_init(&b) do return
-	defer bench_destroy(&b)
-	e: Edit
-	edit_from(&e, "ab^cd|ef", false)
-	defer edit_destroy(&e)
-	edit_preedit(&e, {text = "に", cursor = len("に")})
-	l := bench_layout(&b, edit_display(&e).text)
-	r := edit_op(&e, l, .Left)
-	testing.expect(t, !r.moved && !r.edited, "keys are ignored while composing")
-	testing.expect(t, !edit_click(&e, l, {0, 1}, 1, false), "clicks are ignored while composing")
-}
-
-@(test)
-edit_stale_layout :: proc(t: ^testing.T) {
-	b: Bench
-	if !bench_init(&b) do return
-	defer bench_destroy(&b)
+edit_stale_layout_and_limits :: proc(t: ^testing.T) {
 	e: Edit
 	edit_init(&e, false, "abc")
 	defer edit_destroy(&e)
-	l := bench_layout(&b, edit_text(&e))
+	l := ascii_line(len(e.buf))
 	edit_insert(&e, "d")
-	r := edit_op(&e, l, .Left)
+	r := edit_op(&e, &l, .Left)
 	testing.expect(t, !r.moved && e.cursor == 4, "a stale layout moves nothing")
-}
-
-@(test)
-edit_without_a_layout_and_limits :: proc(t: ^testing.T) {
-	e: Edit
-	edit_init(&e, false, "abcd")
-	defer edit_destroy(&e)
-	r := edit_op(&e, nil, .Doc_Start)
+	r = edit_op(&e, nil, .Doc_Start)
 	testing.expect(t, r.moved && e.cursor == 0, "Ctrl+Home needs no layout")
 	for _ in 0 ..< EDIT_UNDO_LIMIT + 20 {
 		edit_op(&e, nil, .Paste, false, "x")
