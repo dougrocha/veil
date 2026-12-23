@@ -1,9 +1,22 @@
 package platform
 
+import "core:time"
+
 import "../input"
 
 Key_Syms :: struct {
 	unshifted, latin, shifted, current: u32,
+}
+
+Repeating_Key :: struct {
+	code: u32,
+	due:  time.Duration,
+}
+
+Key_Repeat :: struct {
+	per_second: i32,
+	delay:      time.Duration,
+	held:       Maybe(Repeating_Key),
 }
 
 @(private)
@@ -112,4 +125,43 @@ key_from_sym :: proc(sym: u32) -> input.Key {
 	}
 	for named in NAMED_SYMS do if named.sym == sym do return named.key
 	return .None
+}
+
+@(private)
+repeat_configure :: proc(r: ^Key_Repeat, per_second, delay_ms: i32) {
+	r.per_second = per_second
+	r.delay = time.Duration(delay_ms) * time.Millisecond
+	if per_second <= 0 do r.held = nil
+}
+
+@(private)
+repeat_press :: proc(r: ^Key_Repeat, code: u32, key_repeats: bool, now: time.Duration) {
+	if key_repeats && r.per_second > 0 do r.held = Repeating_Key{code, now + r.delay}
+}
+
+@(private)
+repeat_release :: proc(r: ^Key_Repeat, code: u32) {
+	if held, ok := r.held.?; ok && held.code == code do r.held = nil
+}
+
+@(private)
+repeat_focus_lost :: proc(r: ^Key_Repeat) {
+	r.held = nil
+}
+
+@(private)
+repeat_take :: proc(r: ^Key_Repeat, now: time.Duration) -> (code: u32, ok: bool) {
+	held := (&r.held.?) or_return
+	if now < held.due do return
+	step := time.Second / time.Duration(r.per_second)
+	held.due += step
+	if held.due <= now do held.due = now + step
+	return held.code, true
+}
+
+@(private)
+repeat_poll_ms :: proc(r: Key_Repeat, now: time.Duration) -> i32 {
+	held, ok := r.held.?
+	if !ok do return -1
+	return i32((max(held.due - now, 0) + time.Millisecond - 1) / time.Millisecond)
 }
