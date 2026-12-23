@@ -69,7 +69,9 @@ window_update :: proc(w: ^Window, maximized: bool) {
 		event_push(w, input.Resize_Event{size = client, maximized = maximized})
 	}
 	// A resting pointer gets no motion from the compositor, and it is at other pixels now.
-	if rescaled && w.platform.hovered == w do event_push(w, input.Mouse_Move{pos = w.pointer})
+	if rescaled && w.platform.hovered == w {
+		event_push(w, input.Mouse_Move{pos = w.pointer, mods = w.platform.keyboard.mods})
+	}
 }
 
 // Sent just before a present, so that it takes effect with a buffer of the matching size: a buffer

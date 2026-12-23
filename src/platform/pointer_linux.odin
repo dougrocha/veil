@@ -73,7 +73,16 @@ pointer_listener := wl.pointer_listener {
 			slop := [2]i32{i32(f32(CLICK_SLOP.x) * w.scale), i32(f32(CLICK_SLOP.y) * w.scale)}
 			click_track(&w.clicks, button, at, time_ms, p.look.double_click_ms, slop)
 		}
-		event_push(w, input.Mouse_Event{pos = w.pointer, button = button, down = down, clicks = w.clicks.count})
+		event_push(
+			w,
+			input.Mouse_Event {
+				pos = w.pointer,
+				button = button,
+				down = down,
+				clicks = w.clicks.count,
+				mods = p.keyboard.mods,
+			},
+		)
 	},
 	axis = proc "c" (data: rawptr, pointer: ^wl.pointer, time_ms: u32, axis: wl.pointer_axis, value: wl.fixed_t) {
 		(^Platform)(data).scroll.pixels[axis_index(axis)] += from_fixed(value)
@@ -96,6 +105,7 @@ pointer_listener := wl.pointer_listener {
 		p.scroll = {}
 		if w == nil || !scrolled do return
 		wheel.pos = w.pointer
+		wheel.mods = p.keyboard.mods
 		event_push(w, wheel)
 	},
 	axis_source = proc "c" (data: rawptr, pointer: ^wl.pointer, source: wl.pointer_axis_source) {},
@@ -112,7 +122,7 @@ pointer_moved :: proc(p: ^Platform, x, y: wl.fixed_t) {
 	w := p.hovered
 	if w == nil do return
 	w.pointer = [2]f32{from_fixed(x), from_fixed(y)} * w.scale
-	event_push(w, input.Mouse_Move{pos = w.pointer})
+	event_push(w, input.Mouse_Move{pos = w.pointer, mods = p.keyboard.mods})
 }
 
 @(private = "file")
