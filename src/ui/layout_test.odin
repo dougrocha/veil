@@ -68,6 +68,61 @@ fill_respects_bounds :: proc(t: ^testing.T) {
 	testing.expect_value(t, at(&r, "rest").w, 100)
 }
 
+@(private = "file")
+Fill_Case :: struct {
+	width:   f32,
+	flags:   Flags,
+	sizes:   [3]Size,
+	content: [3]f32,
+	expect:  [3]f32,
+}
+
+@(private = "file")
+fill_cases :: proc() -> [4]Fill_Case {
+	return {
+		{width = 300, sizes = {0 = fill(1, 0, 120), 1 = fill(1, 200)}, expect = {100, 200, 0}},
+		{width = 300, sizes = {0 = fill(1, 160), 1 = fill(1, 0, 20)}, expect = {280, 20, 0}},
+		{width = 600, sizes = {fill(3, 0, 240), fill(1, 250), fill(2, 150)}, expect = {200, 250, 150}},
+		{300, {.Scroll_X}, {0 = fill(1, 0, 120), 1 = fill()}, {0, 200, 0}, {100, 200, 0}},
+	}
+}
+
+@(test)
+fill_bounds_ignore_order :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		cases := fill_cases()
+		each := cases[r.count]
+		row(&r.c, id_root("row"), {flags = each.flags, width = dip(each.width), height = dip(10)})
+		for n in 0 ..< 3 {
+			k := 2 - n if r.flags["reversed"] else n
+			row(&r.c, id_root("cell", k), {width = each.sizes[k]})
+			inside := box(&r.c, id_root("inside", k))
+			inside.width = dip(each.content[k])
+		}
+	})
+	for each, i in fill_cases() {
+		for reversed in ([?]bool{false, true}) {
+			r.count, r.flags["reversed"] = i, reversed
+			frame(&r)
+			for want, k in each.expect {
+				got, _ := rect_of(&r.c, id_root("cell", k))
+				testing.expectf(
+					t,
+					got.w == want,
+					"case %v, reversed %v, child %v: %v, want %v",
+					i,
+					reversed,
+					k,
+					got.w,
+					want,
+				)
+			}
+		}
+	}
+}
+
 @(test)
 text_gives_way_before_controls :: proc(t: ^testing.T) {
 	r: Rig
