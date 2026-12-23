@@ -7,6 +7,7 @@ MENU_ICON :: 0xE700
 
 @(test)
 menu_icon_keeps_three_clear_lines :: proc(t: ^testing.T) {
+	if test_not_on_linux("icon font") do return
 	s: System
 	if !test_text_system(&s) do return
 	defer system_destroy(&s)

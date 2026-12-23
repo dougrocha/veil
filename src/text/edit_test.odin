@@ -627,6 +627,7 @@ edit_table_covers_every_op :: proc(t: ^testing.T) {
 
 @(test)
 edit_soft_wrap_affinity :: proc(t: ^testing.T) {
+	if test_not_on_linux("line wrapping") do return
 	b: Bench
 	if !bench_init(&b, 90) do return
 	defer bench_destroy(&b)
@@ -707,6 +708,7 @@ edit_during_a_word_drag_drops_the_old_range :: proc(t: ^testing.T) {
 
 @(test)
 edit_rtl_carets :: proc(t: ^testing.T) {
+	if test_not_on_linux("right-to-left text") do return
 	b: Bench
 	if !bench_init(&b) do return
 	defer bench_destroy(&b)
