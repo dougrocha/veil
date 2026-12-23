@@ -67,7 +67,11 @@ NO_BUDGET :: -1
 
 texture_create :: proc(r: ^Renderer, desc: Texture_Desc) -> (Texture, bool) {
 	if desc.width == 0 || desc.height == 0 || len(r.free) == 0 do return {}, false
-	index := pop(&r.free)
+	return slot_open(r, pop(&r.free), desc), true
+}
+
+@(private)
+slot_open :: proc(r: ^Renderer, index: u32, desc: Texture_Desc) -> Texture {
 	slot := &r.slots[index]
 	slot.generation = (slot.generation + 1) & REF_GENERATION_MASK
 	if slot.generation == 0 do slot.generation = 1
@@ -80,7 +84,7 @@ texture_create :: proc(r: ^Renderer, desc: Texture_Desc) -> (Texture, bool) {
 	}
 	r.live += 1
 	r.bytes += texture_bytes(slot.desc)
-	return {index, slot.generation}, true
+	return {index, slot.generation}
 }
 
 texture_write :: proc(r: ^Renderer, t: Texture, px: Pixels, loc := #caller_location) {

@@ -86,10 +86,13 @@ renderer_init :: proc(r: ^Renderer, desc: Renderer_Desc) -> bool {
 	r.upload_budget = desc.upload_budget if desc.upload_budget > 0 else DEFAULT_UPLOAD_BUDGET
 	r.creates_budget = desc.creates_budget if desc.creates_budget > 0 else DEFAULT_CREATES_BUDGET
 
-	count := desc.max_textures if desc.max_textures > 0 else DEFAULT_MAX_TEXTURES
-	limit := backend.limits(ctx).max_bindless_textures_per_stage
-	if limit > 0 do count = min(count, limit)
-	count = clamp(count, 2, MAX_TEXTURE_SLOTS)
+	// Slot 0 is the blank texture, then one slot for each glyph page, then the app's textures.
+	first := 1 + (u32(r.text.atlas.max_pages) if r.text != nil else 0)
+	limit := min(backend.limits(ctx).max_bindless_textures_per_stage, MAX_TEXTURE_SLOTS)
+	// bindless_init adds a cube and two depth maps, which count towards the same limit.
+	if limit <= first + 3 do return false
+	limit -= 3
+	count := first + min(desc.max_textures if desc.max_textures > 0 else DEFAULT_MAX_TEXTURES, limit - first)
 	backend.bindless_init(ctx, {texture_count = count, sampler_count = 1, cube_count = 1, storage_count = 1})
 
 	sampler_desc := backend.sampler_desc_default()
@@ -107,8 +110,8 @@ renderer_init :: proc(r: ^Renderer, desc: Renderer_Desc) -> bool {
 	)
 
 	r.slots = make([]Texture_Slot, count)
-	reserve(&r.free, int(count))
-	for index := count - 1; index > 0; index -= 1 do append(&r.free, index)
+	reserve(&r.free, int(count - first))
+	for index := count - 1; index >= first; index -= 1 do append(&r.free, index)
 	r.slots[0] = {
 		desc   = {1, 1, 1},
 		state  = .Pending,
@@ -316,10 +319,9 @@ atlas_sync :: proc(r: ^Renderer, cmd: backend.CommandBuffer) {
 	if r.text == nil do return
 	size := u32(txt.atlas_page_size(r.text))
 	for len(r.atlas) < txt.atlas_page_count(r.text) {
-		t, ok := texture_create(r, {size, size, 1})
-		if !ok do break
-		slot_create_image(r, cmd, t.index)
-		append(&r.atlas, t)
+		index := 1 + u32(len(r.atlas))
+		append(&r.atlas, slot_open(r, index, {size, size, 1}))
+		slot_create_image(r, cmd, index)
 	}
 	for d in txt.atlas_dirty(r.text) {
 		if d.page >= len(r.atlas) do continue

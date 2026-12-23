@@ -33,7 +33,6 @@ DeviceDesc :: struct {
 	profile:     DeviceProfile,
 	prefer:      GpuPreference,
 	present_to:  Surface,
-	max_images:  u32,
 	max_buffers: u32,
 }
 
@@ -67,7 +66,7 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 		return false
 	}
 	allocator := virtual.arena_allocator(&ctx.arena)
-	images_init(ctx, desc.max_images if desc.max_images != 0 else MAX_IMAGES, allocator)
+	images_init(ctx, allocator)
 	buffers_init(ctx, desc.max_buffers if desc.max_buffers != 0 else MAX_BUFFERS, allocator)
 	shaders_init(ctx, allocator)
 	ctx.pending_releases = make([dynamic]PendingRelease, allocator)

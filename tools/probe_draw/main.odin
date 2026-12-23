@@ -1,5 +1,7 @@
 package probe_draw
 
+import "base:runtime"
+
 import "core:fmt"
 import "core:log"
 import "core:math"
@@ -184,18 +186,24 @@ run :: proc(p: ^Probe, run_stress: bool) -> int {
 	delete(dual.pixels)
 	delete(single.pixels)
 	session_close(p)
+
+	if !full_checks(p) do return 2
 	return 0
 }
 
-session_open :: proc(p: ^Probe, mode: text.Raster_Mode) -> bool {
-	ctx := &p.ctx
+gpu_open :: proc(ctx: ^backend.Context) -> bool {
 	loader := vulkan_loader() or_return
 	backend.instance_init(ctx, {app_name = "probe_draw", api_version = vk.API_VERSION_1_3, loader = loader}) or_return
 	if ctx.debug_messenger == 0 {
 		fmt.println("FAIL VK_LAYER_KHRONOS_validation is not active; set VK_ADD_LAYER_PATH to its folder")
 		return false
 	}
-	backend.device_init(ctx, {profile = .UI, prefer = .Low_Power}) or_return
+	return backend.device_init(ctx, {profile = .UI, prefer = .Low_Power})
+}
+
+session_open :: proc(p: ^Probe, mode: text.Raster_Mode) -> bool {
+	ctx := &p.ctx
+	gpu_open(ctx) or_return
 	props: vk.PhysicalDeviceProperties
 	vk.GetPhysicalDeviceProperties(ctx.physical_device, &props)
 	fmt.printfln(
@@ -915,4 +923,87 @@ stress :: proc(p: ^Probe) {
 		worst_frame,
 		total_ms / f64(frames),
 	)
+}
+
+FULL_GLYPHS :: "0123456789ABCDEF"
+FULL_GLYPH_SIDE :: 40
+
+full_shape :: proc(
+	data: rawptr,
+	str: string,
+	p: text.Params,
+	spans: []text.Span,
+	out: ^text.Layout,
+	allocator: runtime.Allocator,
+) -> bool {
+	out.glyphs = make([]text.Placed_Glyph, len(str), allocator)
+	for &g, i in out.glyphs do g = {
+		pos  = {f32(i * FULL_GLYPH_SIDE), 0},
+		size = FULL_GLYPH_SIDE,
+		face = 1,
+		id   = u16(str[i]),
+	}
+	return true
+}
+
+full_raster :: proc(
+	data: rawptr,
+	face: text.Face_Id,
+	glyph: u16,
+	size_px: f32,
+	subpixel: u8,
+	mode: text.Raster_Mode,
+	out: ^text.Bitmap,
+) -> bool {
+	out.width, out.height = FULL_GLYPH_SIDE, FULL_GLYPH_SIDE
+	resize(&out.pixels, FULL_GLYPH_SIDE * FULL_GLYPH_SIDE * text.BITMAP_BYTES_PER_PIXEL)
+	for &v in out.pixels do v = 255
+	return true
+}
+
+// An app creates textures until refused, then the first text fills every glyph page, one glyph to a page.
+full_checks :: proc(p: ^Probe) -> bool {
+	#assert(len(FULL_GLYPHS) == text.ATLAS_MAX_PAGES)
+	ctx: backend.Context
+	gpu_open(&ctx) or_return
+	defer backend.context_destroy(&ctx)
+	sys: text.System
+	text.system_init(&sys, {raster = full_raster}, {shape = full_shape}, .Grayscale, {page_size = 64}) or_return
+	defer text.system_destroy(&sys)
+	r: draw.Renderer
+	draw.renderer_init(&r, {ctx = &ctx, text = &sys, target_format = TARGET_FORMAT}) or_return
+	defer draw.renderer_destroy(&r)
+
+	count := 0
+	for {
+		_, ok := draw.texture_create(&r, {1, 1, 1})
+		if !ok do break
+		count += 1
+	}
+	expect(p, count > 0 && count == len(r.slots) - 1 - text.ATLAS_MAX_PAGES, "full: refused after %d textures", count)
+
+	extent := backend.extent3d(len(FULL_GLYPHS) * FULL_GLYPH_SIDE, FULL_GLYPH_SIDE, 1)
+	target := backend.render_target_create(&ctx, extent, TARGET_FORMAT, {.ColorAttachment, .TransferSrc})
+	defer backend.image_destroy(&ctx, target)
+	list: draw.List
+	defer draw.list_destroy(&list)
+	draw.list_reset(&list, {0, 0, f32(extent.width), f32(extent.height)})
+	for pending := true; pending; {
+		cmd := backend.frame_begin_offscreen(&ctx)
+		pending = draw.render(&r, cmd, target, &list, WINDOW, {gamma = 1}).uploads_pending
+		backend.frame_end_offscreen(&ctx, cmd)
+	}
+
+	draw.text(&list, &sys, text.layout(&sys, FULL_GLYPHS, {scale = 1}), {}, []draw.Color{INK})
+	cmd := backend.frame_begin_offscreen(&ctx)
+	draw.render(&r, cmd, target, &list, WINDOW, {gamma = 1})
+	backend.frame_end_offscreen(&ctx, cmd)
+	image := Image{backend.image_read_rgba8(&ctx, target), i32(extent.width), i32(extent.height)}
+	defer delete(image.pixels)
+	drawn := 0
+	for i in 0 ..< len(FULL_GLYPHS) {
+		if near(pixel(image, {i32(i) * FULL_GLYPH_SIDE + FULL_GLYPH_SIDE / 2, FULL_GLYPH_SIDE / 2}), INK, 2) do drawn += 1
+	}
+	expect(p, drawn == len(FULL_GLYPHS), "full: %d of %d glyph pages draw after that", drawn, len(FULL_GLYPHS))
+	return true
 }

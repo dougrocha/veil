@@ -74,6 +74,8 @@ Atlas :: struct {
 atlas_init :: proc(a: ^Atlas, desc: Atlas_Desc) {
 	a.page_size = desc.page_size if desc.page_size > 0 else ATLAS_PAGE_SIZE
 	a.max_pages = desc.max_pages if desc.max_pages > 0 else ATLAS_MAX_PAGES
+	// A packer points into itself, so its page must never move.
+	reserve(&a.pages, a.max_pages)
 }
 
 atlas_destroy :: proc(a: ^Atlas) {
