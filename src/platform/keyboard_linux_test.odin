@@ -200,6 +200,12 @@ nothing_held_or_half_typed_survives_a_focus_change :: proc(t: ^testing.T) {
 	l: Lone_Window
 	keyboard_window_init(&l, delay_ms = 1)
 	defer lone_window_destroy(&l)
+	l.system.hovered = &l.window
+	modifiers(&l, SHIFT, layout = DE)
+	pointer_listener.motion(&l.system, nil, 0, 0, 0)
+	events, _ := window_begin_frame(&l)
+	testing.expect_value(t, events[len(events) - 1].(input.Mouse_Move).mods, input.Mods{.Shift})
+
 	modifiers(&l, 0, layout = DE)
 	press(&l, KEY_A)
 	press(&l, 13) // a dead key, half a letter
@@ -207,6 +213,10 @@ nothing_held_or_half_typed_survives_a_focus_change :: proc(t: ^testing.T) {
 	modifiers(&l, SHIFT, layout = DE)
 	keyboard_listener.leave(&l.system, l.system.keyboard.device, 2, l.surface)
 	testing.expect_value(t, seen(&l), "blur")
+	pointer_listener.motion(&l.system, nil, 0, 0, 0)
+	events, _ = window_begin_frame(&l)
+	testing.expect_value(t, events[0].(input.Mouse_Move).mods, input.Mods{})
+
 	keyboard_listener.enter(&l.system, l.system.keyboard.device, 3, l.surface, nil)
 	modifiers(&l, 0, layout = DE) // which a compositor sends after every enter
 	time.sleep(3 * time.Millisecond)
