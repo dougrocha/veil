@@ -55,6 +55,9 @@ lone_window_destroy :: proc(l: ^Lone_Window) {
 	for o in l.system.outputs do output_destroy(o)
 	delete(l.system.outputs)
 	delete(l.system.windows)
+	pointer_destroy(&l.system)
+	if l.system.cursor_shapes != nil do wp.cursor_shape_manager_v1_destroy(l.system.cursor_shapes)
+	if l.system.seat != nil do wl.seat_release(l.system.seat)
 	wl.surface_destroy(l.surface)
 	if l.system.viewporter != nil do wp.viewporter_destroy(l.system.viewporter)
 	if l.system.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(l.system.fractional_scales)
@@ -264,6 +267,57 @@ an_unplugged_output_stops_counting :: proc(t: ^testing.T) {
 	surface_listener.leave(&l.window, l.surface, plain.handle)
 	events, _ = window_begin_frame(&l)
 	expect_rescaled(t, events, 1, 96, {100, 50})
+}
+
+@(test)
+the_cursor_is_set_on_every_enter_and_change :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	append(&l.system.windows, &l.window)
+	registry_listener.global(&l.system, l.registry, 4, "wp_cursor_shape_manager_v1", 2)
+	registry_listener.global(&l.system, l.registry, 5, "wl_seat", SEAT_VERSION)
+	seat_listener.capabilities(&l.system, l.system.seat, .pointer)
+	lone_window_sent(&l)
+
+	window_set_cursor(&l, .IBeam) // not under the pointer yet
+	testing.expect_value(t, len(lone_window_sent(&l)), 0)
+
+	// The last request is the one that counts, and it names the latest enter.
+	expect_shape :: proc(t: ^testing.T, l: ^Lone_Window, serial: i32, shape: wp.cursor_shape_device_v1_shape) {
+		sent := lone_window_sent(l)
+		ok := len(sent) > 0 && l.system.cursor_device != nil
+		ok =
+			ok &&
+			is_request(
+				sent[len(sent) - 1],
+				l.system.cursor_device,
+				wp.CURSOR_SHAPE_DEVICE_V1_SET_SHAPE,
+				serial,
+				i32(shape),
+			)
+		testing.expectf(t, ok, "want shape %v at enter %d: %v", shape, serial, sent)
+	}
+
+	pointer_listener.enter(&l.system, l.system.pointer, 41, l.surface, 0, 0)
+	expect_shape(t, &l, 41, .text)
+	window_set_cursor(&l, .Hand)
+	expect_shape(t, &l, 41, .pointer)
+
+	window_set_cursor(&l, .Hidden)
+	sent := lone_window_sent(&l)
+	testing.expectf(
+		t,
+		len(sent) == 1 && is_request(sent[0], l.system.pointer, wl.POINTER_SET_CURSOR, 41, 0, 0, 0),
+		"hiding is a set_cursor with no surface: %v",
+		sent,
+	)
+
+	window_set_cursor(&l, .Arrow)
+	pointer_listener.leave(&l.system, l.system.pointer, 42, l.surface)
+	lone_window_sent(&l)
+	pointer_listener.enter(&l.system, l.system.pointer, 43, l.surface, 0, 0)
+	expect_shape(t, &l, 43, .default)
 }
 
 // libwayland aborts on an event whose listener proc is nil, and a system update can add events.

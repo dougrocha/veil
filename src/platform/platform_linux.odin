@@ -18,6 +18,9 @@ Platform :: struct {
 	fractional_scales: ^wp.fractional_scale_manager_v1,
 	seat:              ^wl.seat,
 	pointer:           ^wl.pointer,
+	cursor_shapes:     ^wp.cursor_shape_manager_v1, // optional
+	cursor_device:     ^wp.cursor_shape_device_v1, // of the pointer, made when first needed
+	enter_serial:      u32, // of the pointer's last enter, which setting the cursor has to name
 	wake_fd:           linux.Fd,
 	ctx:               runtime.Context,
 	windows:           [dynamic]^Window,
@@ -59,7 +62,8 @@ shutdown :: proc(p: ^Platform) {
 	delete(p.windows)
 	for o in p.outputs do output_destroy(o)
 	delete(p.outputs)
-	if p.pointer != nil do wl.pointer_release(p.pointer)
+	pointer_destroy(p)
+	if p.cursor_shapes != nil do wp.cursor_shape_manager_v1_destroy(p.cursor_shapes)
 	if p.seat != nil do wl.seat_release(p.seat)
 	if p.fractional_scales != nil do wp.fractional_scale_manager_v1_destroy(p.fractional_scales)
 	if p.viewporter != nil do wp.viewporter_destroy(p.viewporter)
@@ -157,6 +161,15 @@ registry_listener := wl.registry_listener {
 					name,
 					&wp.fractional_scale_manager_v1_interface,
 					min(version, FRACTIONAL_SCALE_VERSION),
+				),
+			)
+		case "wp_cursor_shape_manager_v1":
+			p.cursor_shapes = (^wp.cursor_shape_manager_v1)(
+				wl.registry_bind(
+					registry,
+					name,
+					&wp.cursor_shape_manager_v1_interface,
+					min(version, CURSOR_SHAPE_VERSION),
 				),
 			)
 		case "wl_seat":
