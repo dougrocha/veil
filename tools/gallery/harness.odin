@@ -17,13 +17,6 @@ HARNESS_LOOK :: input.Look {
 	caret_blink_ms = 530,
 }
 
-HARNESS_COMMANDS := [?]uitest.Command_Spec {
-	{"page", "page NAME", 1, 1},
-	{"shell", "shell on|off", 1, 1},
-	{"clipboard", "clipboard TEXT", 1, 1},
-	{"expect-clipboard", "expect-clipboard TEXT", 1, 1},
-}
-
 GPU_BUDGET :: 192 << 20
 
 @(private = "file")
@@ -45,7 +38,6 @@ harness_host :: proc(h: ^Host) -> uitest.Host {
 	h.c.clipboard = harness_clipboard()
 	return {
 		user = h,
-		commands = HARNESS_COMMANDS[:],
 		frame = harness_frame,
 		resize = proc(user: rawptr, size: [2]f32) {
 			h := (^Host)(user)
@@ -65,7 +57,7 @@ harness_host :: proc(h: ^Host) -> uitest.Host {
 		view = proc(user: rawptr) -> uitest.View {
 			h := (^Host)(user)
 			size := [2]f32{f32(h.client.x), f32(h.client.y)}
-			return {size, host_scale(h), harness_nodes(h.out.tree, context.temp_allocator)}
+			return {size, harness_nodes(h.out.tree, context.temp_allocator)}
 		},
 		capture = harness_capture,
 		idle = harness_idle,
@@ -74,7 +66,6 @@ harness_host :: proc(h: ^Host) -> uitest.Host {
 			used, _ := backend.memory_budget(&h.gpu)
 			return {gpu_bytes = i64(used), gpu_budget_bytes = GPU_BUDGET, validation_errors = validation.count}
 		},
-		command = harness_command,
 	}
 }
 
@@ -135,36 +126,48 @@ harness_capture :: proc(user: rawptr, allocator := context.allocator) -> uitest.
 	return bitmap
 }
 
-harness_command :: proc(user: rawptr, name: string, args: []string) -> uitest.Problem {
-	h := (^Host)(user)
+show_page :: proc(p: ^uitest.Player, name: string, loc := #caller_location) {
+	if p.failure != nil do return
+	h := (^Host)(p.host.user)
 	h.dirty = true
-	switch name {
-	case "page":
-		warming = true
-		if shell_open_page(args[0]) do return nil
+	warming = true
+	if !shell_open_page(name) {
 		names := make([dynamic]string, context.temp_allocator)
 		for page in pages[:page_count] do append(&names, page.name)
-		return fmt.tprintf("expected a page (%s), got %q", strings.join(names[:], ", ", context.temp_allocator), args[0])
-	case "shell":
-		if args[0] != "on" && args[0] != "off" do return fmt.tprintf("expected on or off, got %q", args[0])
-		shell.bare = args[0] == "off"
-	case "clipboard":
-		clipboard_replace(args[0])
-	case "expect-clipboard":
-		if fake_clipboard == args[0] do return nil
-		return fmt.tprintf("expected the clipboard to hold %q, got %q", args[0], fake_clipboard)
+		list := strings.join(names[:], ", ", context.temp_allocator)
+		uitest.fail(p, loc, "expected a page (%s), got %q", list, name)
 	}
-	return nil
+	uitest.step(p)
+}
+
+show_shell :: proc(p: ^uitest.Player, on: bool, loc := #caller_location) {
+	if p.failure != nil do return
+	h := (^Host)(p.host.user)
+	h.dirty = true
+	shell.bare = !on
+	uitest.step(p)
+}
+
+set_clipboard :: proc(p: ^uitest.Player, text: string, loc := #caller_location) {
+	if p.failure != nil do return
+	h := (^Host)(p.host.user)
+	h.dirty = true
+	clipboard_replace(text)
+	uitest.step(p)
+}
+
+expect_clipboard :: proc(p: ^uitest.Player, text: string, loc := #caller_location) {
+	if p.failure != nil do return
+	h := (^Host)(p.host.user)
+	h.dirty = true
+	if fake_clipboard != text do uitest.fail(p, loc, "expected the clipboard to hold %q, got %q", text, fake_clipboard)
+	uitest.step(p)
 }
 
 harness_nodes :: proc(tree: ^ui.Semantic_Tree, allocator := context.allocator) -> []uitest.Node {
 	if tree == nil do return nil
 	nodes := make([]uitest.Node, len(tree.nodes), allocator)
-	uses := make(map[string]int, context.temp_allocator)
 	for n, i in tree.nodes {
-		slug := harness_slug(n.name, allocator)
-		uses[slug] += 1
-		id := fmt.aprintf("%s-%d", slug, uses[slug], allocator = allocator) if slug != "" && uses[slug] > 1 else slug
 		flags: uitest.Node_Flags
 		if .Disabled in n.marks do flags += {.Disabled}
 		if .Focused in n.marks do flags += {.Focused}
@@ -172,33 +175,14 @@ harness_nodes :: proc(tree: ^ui.Semantic_Tree, allocator := context.allocator) -
 		if .Selected in n.marks do flags += {.Selected}
 		if .Expanded in n.marks do flags += {.Expanded}
 		nodes[i] = {
-			id    = id,
 			role  = strings.to_lower(fmt.tprint(n.role), allocator),
 			name  = n.name,
 			text  = n.value,
 			rect  = {n.visible.x, n.visible.y, n.visible.w, n.visible.h},
-			depth = n.depth,
 			flags = flags,
 		}
 	}
 	return nodes
-}
-
-harness_slug :: proc(name: string, allocator := context.allocator) -> string {
-	b := strings.builder_make(allocator)
-	gap := false
-	for r in name {
-		letter := r
-		if r >= 'A' && r <= 'Z' do letter += 'a' - 'A'
-		if !(letter >= 'a' && letter <= 'z' || letter >= '0' && letter <= '9' || letter >= 0x80) {
-			gap = strings.builder_len(b) > 0
-			continue
-		}
-		if gap do strings.write_byte(&b, '-')
-		gap = false
-		strings.write_rune(&b, letter)
-	}
-	return strings.to_string(b)
 }
 
 @(private = "file")
