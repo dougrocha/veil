@@ -4,7 +4,6 @@ package text
 import "core:log"
 import "core:testing"
 
-@(private = "file")
 installed :: proc(family: string, loc := #caller_location) -> bool {
 	match := fontconfig_match({family}, 400, false)
 	defer FcPatternDestroy(match)

@@ -19,9 +19,9 @@ host_init :: proc() {
 	posix.alarm(WATCHDOG_MS / 1000)
 }
 
-// Linux has no text engine yet, so the probe draws without labels.
 text_open :: proc(s: ^text.System, mode: text.Raster_Mode) -> (engine: ^text.System, gamma: text.Gamma, ok: bool) {
-	return nil, {}, true
+	text.linux_system_init(s, mode) or_return
+	return s, text.FREETYPE_GAMMA, true
 }
 
 @(private = "file")
