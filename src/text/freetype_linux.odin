@@ -5,6 +5,9 @@ import "core:c"
 foreign import freetype "system:freetype"
 
 FT_LOAD_NO_SCALE :: 1 << 0
+FT_LOAD_RENDER :: 1 << 2
+FT_LOAD_NO_BITMAP :: 1 << 3
+FT_LOAD_TARGET_LIGHT :: 1 << 16
 
 FT_Library :: distinct rawptr
 FT_Pos :: c.long
@@ -73,6 +76,8 @@ foreign freetype {
 	FT_Done_FreeType :: proc(library: FT_Library) -> c.int ---
 	FT_New_Face :: proc(library: FT_Library, path: cstring, index: c.long, face: ^FT_Face) -> c.int ---
 	FT_Done_Face :: proc(face: FT_Face) -> c.int ---
+	FT_Set_Char_Size :: proc(face: FT_Face, width, height: c.long, x_dpi, y_dpi: c.uint) -> c.int ---
+	FT_Set_Transform :: proc(face: FT_Face, mtx: rawptr, delta: ^FT_Vector) ---
 	FT_Get_Char_Index :: proc(face: FT_Face, codepoint: c.ulong) -> c.uint ---
 	FT_Load_Glyph :: proc(face: FT_Face, glyph: c.uint, flags: i32) -> c.int ---
 	FT_Get_Advance :: proc(face: FT_Face, glyph: c.uint, flags: i32, advance: ^FT_Fixed) -> c.int ---
