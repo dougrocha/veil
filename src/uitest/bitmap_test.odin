@@ -1,6 +1,5 @@
 package uitest
 
-import "core:bytes"
 import "core:image/png"
 import "core:os"
 import "core:slice"
@@ -43,7 +42,7 @@ png_is_lossless :: proc(t: ^testing.T) {
 		image, decode_err := png.load_from_bytes(data)
 		testing.expectf(t, decode_err == nil, "core:image/png: %v", decode_err)
 		testing.expect(t, image.width == a.width && image.height == a.height && image.channels == 4 && image.depth == 8)
-		testing.expect(t, slice.equal(a.pixels, bytes.buffer_to_bytes(&image.pixels)))
+		testing.expect(t, slice.equal(a.pixels, image.pixels[:]))
 	}
 	testing.expect(t, !write_png("unused.png", {4, 4, nil}))
 }
