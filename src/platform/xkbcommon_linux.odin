@@ -43,6 +43,7 @@ foreign xkbcommon {
 	xkb_keymap_new_from_buffer :: proc(ctx: ^xkb_context, buffer: [^]u8, length: c.size_t, format, flags: c.int) -> ^xkb_keymap ---
 	xkb_keymap_unref :: proc(keymap: ^xkb_keymap) ---
 	xkb_keymap_num_layouts :: proc(keymap: ^xkb_keymap) -> u32 ---
+	xkb_keymap_key_repeats :: proc(keymap: ^xkb_keymap, key: u32) -> c.int ---
 	xkb_keymap_key_get_syms_by_level :: proc(keymap: ^xkb_keymap, key, layout, level: u32, syms: ^[^]u32) -> c.int ---
 	xkb_state_new :: proc(keymap: ^xkb_keymap) -> ^xkb_state ---
 	xkb_state_unref :: proc(state: ^xkb_state) ---

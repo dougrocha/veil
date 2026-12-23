@@ -152,6 +152,49 @@ keys_reach_the_app_with_what_they_type :: proc(t: ^testing.T) {
 	if testing.expect_value(t, len(events), 1) do testing.expect_value(t, events[0].(input.Key_Event).scan, 113)
 }
 
+// A wl_keyboard event as the compositor writes it, for pump to read.
+@(private = "file")
+keyboard_event :: proc(wire: ^[dynamic]u32, l: ^Lone_Window, opcode: u32, args: ..u32) {
+	object := wl.proxy_get_id((^wl.proxy)(l.system.keyboard.device))
+	append(wire, object, u32(2 + len(args)) * size_of(u32) << 16 | opcode)
+	append(wire, ..args)
+}
+
+@(test)
+a_held_key_repeats_but_not_past_a_release_that_has_arrived :: proc(t: ^testing.T) {
+	l: Lone_Window
+	keyboard_window_init(&l, delay_ms = 20)
+	defer lone_window_destroy(&l)
+	press(&l, KEY_A)
+	seen(&l)
+
+	// The app's loop: with nothing else to wake it, wait has to return for the repeat by itself.
+	started := time.tick_now()
+	got := ""
+	for got == "" && time.tick_since(started) < time.Second {
+		wait(&l.system, 5000)
+		pump(&l.system)
+		got = seen(&l)
+	}
+	testing.expect_value(t, got, `*A "a"`)
+	testing.expect(t, time.tick_since(started) < time.Second, "wait slept past the repeat")
+	time.sleep(60 * time.Millisecond)
+	testing.expect(t, wait(&l.system, 0), "a due repeat is something to pump")
+	pump(&l.system)
+	testing.expect_value(t, seen(&l), `*A "a"`)
+
+	// The app stalls while the release arrives, behind more than one read's worth of other events.
+	press(&l, KEY_S)
+	seen(&l)
+	wire := make([dynamic]u32, context.temp_allocator)
+	for _ in 0 ..< 400 do keyboard_event(&wire, &l, 4, 0, 0, 0, 0, 0) // modifiers
+	keyboard_event(&wire, &l, 3, 0, 0, KEY_S, 0) // a release
+	linux.write(l.peer, ([^]u8)(raw_data(wire))[:len(wire) * size_of(u32)])
+	time.sleep(30 * time.Millisecond)
+	pump(&l.system)
+	testing.expect_value(t, seen(&l), `-S`)
+}
+
 @(test)
 nothing_held_or_half_typed_survives_a_focus_change :: proc(t: ^testing.T) {
 	l: Lone_Window

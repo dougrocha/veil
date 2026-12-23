@@ -3,6 +3,7 @@ package platform
 
 import "core:sys/linux"
 import "core:sys/posix"
+import "core:time"
 
 import wl "shared:odin-wayland"
 
@@ -18,6 +19,7 @@ Keyboard :: struct {
 	compose: ^xkb_compose_state, // nil when the locale has no compose table
 	latin:   Maybe(u32), // the layout that keys of a layout without Latin letters are named by
 	mods:    input.Mods,
+	repeat:  Key_Repeat,
 }
 
 // An event's code is evdev's, which xkb counts from 8.
@@ -60,13 +62,14 @@ keyboard_release :: proc(k: ^Keyboard) {
 	keymap_unload(k)
 }
 
-// Moves the focus. Nothing that was half typed carries over.
+// Moves the focus. Nothing that was held or half typed carries over.
 @(private)
 keyboard_focus :: proc(k: ^Keyboard, w: ^Window) {
 	if k.window == w do return
 	if k.window != nil do event_push(k.window, input.Focus_Event{focused = false})
 	k.window = w
 	k.mods = {}
+	repeat_focus_lost(&k.repeat)
 	if k.compose != nil do xkb_compose_state_reset(k.compose)
 	if w != nil do event_push(w, input.Focus_Event{focused = true})
 }
@@ -86,6 +89,7 @@ keymap_unload :: proc(k: ^Keyboard) {
 	if k.keymap != nil do xkb_keymap_unref(k.keymap)
 	k.state, k.keymap = nil, nil
 	k.latin = nil
+	k.repeat.held = nil
 }
 
 // Takes fd over. Without a keymap that can be read, keys are named by their US position and type nothing.
@@ -134,21 +138,29 @@ key_syms :: proc(k: ^Keyboard, code: u32) -> (syms: Key_Syms) {
 
 // Every key reaches the app, as .None when input.Key has no name for it: scan tells those apart.
 @(private = "file")
-key_push :: proc(k: ^Keyboard, code: u32, down: bool) {
+key_push :: proc(k: ^Keyboard, code: u32, down, repeat: bool) {
 	w := k.window
 	if w == nil do return
 	syms := key_syms(k, code)
-	event_push(w, input.Key_Event{key = key_map(code, syms), scan = u16(code), mods = k.mods, down = down})
-	if down do key_type(k, w, code, syms.current)
+	event := input.Key_Event {
+		key    = key_map(code, syms),
+		scan   = u16(code),
+		mods   = k.mods,
+		down   = down,
+		repeat = repeat,
+	}
+	event_push(w, event)
+	if down do key_type(k, w, code, syms.current, repeat)
 }
 
-// The text a press types, through dead keys and Compose.
+// The text a press types, through dead keys and Compose. A repeat types its own key and leaves a
+// sequence as it is.
 @(private = "file")
-key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32) {
+key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32, repeat: bool) {
 	if k.state == nil do return
 	status := xkb_compose_status.Nothing
 	// A modifier is ignored and leaves the last status, which says nothing about this press.
-	if k.compose != nil && xkb_compose_state_feed(k.compose, sym) == .Accepted {
+	if k.compose != nil && !repeat && xkb_compose_state_feed(k.compose, sym) == .Accepted {
 		status = xkb_compose_state_get_status(k.compose)
 	}
 	buf: [256]u8
@@ -166,6 +178,18 @@ key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32) {
 	// Enter, Backspace and the like have a control character, which isn't text.
 	if length <= 0 || length >= len(buf) || buf[0] < 0x20 || buf[0] == 0x7F do return
 	text_push(w, string(buf[:length]))
+}
+
+// Any origin will do, as long as presses, repeats and waits share it.
+@(private)
+key_clock :: proc "contextless" () -> time.Duration {
+	return time.tick_diff(time.Tick{}, time.tick_now())
+}
+
+// Only once everything that has arrived is handled: a release in there cancels the repeat.
+@(private)
+keyboard_repeat :: proc(k: ^Keyboard) {
+	if code, due := repeat_take(&k.repeat, key_clock()); due do key_push(k, code, true, true)
 }
 
 @(private)
@@ -192,7 +216,14 @@ keyboard_listener := wl.keyboard_listener {
 		context = p.ctx
 		k := &p.keyboard
 		if k.window == nil do return
-		key_push(k, code, state == .pressed)
+		down := state == .pressed
+		if down {
+			repeats := k.keymap != nil && xkb_keymap_key_repeats(k.keymap, code + XKB_CODE_OFFSET) != 0
+			repeat_press(&k.repeat, code, repeats, key_clock())
+		} else {
+			repeat_release(&k.repeat, code)
+		}
+		key_push(k, code, down, false)
 	},
 	modifiers = proc "c" (data: rawptr, keyboard: ^wl.keyboard, serial, depressed, latched, locked, group: u32) {
 		p := (^Platform)(data)
@@ -205,5 +236,9 @@ keyboard_listener := wl.keyboard_listener {
 			if xkb_state_mod_name_is_active(k.state, name, XKB_STATE_MODS_EFFECTIVE) > 0 do k.mods += {mod}
 		}
 	},
-	repeat_info = proc "c" (data: rawptr, keyboard: ^wl.keyboard, rate, delay: i32) {},
+	repeat_info = proc "c" (data: rawptr, keyboard: ^wl.keyboard, rate, delay: i32) {
+		p := (^Platform)(data)
+		context = p.ctx
+		repeat_configure(&p.keyboard.repeat, rate, delay)
+	},
 }
