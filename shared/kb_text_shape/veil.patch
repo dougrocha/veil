@@ -1,15 +1,53 @@
 --- a/kb_text_shape.h
 +++ b/kb_text_shape.h
-@@ -21682,7 +21682,7 @@
-   {
-     Result.Type = KBTS__HANGUL_SYLLABLE_TYPE_L;
-   }
--  else if((Codepoint >= 0xAC00) && (Codepoint <= 0xD7A3))
-+  else if(0) // VEIL: keep precomposed syllables
-   {
-     Result.Type = KBTS__HANGUL_SYLLABLE_TYPE_LVT;
+@@ -23233,6 +23233,28 @@
+           {
+             T = 0x11A7 + TIndex;
+           }
++
++          // VEIL: as HarfBuzz, keep a syllable the font has, and do not split it into jamo the font lacks.
++          kbts_u32 NextT = 0;
++          if((LInfo.Type == KBTS__HANGUL_SYLLABLE_TYPE_LV) && kbts__GlyphIsValid(Storage, Next) &&
++             (kbts__HangulSyllableInfo(Next->Codepoint).Type == KBTS__HANGUL_SYLLABLE_TYPE_T))
++          {
++            NextT = Next->Codepoint;
++          }
++
++          if(NextT && (NextT < 0x11C3) && kbts_CodepointToGlyphId(Font, (int)(Glyph->Codepoint + NextT - 0x11A7)))
++          {
++            // LV and T make one LVT syllable.
++            Glyph->Codepoint += NextT - 0x11A7;
++            Next = Next->Next;
++            L = 0;
++          }
++          else if((!NextT && kbts_CodepointToGlyphId(Font, (int)Glyph->Codepoint)) ||
++                  !(kbts_CodepointToGlyphId(Font, (int)L) && kbts_CodepointToGlyphId(Font, (int)V) &&
++                    (!T || kbts_CodepointToGlyphId(Font, (int)T))))
++          {
++            L = 0;
++          }
+         }
+         else if(LInfo.Type == KBTS__HANGUL_SYLLABLE_TYPE_L)
+         {
+@@ -23292,6 +23314,8 @@
+               }
+             }
  
-@@ -29881,7 +29881,8 @@
++            kbts_un ToneMarkCount = LvtGlyphCount; // VEIL: a tone mark must not replace its syllable.
++
+             if(LInfo.Composable & VInfo.Composable & TInfo.Composable)
+             {
+               // Try LVT.
+@@ -23304,7 +23328,7 @@
+               }
+             }
+ 
+-            if(!LvtGlyphCount)
++            if(LvtGlyphCount == ToneMarkCount)
+             {
+               kbts_glyph LvGlyph = KBTS__ZERO;
+               if(LInfo.Composable & VInfo.Composable)
+@@ -29881,7 +29905,8 @@
  
            void *TableBase = KBTS__POINTER_OFFSET(void, FontData, TableOffset);
            char *TableEnd = (char *)TableBase + TableLength;
