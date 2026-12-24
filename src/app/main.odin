@@ -10,6 +10,8 @@ import sdl "vendor:sdl3"
 
 import gfx "veil:graphics"
 
+SKIPPED_FRAME_WAIT_MS :: 10
+
 main :: proc() {
 	when ODIN_DEBUG {
 		heap_tracker: mem.Tracking_Allocator
@@ -148,6 +150,7 @@ main :: proc() {
 			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
 		}
 
-		gfx.engine_render(&engine, &packet, width, height)
+		// Nothing was drawn, so no present holds the loop back. Try again soon, or as soon as an event says why.
+		if !gfx.engine_render(&engine, &packet, width, height) do _ = sdl.WaitEventTimeout(nil, SKIPPED_FRAME_WAIT_MS)
 	}
 }
