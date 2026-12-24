@@ -5,6 +5,8 @@ import "backend"
 @(shader_shared)
 StorageImageIndex :: distinct u32
 
+Extent2D :: backend.Extent2D
+
 RenderTargets :: struct {
 	extent:         backend.Extent2D,
 	color:          backend.Image,

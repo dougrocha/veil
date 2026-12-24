@@ -14,6 +14,10 @@ LightType :: enum u32 {
 	Point,
 }
 
+LightTypes :: bit_set[LightType;u32]
+
+LIGHT_TYPES_ALL :: LightTypes{.Directional, .Spot, .Point}
+
 @(shader_shared)
 GpuAmbientLight :: struct #max_field_align(16) {
 	color_brightness: Vec4,

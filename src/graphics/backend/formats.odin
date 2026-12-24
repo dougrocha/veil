@@ -108,3 +108,16 @@ samples_to_vk :: proc(count: u32) -> vk.SampleCountFlags {
 	}
 	return {._1}
 }
+
+format_aspect_mask :: proc(format: vk.Format) -> vk.ImageAspectFlags {
+	#partial switch format {
+	case .D32_SFLOAT, .D16_UNORM, .X8_D24_UNORM_PACK32:
+		return {.DEPTH}
+	case .D32_SFLOAT_S8_UINT, .D24_UNORM_S8_UINT, .D16_UNORM_S8_UINT:
+		return {.DEPTH, .STENCIL}
+	case .S8_UINT:
+		return {.STENCIL}
+	case:
+		return {.COLOR}
+	}
+}

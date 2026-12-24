@@ -114,6 +114,19 @@ cmd_fill_u32 :: proc(cmd: CommandBuffer, buf: Buffer(u32), value: u32) {
 	cmd_barrier_transfer_clear_write_to_compute_read_write(cmd, buf)
 }
 
+cmd_clear_color :: proc(cmd: CommandBuffer, img: Image, color: [4]f32) {
+	slot := image_slot(cmd.ctx, img)
+	value := vk.ClearColorValue {
+		float32 = color,
+	}
+	whole := vk.ImageSubresourceRange {
+		aspectMask = {.COLOR},
+		levelCount = slot.desc.mip_levels,
+		layerCount = slot.desc.array_layers,
+	}
+	vk.CmdClearColorImage(cmd.handle, slot.image, .TRANSFER_DST_OPTIMAL, &value, 1, &whole)
+}
+
 cmd_barrier_transfer_clear_write_to_compute_read_write :: proc(cmd: CommandBuffer, buf: Buffer($T)) {
 	barrier := vk.BufferMemoryBarrier2 {
 		sType         = .BUFFER_MEMORY_BARRIER_2,
