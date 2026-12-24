@@ -58,7 +58,10 @@ def configure(source, scene, replay):
                          f'\t{scene}(&engine, &world)\n\tif !entity_alive', text)
     if count != 1:
         raise RuntimeError('Cannot locate the scene call')
-    text = text.replace('show_stats := true', 'show_stats := false')
+    # The stats text changes from run to run, and the baseline has no switch for it.
+    text, count = re.subn(r'\bif (?:app\.)?show_stats\b', 'if false', text)
+    if count != 1:
+        raise RuntimeError('Cannot locate the stats call')
     # Baselines predate the app-side fixed-size dump window; give both trees the same non-resizable window.
     text = text.replace('{.VULKAN, .RESIZABLE}', '{.VULKAN}')
     if replay:
@@ -116,7 +119,7 @@ def capture(worktree, prefix, env, frames):
     with (prefix.parent / (prefix.name + '.build.log')).open('w') as build_log:
         subprocess.run(['just', '--tempdir', '/tmp', 'build-debug'], cwd=worktree,
                        stdout=build_log, stderr=subprocess.STDOUT, check=True, timeout=180)
-    run_env = os.environ | {'VEIL_STATS': '0', 'VEIL_PARTICLES': '0',
+    run_env = os.environ | {'VEIL_PARTICLES': '0',
                            'VEIL_DUMP_FRAME': f'{prefix}:{frames}', 'VEIL_PICK_TEST': '640,360'} | env
     if run_env.get('VEIL_GPU_CULL', '1') == '1':
         run_env['VEIL_GPU_CULL_VALIDATE'] = '1'

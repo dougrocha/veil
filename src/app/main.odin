@@ -39,8 +39,9 @@ main :: proc() {
 	window: ^sdl.Window
 
 	// Frame dumps compare pixels across runs, so a fixed size keeps a tiling compositor from resizing mid-capture.
+	_, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator)
 	window_flags := sdl.WindowFlags{.VULKAN, .RESIZABLE}
-	if _, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator); dumping do window_flags -= {.RESIZABLE}
+	if dumping do window_flags -= {.RESIZABLE}
 
 	window = sdl.CreateWindow("veil", i32(width), i32(height), window_flags)
 	if window == nil {
@@ -73,6 +74,8 @@ main :: proc() {
 	}
 
 	app := app_create()
+	// The stats text changes from run to run.
+	if dumping do app.show_stats = false
 	gfx.render_settings_from_env(&app.settings)
 
 	main_loop: for {
