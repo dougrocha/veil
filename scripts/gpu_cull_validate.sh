@@ -7,7 +7,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:?usage: gpu_cull_validate.sh <out_dir> [frames]}
 frames=${2:-3}
-# TODO: dump.sh is outside this repository and may name src/main.odin, now src/app/main.odin. Read it, then run this.
+# TODO: dump.sh and compare.sh are outside this repository and no longer on the Linux machine, so this cannot run.
 dump=${DUMP:-/home/doug/dev/veil-tools/dump.sh}
 compare=${COMPARE:-/home/doug/dev/veil-tools/compare.sh}
 for scene in load_cull_batch_boundary load_cull_32k_single_run; do

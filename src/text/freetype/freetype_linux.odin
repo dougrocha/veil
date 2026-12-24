@@ -2,7 +2,6 @@ package freetype
 
 import "core:c"
 
-// TODO: this, harfbuzz and fontconfig were split out on Windows, never linked or run. Run `just check` on Linux.
 foreign import freetype "system:freetype"
 
 LOAD_NO_SCALE :: 1 << 0

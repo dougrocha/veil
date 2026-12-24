@@ -46,9 +46,6 @@ def snapshot(dest, ref=None):
         (dest / name).symlink_to(REPO / name, target_is_directory=True)
 
 
-# TODO: not run since the app moved to src/app: fcntl is missing on Windows. On Linux, run every case but the last:
-# --baseline 6c090da --case NAME, one name per run. The last, toggles_resize_skip_overlay, did not compile before
-# the move either; see the TODO in configure().
 def main_source(tree):
     """The app's main.odin: in src/app, or in src for commits from before it moved."""
     moved = tree / 'src/app/main.odin'
@@ -66,9 +63,9 @@ def configure(source, scene, replay):
     text = text.replace('{.VULKAN, .RESIZABLE}', '{.VULKAN}')
     if replay:
         modern = 'packet.overlay = &overlay' in text
-        # TODO: main.odin now has app.settings, not settings, so the replay case does not compile. Use app.settings here
-        # and in the packet.settings line below, then check that toggles_resize_skip_overlay builds.
-        settings = 'settings' if modern else 'engine.settings'
+        settings = 'engine.settings'
+        if modern:
+            settings = 'app.settings' if 'packet.settings = app.settings' in text else 'settings'
         injected = f'''
         packet.time = 0
         packet.delta_time = 1.0 / 60.0
@@ -81,7 +78,7 @@ def configure(source, scene, replay):
         if verify_tick == 6 do {settings}.gpu_cull = true
 '''
         if modern:
-            injected += '\t\tpacket.settings = settings\n'
+            injected += f'\t\tpacket.settings = {settings}\n'
             injected += '''
         gfx.overlay_line(packet.overlay, {-0.6, 0.2, 0.5}, {0.6, 0.2, 0.5}, {1, 1, 0, 1}, on_top = true)
         gfx.overlay_text(packet.overlay, &ui_font, "frame contract", 300, 20, {255, 255, 255, 255})
@@ -137,8 +134,7 @@ def capture(worktree, prefix, env, frames):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    # TODO: this default commit is not in the repository, so a run without --baseline fails. Pick a new one.
-    parser.add_argument('--baseline', default='35fa6d87b96321954bb381d7b0f380c77c2e0f5b')
+    parser.add_argument('--baseline', default='bf9b808a425a46f0f0a27c5df9931a934aeda96b')
     parser.add_argument('--out', type=Path, default=REPO / '.scratch/renderer-architecture/verification')
     parser.add_argument('--case', choices=[c[0] for c in CASES])
     args = parser.parse_args()

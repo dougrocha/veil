@@ -4,7 +4,6 @@ package xkbcommon
 import "core:c"
 
 // The system's libxkbcommon, only what the keyboard uses.
-// TODO: split out on Windows, never linked or run. Run `just check` on Linux, which tests src/platform.
 foreign import xkbcommon "system:xkbcommon"
 
 Context :: struct {}

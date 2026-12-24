@@ -514,10 +514,9 @@ vk_messenger_callback :: proc "system" (
 	return false
 }
 
-// TODO: pass location = loc. Now the log names this line, and the caller is only printed at the end as %!(EXTRA ...).
 vk_check :: #force_inline proc(result: vk.Result, message := "Vulkan Error", loc := #caller_location) {
 	if result != .SUCCESS {
-		log.panicf("[Vulkan Failure] %s: %v", message, result, loc)
+		log.panicf("[Vulkan Failure] %s: %v", message, result, location = loc)
 	}
 }
 

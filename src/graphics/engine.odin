@@ -48,8 +48,6 @@ SkyboxPushConstants :: struct #max_field_align(16) {
 	scene_data: backend.GPUPtr(SceneData),
 }
 
-// TODO: the renderer has not been run since the declarations moved between files. Check with `just run` on Linux or macOS.
-
 // Init failure is fatal: on false the caller exits without engine_destroy and the OS and
 // driver reclaim whatever was created. Don't retry or keep running after a failed create.
 engine_create :: proc(
