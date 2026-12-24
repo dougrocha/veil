@@ -5,6 +5,9 @@ import "core:math"
 import "core:strconv"
 import "core:strings"
 
+import "fontconfig"
+import "freetype"
+
 // FreeType's coverage through the shader as a plain alpha blend, which is how GTK draws it.
 FREETYPE_GAMMA :: Gamma {
 	gamma           = 1.0,
@@ -12,14 +15,14 @@ FREETYPE_GAMMA :: Gamma {
 }
 
 Freetype_Rasterizer :: struct {
-	library: FT_Library,
+	library: freetype.Library,
 	ui_font: string,
 	faces:   [dynamic]Freetype_Face,
 	lookups: map[Freetype_Lookup]Face_Id,
 }
 
 Freetype_Face :: struct {
-	ft:   FT_Face,
+	ft:   freetype.Face,
 	face: Face,
 }
 
@@ -31,8 +34,8 @@ Freetype_Lookup :: struct {
 
 // ui_font names the family an app wants for Family.UI, ahead of the defaults.
 freetype_create :: proc(ui_font := "") -> (r: ^Freetype_Rasterizer, ok: bool) {
-	library: FT_Library
-	if FT_Init_FreeType(&library) != 0 do return nil, false
+	library: freetype.Library
+	if freetype.Init_FreeType(&library) != 0 do return nil, false
 	r = new(Freetype_Rasterizer)
 	r.library = library
 	r.ui_font = strings.clone(ui_font)
@@ -56,7 +59,7 @@ freetype_rasterizer :: proc(r: ^Freetype_Rasterizer) -> Rasterizer {
 freetype_destroy :: proc(r: ^Freetype_Rasterizer) {
 	if r == nil do return
 	// Frees the faces too.
-	FT_Done_FreeType(r.library)
+	freetype.Done_FreeType(r.library)
 	delete(r.ui_font)
 	delete(r.faces)
 	delete(r.lookups)
@@ -79,7 +82,7 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 
 	match := fontconfig_match({r.ui_font, "Inter", "sans-serif"}, weight, italic)
 	if match == nil do return {}, false
-	defer FcPatternDestroy(match)
+	defer fontconfig.PatternDestroy(match)
 	ft, opened := freetype_open(r.library, match)
 	if !opened do return {}, false
 	face := Face {
@@ -95,20 +98,20 @@ freetype_face_proc :: proc(data: rawptr, family: Family, weight: u16, italic: bo
 }
 
 // Opens the face a Fontconfig match describes.
-freetype_open :: proc(library: FT_Library, match: ^FcPattern) -> (ft: FT_Face, ok: bool) {
+freetype_open :: proc(library: freetype.Library, match: ^fontconfig.Pattern) -> (ft: freetype.Face, ok: bool) {
 	path, variations: cstring
 	index: c.int
-	if FcPatternGetString(match, "file", 0, &path) != 0 do return
-	if FcPatternGetInteger(match, "index", 0, &index) != 0 do return
+	if fontconfig.PatternGetString(match, "file", 0, &path) != 0 do return
+	if fontconfig.PatternGetInteger(match, "index", 0, &index) != 0 do return
 	// The index names a face in a collection or a named instance of a variable font.
-	if FT_New_Face(library, path, c.long(index), &ft) != 0 do return
+	if freetype.New_Face(library, path, c.long(index), &ft) != 0 do return
 	// A bitmap-only font has no design units to scale.
 	if ft.units_per_EM == 0 {
-		FT_Done_Face(ft)
+		freetype.Done_Face(ft)
 		return nil, false
 	}
 	// A variable font matched as a whole comes with its place on the axes instead.
-	if FcPatternGetString(match, "fontvariations", 0, &variations) == 0 {
+	if fontconfig.PatternGetString(match, "fontvariations", 0, &variations) == 0 {
 		freetype_set_variations(library, ft, string(variations))
 	}
 	return ft, true
@@ -116,12 +119,12 @@ freetype_open :: proc(library: FT_Library, match: ^FcPattern) -> (ft: FT_Face, o
 
 // variations is Fontconfig's list, as in "wght=600,opsz=12". What doesn't parse or name an axis is left out.
 @(private = "file")
-freetype_set_variations :: proc(library: FT_Library, ft: FT_Face, variations: string) {
-	mm: ^FT_MM_Var
-	if FT_Get_MM_Var(ft, &mm) != 0 do return
-	defer FT_Done_MM_Var(library, mm)
-	coords := make([]FT_Fixed, mm.num_axis, context.temp_allocator)
-	if FT_Get_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords)) != 0 do return
+freetype_set_variations :: proc(library: freetype.Library, ft: freetype.Face, variations: string) {
+	mm: ^freetype.MM_Var
+	if freetype.Get_MM_Var(ft, &mm) != 0 do return
+	defer freetype.Done_MM_Var(library, mm)
+	coords := make([]freetype.Fixed, mm.num_axis, context.temp_allocator)
+	if freetype.Get_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords)) != 0 do return
 	rest := variations
 	for setting in strings.split_iterator(&rest, ",") {
 		tag, _, value := strings.partition(setting, "=")
@@ -130,10 +133,12 @@ freetype_set_variations :: proc(library: FT_Library, ft: FT_Face, variations: st
 		if !parsed || math.is_nan(number) || len(tag) != 4 do continue
 		packed := c.ulong(tag[0]) << 24 | c.ulong(tag[1]) << 16 | c.ulong(tag[2]) << 8 | c.ulong(tag[3])
 		for axis, i in mm.axis[:mm.num_axis] {
-			if axis.tag == packed do coords[i] = FT_Fixed(clamp(number * 65536, f64(axis.minimum), f64(axis.maximum)))
+			if axis.tag == packed do coords[i] = freetype.Fixed(
+				clamp(number * 65536, f64(axis.minimum), f64(axis.maximum)),
+			)
 		}
 	}
-	FT_Set_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords))
+	freetype.Set_Var_Design_Coordinates(ft, mm.num_axis, raw_data(coords))
 }
 
 @(private = "file")
@@ -141,7 +146,7 @@ freetype_glyphs_proc :: proc(data: rawptr, face: Face_Id, codepoints: []rune, ou
 	entry := freetype_entry((^Freetype_Rasterizer)(data), face)
 	if entry == nil || len(out) < len(codepoints) do return false
 	for codepoint, i in codepoints {
-		out[i] = u16(FT_Get_Char_Index(entry.ft, c.ulong(codepoint)))
+		out[i] = u16(freetype.Get_Char_Index(entry.ft, c.ulong(codepoint)))
 	}
 	return true
 }
@@ -151,8 +156,8 @@ freetype_advances_proc :: proc(data: rawptr, face: Face_Id, glyphs: []u16, out: 
 	entry := freetype_entry((^Freetype_Rasterizer)(data), face)
 	if entry == nil || len(out) < len(glyphs) do return false
 	for glyph, i in glyphs {
-		units: FT_Fixed
-		if FT_Get_Advance(entry.ft, c.uint(glyph), FT_LOAD_NO_SCALE, &units) != 0 do return false
+		units: freetype.Fixed
+		if freetype.Get_Advance(entry.ft, c.uint(glyph), freetype.LOAD_NO_SCALE, &units) != 0 do return false
 		out[i] = i32(units)
 	}
 	return true
@@ -175,13 +180,17 @@ freetype_raster_proc :: proc(
 	if entry == nil || !(size_px > 0) do return false
 	ft := entry.ft
 	// At 72 dpi a point is a pixel. The size is in 64ths, so a fractional scale keeps its fraction.
-	if FT_Set_Char_Size(ft, 0, c.long(math.round(size_px * 64)), 72, 72) != 0 do return false
-	shift := FT_Vector {
-		x = FT_Pos(subpixel % SUBPIXEL_STEPS) * (64 / SUBPIXEL_STEPS),
+	if freetype.Set_Char_Size(ft, 0, c.long(math.round(size_px * 64)), 72, 72) != 0 do return false
+	shift := freetype.Vector {
+		x = freetype.Pos(subpixel % SUBPIXEL_STEPS) * (64 / SUBPIXEL_STEPS),
 	}
-	FT_Set_Transform(ft, nil, &shift)
+	freetype.Set_Transform(ft, nil, &shift)
 	// Light hinting snaps heights only, so advances and subpixel positions stay true.
-	if FT_Load_Glyph(ft, c.uint(glyph), FT_LOAD_TARGET_LIGHT | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0 {
+	if freetype.Load_Glyph(
+		ft,
+		c.uint(glyph),
+		freetype.LOAD_TARGET_LIGHT | freetype.LOAD_NO_BITMAP | freetype.LOAD_RENDER,
+	) != 0 {
 		return false
 	}
 	bitmap := ft.glyph.bitmap

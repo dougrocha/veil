@@ -4,11 +4,14 @@ package text
 import "core:log"
 import "core:testing"
 
+import "fontconfig"
+import "freetype"
+
 installed :: proc(family: string, loc := #caller_location) -> bool {
 	match := fontconfig_match({family}, 400, false)
-	defer FcPatternDestroy(match)
+	defer fontconfig.PatternDestroy(match)
 	found: cstring
-	FcPatternGetString(match, "family", 0, &found)
+	fontconfig.PatternGetString(match, "family", 0, &found)
 	if string(found) == family do return true
 	log.warnf("SKIPPED %s: no %s font", loc.procedure, family, location = loc)
 	return false
@@ -29,7 +32,7 @@ capital_i_has_the_outlines_size_bearing_and_coverage :: proc(t: ^testing.T) {
 	r.glyphs(r.data, face.id, {'I'}, glyph[:])
 
 	// The stem as the font draws it, scaled to 20 px.
-	FT_Load_Glyph(ft, u32(glyph[0]), FT_LOAD_NO_SCALE)
+	freetype.Load_Glyph(ft, u32(glyph[0]), freetype.LOAD_NO_SCALE)
 	scale := 20 / f32(face.units_per_em)
 	outline := ft.glyph.metrics
 	stem, cap := f32(outline.width) * scale, f32(outline.height) * scale
@@ -57,32 +60,32 @@ capital_i_has_the_outlines_size_bearing_and_coverage :: proc(t: ^testing.T) {
 }
 
 // Fontconfig's answer when it picks a variable font as a whole, built here so no user setting matters.
-whole_variable_match :: proc(variations: cstring) -> ^FcPattern {
+whole_variable_match :: proc(variations: cstring) -> ^fontconfig.Pattern {
 	found := fontconfig_match({"Inter Variable"}, 400, false)
-	defer FcPatternDestroy(found)
+	defer fontconfig.PatternDestroy(found)
 	file: cstring
-	FcPatternGetString(found, "file", 0, &file)
-	match := FcPatternCreate()
-	FcPatternAddString(match, "file", file)
-	FcPatternAddInteger(match, "index", 0)
-	if variations != "" do FcPatternAddString(match, "fontvariations", variations)
+	fontconfig.PatternGetString(found, "file", 0, &file)
+	match := fontconfig.PatternCreate()
+	fontconfig.PatternAddString(match, "file", file)
+	fontconfig.PatternAddInteger(match, "index", 0)
+	if variations != "" do fontconfig.PatternAddString(match, "fontvariations", variations)
 	return match
 }
 
 @(test)
 a_variable_match_draws_at_its_variations :: proc(t: ^testing.T) {
 	if !installed("Inter Variable") do return
-	library: FT_Library
-	if !testing.expect_value(t, FT_Init_FreeType(&library), 0) do return
-	defer FT_Done_FreeType(library)
+	library: freetype.Library
+	if !testing.expect_value(t, freetype.Init_FreeType(&library), 0) do return
+	defer freetype.Done_FreeType(library)
 
-	widths: [2]FT_Fixed
+	widths: [2]freetype.Fixed
 	for variations, i in ([2]cstring{"", "junk,slnt=x,wght=600,opsz=12"}) {
 		match := whole_variable_match(variations)
-		defer FcPatternDestroy(match)
+		defer fontconfig.PatternDestroy(match)
 		ft, ok := freetype_open(library, match)
 		if !testing.expect(t, ok) do return
-		FT_Get_Advance(ft, FT_Get_Char_Index(ft, 'm'), FT_LOAD_NO_SCALE, &widths[i])
+		freetype.Get_Advance(ft, freetype.Get_Char_Index(ft, 'm'), freetype.LOAD_NO_SCALE, &widths[i])
 	}
 	testing.expectf(t, widths[1] > widths[0], "semibold m is %v units, regular %v", widths[1], widths[0])
 }

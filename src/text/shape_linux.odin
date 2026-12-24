@@ -6,27 +6,30 @@ import "core:math"
 import "core:unicode"
 import "core:unicode/utf8"
 
+import "freetype"
+import "harfbuzz"
+
 LINUX_TAB_EMS :: 4
 
 Linux_Shaper :: struct {
 	raster: ^Freetype_Rasterizer,
-	fonts:  map[Face_Id]^hb_font,
-	buffer: ^hb_buffer,
+	fonts:  map[Face_Id]^harfbuzz.font,
+	buffer: ^harfbuzz.buffer,
 }
 
 linux_shaper_create :: proc(r: ^Freetype_Rasterizer) -> ^Linux_Shaper {
 	s := new(Linux_Shaper)
 	s^ = {
 		raster = r,
-		fonts  = make(map[Face_Id]^hb_font),
-		buffer = hb_buffer_create(),
+		fonts  = make(map[Face_Id]^harfbuzz.font),
+		buffer = harfbuzz.buffer_create(),
 	}
 	return s
 }
 
 linux_shaper_destroy :: proc(s: ^Linux_Shaper) {
-	for _, font in s.fonts do hb_font_destroy(font)
-	hb_buffer_destroy(s.buffer)
+	for _, font in s.fonts do harfbuzz.font_destroy(font)
+	harfbuzz.buffer_destroy(s.buffer)
 	allocator := s.fonts.allocator
 	delete(s.fonts)
 	free(s, allocator)
@@ -51,21 +54,21 @@ linux_system_init :: proc(sys: ^System, mode: Raster_Mode, atlas: Atlas_Desc = {
 }
 
 @(private = "file")
-linux_font :: proc(s: ^Linux_Shaper, id: Face_Id) -> ^hb_font {
+linux_font :: proc(s: ^Linux_Shaper, id: Face_Id) -> ^harfbuzz.font {
 	if font, found := s.fonts[id]; found do return font
 	ft := s.raster.faces[id - 1].ft
-	face := hb_ft_face_create_referenced(ft)
-	defer hb_face_destroy(face)
-	font := hb_font_create(face)
+	face := harfbuzz.ft_face_create_referenced(ft)
+	defer harfbuzz.face_destroy(face)
+	font := harfbuzz.font_create(face)
 
-	mm: ^FT_MM_Var
-	if FT_Get_MM_Var(ft, &mm) == 0 {
-		defer FT_Done_MM_Var(s.raster.library, mm)
-		fixed := make([]FT_Fixed, mm.num_axis, context.temp_allocator)
-		if FT_Get_Var_Design_Coordinates(ft, mm.num_axis, raw_data(fixed)) == 0 {
+	mm: ^freetype.MM_Var
+	if freetype.Get_MM_Var(ft, &mm) == 0 {
+		defer freetype.Done_MM_Var(s.raster.library, mm)
+		fixed := make([]freetype.Fixed, mm.num_axis, context.temp_allocator)
+		if freetype.Get_Var_Design_Coordinates(ft, mm.num_axis, raw_data(fixed)) == 0 {
 			coords := make([]f32, mm.num_axis, context.temp_allocator)
 			for &coord, i in coords do coord = f32(fixed[i]) / 65536
-			hb_font_set_var_coords_design(font, raw_data(coords), c.uint(len(coords)))
+			harfbuzz.font_set_var_coords_design(font, raw_data(coords), c.uint(len(coords)))
 		}
 	}
 	s.fonts[id] = font
@@ -102,17 +105,17 @@ linux_shape_run :: proc(b: ^Builder, face: Face, graphemes: []utf8.Grapheme, lin
 	from, to := line_start + graphemes[0].byte_index, line_start + last.byte_index + len(last.text)
 
 	buffer := b.shaper.buffer
-	hb_buffer_clear_contents(buffer)
+	harfbuzz.buffer_clear_contents(buffer)
 	str := b.lines.str[:to]
-	hb_buffer_add_utf8(buffer, raw_data(str), c.int(len(str)), c.uint(from), c.int(to - from))
-	hb_buffer_set_direction(buffer, HB_DIRECTION_LTR)
-	hb_buffer_guess_segment_properties(buffer)
-	tabular := hb_feature{'t' << 24 | 'n' << 16 | 'u' << 8 | 'm', 1, 0, max(c.uint)}
-	hb_shape(linux_font(b.shaper, face.id), buffer, &tabular, 1 if b.p.style.tabular else 0)
+	harfbuzz.buffer_add_utf8(buffer, raw_data(str), c.int(len(str)), c.uint(from), c.int(to - from))
+	harfbuzz.buffer_set_direction(buffer, harfbuzz.DIRECTION_LTR)
+	harfbuzz.buffer_guess_segment_properties(buffer)
+	tabular := harfbuzz.feature{'t' << 24 | 'n' << 16 | 'u' << 8 | 'm', 1, 0, max(c.uint)}
+	harfbuzz.shape(linux_font(b.shaper, face.id), buffer, &tabular, 1 if b.p.style.tabular else 0)
 
 	count: c.uint
-	infos := hb_buffer_get_glyph_infos(buffer, &count)
-	positions := hb_buffer_get_glyph_positions(buffer, &count)
+	infos := harfbuzz.buffer_get_glyph_infos(buffer, &count)
+	positions := harfbuzz.buffer_get_glyph_positions(buffer, &count)
 	scale := b.em / f32(face.units_per_em)
 	x := pen
 	uncovered := 0
