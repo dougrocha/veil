@@ -17,6 +17,23 @@ FramePacket :: struct {
 	overlay:    ^Overlay,
 }
 
+RenderSettings :: struct {
+	shadows:            bool,
+	lights:             LightTypes,
+	cascade_colors:     bool,
+	particles:          bool,
+	gpu_cull:           bool,
+	clustered_lighting: bool,
+	cluster_heatmap:    bool,
+}
+
+RENDER_SETTINGS_DEFAULT :: RenderSettings {
+	clustered_lighting = true,
+	shadows            = true,
+	gpu_cull           = true,
+	lights             = LIGHT_TYPES_ALL,
+}
+
 // One model to draw. id names the same object across frames, so the renderer can tell what moved,
 // appeared or went away; the game uses its entity slot. Ids are unique within a packet.
 Draw :: struct {

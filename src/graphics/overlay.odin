@@ -25,6 +25,11 @@ OverlayUIBatch :: struct {
 	vertices:      []UIVertex,
 }
 
+Rect2D :: struct {
+	offset: [2]i32,
+	extent: [2]u32,
+}
+
 OverlayDebugView :: struct {
 	view: DebugViewPushConstants,
 	rect: Rect2D,

@@ -2,6 +2,10 @@ package graphics
 
 import "backend"
 
+@(shader_shared)
+PARTICLE_GROUP_SIZE :: 256
+PARTICLE_COUNT :: 8192
+
 ParticlesPass :: struct {
 	delta_time: f32,
 }

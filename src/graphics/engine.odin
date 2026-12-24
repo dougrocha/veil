@@ -8,10 +8,47 @@ import sdl "vendor:sdl3"
 
 import "backend"
 
+Engine :: struct {
+	vk_ctx:                   backend.Context,
+	surface:                  backend.Surface,
+	swapchain:                backend.Swapchain,
+	render_targets:           RenderTargets,
+	shader_system:            ShaderSystem,
+	pipeline_registry:        PipelineRegistry,
+	frame_data:               [backend.MAX_FRAMES_IN_FLIGHT]FrameData,
+	shadows:                  Shadows,
+	gpu_profiler:             GpuProfiler,
+	frame_dump:               FrameDump,
+	bench:                    Bench,
+	line_renderer:            LineRenderer,
+	ui_renderer:              UIRenderer,
+	model_system:             ModelSystem,
+	prev_draws:               DrawHistory,
+	material_system:          MaterialSystem,
+	texture_system:           TextureSystem,
+	frame_count:              u32,
+	gpu_cull_validate:        bool,
+	gpu_cull_validated:       bool,
+	instance_overflow_warned: bool,
+	last_render:              time.Tick,
+	stats:                    Stats,
+	config:                   EngineConfig,
+	cluster_validate:         bool,
+	frame_arena:              virtual.Arena,
+}
+
+PresentMode :: backend.PresentMode
+
+EngineConfig :: struct {
+	present_mode: PresentMode,
+}
+
 @(shader_shared)
 SkyboxPushConstants :: struct #max_field_align(16) {
 	scene_data: backend.GPUPtr(SceneData),
 }
+
+// TODO: the renderer has not been run since the declarations moved between files. Check with `just run` on Linux or macOS.
 
 // Init failure is fatal: on false the caller exits without engine_destroy and the OS and
 // driver reclaim whatever was created. Don't retry or keep running after a failed create.
