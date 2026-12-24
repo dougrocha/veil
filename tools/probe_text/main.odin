@@ -12,6 +12,7 @@ import "core:time"
 import stbi "vendor:stb/image"
 
 import text "veil:text"
+import "veil:text/dwrite"
 
 TOLERANCE :: 0.01
 SIZE_DIP :: 14
@@ -308,7 +309,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 
 	count: u32
 	dl->GetLineMetrics(nil, 0, &count)
-	metrics := make([]text.DWRITE_LINE_METRICS, count, context.temp_allocator)
+	metrics := make([]dwrite.LINE_METRICS, count, context.temp_allocator)
 	if count > 0 {
 		dl->GetLineMetrics(raw_data(metrics), count, &count)
 	}
@@ -350,7 +351,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 		}
 		if !found {
 			x, y: f32
-			hm: text.DWRITE_HIT_TEST_METRICS
+			hm: dwrite.HIT_TEST_METRICS
 			dl->HitTestTextPosition(u32(start), false, &x, &y, &hm)
 			lo, hi = x, x
 		}
@@ -369,7 +370,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 		start += int(m.length)
 	}
 
-	tm: text.DWRITE_TEXT_METRICS
+	tm: dwrite.TEXT_METRICS
 	dl->GetMetrics(&tm)
 	tally(
 		&cmp.size,
@@ -387,7 +388,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 		}
 		pos := position_of(byte_at, c.bytes[0])
 		lead, trail, y: f32
-		hm: text.DWRITE_HIT_TEST_METRICS
+		hm: dwrite.HIT_TEST_METRICS
 		dl->HitTestTextPosition(pos, false, &lead, &y, &hm)
 		lead_top := hm.top
 		dl->HitTestTextPosition(pos, true, &trail, &y, &hm)
@@ -433,7 +434,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 	for byte in positions {
 		r := text.caret(&l, byte)
 		x, y: f32
-		hm: text.DWRITE_HIT_TEST_METRICS
+		hm: dwrite.HIT_TEST_METRICS
 		dl->HitTestTextPosition(position_of(byte_at, byte), false, &x, &y, &hm)
 		ok := near(r.x, x) && r.y <= hm.top + TOLERANCE && hm.top + hm.height <= r.y + r.h + TOLERANCE
 		tally(
@@ -460,7 +461,7 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 		for x := f32(-8.13); x < right; x += 0.97 {
 			ours := text.hit(&l, {x, y})
 			trailing, inside: win.BOOL
-			hm: text.DWRITE_HIT_TEST_METRICS
+			hm: dwrite.HIT_TEST_METRICS
 			dl->HitTestPoint(x, y, &trailing, &inside, &hm)
 			pos := hm.textPosition + (hm.length if trailing else 0)
 			theirs := byte_at[min(int(pos), len(byte_at) - 1)]
@@ -517,10 +518,10 @@ compare_one :: proc(p: ^Probe, str: string, params: text.Params, label: string, 
 	}
 }
 
-hit_range :: proc(dl: ^text.IDWriteTextLayout, start, length: u32) -> []text.DWRITE_HIT_TEST_METRICS {
+hit_range :: proc(dl: ^dwrite.ITextLayout, start, length: u32) -> []dwrite.HIT_TEST_METRICS {
 	count: u32
 	dl->HitTestTextRange(start, length, 0, 0, nil, 0, &count)
-	out := make([]text.DWRITE_HIT_TEST_METRICS, count, context.temp_allocator)
+	out := make([]dwrite.HIT_TEST_METRICS, count, context.temp_allocator)
 	if count > 0 {
 		dl->HitTestTextRange(start, length, 0, 0, raw_data(out), count, &count)
 	}
@@ -1322,7 +1323,7 @@ time_layouts :: proc(p: ^Probe) {
 		start = time.tick_now()
 		for _ in 0 ..< rounds {
 			dl, _ := text.dwrite_text_layout_create(p.shaper, sample, params)
-			metrics: text.DWRITE_TEXT_METRICS
+			metrics: dwrite.TEXT_METRICS
 			dl->GetMetrics(&metrics)
 			text.dwrite_release(dl)
 		}
