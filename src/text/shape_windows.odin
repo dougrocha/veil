@@ -3,6 +3,8 @@ package text
 import "base:runtime"
 import win "core:sys/windows"
 
+import "dwrite"
+
 foreign import kernel32 "system:Kernel32.lib"
 
 @(default_calling_convention = "system")
@@ -24,8 +26,8 @@ DWrite_Format_Key :: struct {
 }
 
 DWrite_Format :: struct {
-	format:   ^IDWriteTextFormat,
-	ellipsis: ^IDWriteInlineObject,
+	format:   ^dwrite.ITextFormat,
+	ellipsis: ^dwrite.IInlineObject,
 	face:     Face,
 }
 
@@ -35,17 +37,17 @@ DWrite_Inline :: struct {
 }
 
 DWrite_Shaper :: struct {
-	renderer:        IDWriteTextRenderer,
-	vtable:          IDWriteTextRendererVtbl,
+	renderer:        dwrite.ITextRenderer,
+	vtable:          dwrite.ITextRenderer_VTable,
 	ctx:             runtime.Context,
-	dwrite:          ^DWrite_Rasterizer,
+	rasterizer:      ^DWrite_Rasterizer,
 	locale:          [win.LOCALE_NAME_MAX_LENGTH]u16,
 	formats:         map[DWrite_Format_Key]DWrite_Format,
-	tabular:         ^IDWriteTypography,
+	tabular:         ^dwrite.ITypography,
 	wide:            [dynamic]u16,
 	byte_at:         [dynamic]int,
-	line_metrics:    [dynamic]DWRITE_LINE_METRICS,
-	cluster_metrics: [dynamic]DWRITE_CLUSTER_METRICS,
+	line_metrics:    [dynamic]dwrite.LINE_METRICS,
+	cluster_metrics: [dynamic]dwrite.CLUSTER_METRICS,
 	baselines:       [dynamic]f32,
 	edges:           [dynamic][2]f32,
 	drawn:           [dynamic]bool,
@@ -62,7 +64,7 @@ dwrite_shaper_create :: proc(d: ^DWrite_Rasterizer, locale := "") -> (s: ^DWrite
 		return nil, false
 	}
 	s = new(DWrite_Shaper)
-	s.dwrite = d
+	s.rasterizer = d
 	s.ctx = context
 	s.formats.allocator = context.allocator
 	s.wide.allocator = context.allocator
@@ -96,7 +98,7 @@ dwrite_shaper_create :: proc(d: ^DWrite_Rasterizer, locale := "") -> (s: ^DWrite
 		copy(s.locale[:], []u16{'e', 'n', '-', 'u', 's', 0})
 	}
 	if win.SUCCEEDED(d.factory->CreateTypography(&s.tabular)) {
-		s.tabular->AddFontFeature({nameTag = dwrite_opentype_tag("tnum"), parameter = 1})
+		s.tabular->AddFontFeature({nameTag = dwrite.opentype_tag("tnum"), parameter = 1})
 	}
 	return s, true
 }
@@ -173,7 +175,7 @@ dwrite_text_layout_create :: proc(
 	p: Params,
 	spans: []Span = nil,
 ) -> (
-	layout: ^IDWriteTextLayout,
+	layout: ^dwrite.ITextLayout,
 	ok: bool,
 ) {
 	dwrite_widen(s, str)
@@ -182,12 +184,12 @@ dwrite_text_layout_create :: proc(
 	width := DWRITE_UNBOUNDED if unbounded else p.max_width
 	empty: u16
 	text := raw_data(s.wide) if len(s.wide) > 0 else ([^]u16)(&empty)
-	factory := s.dwrite.factory
+	factory := s.rasterizer.factory
 	if win.FAILED(factory->CreateTextLayout(text, u32(len(s.wide)), format.format, width, DWRITE_UNBOUNDED, &layout)) {
 		return nil, false
 	}
-	whole := DWRITE_TEXT_RANGE{0, u32(len(s.wide))}
-	wrapping := DWRITE_WORD_WRAPPING.EMERGENCY_BREAK
+	whole := dwrite.TEXT_RANGE{0, u32(len(s.wide))}
+	wrapping := dwrite.WORD_WRAPPING.EMERGENCY_BREAK
 	switch {
 	case unbounded || p.wrap == .None:
 		wrapping = .NO_WRAP
@@ -202,7 +204,7 @@ dwrite_text_layout_create :: proc(
 		start := dwrite_text_position(s, span.start)
 		end := dwrite_text_position(s, span.end)
 		if end > start {
-			layout->SetFontWeight(DWRITE_FONT_WEIGHT(span.weight), {start, end - start})
+			layout->SetFontWeight(dwrite.FONT_WEIGHT(span.weight), {start, end - start})
 		}
 	}
 	if p.style.tabular && s.tabular != nil {
@@ -216,7 +218,7 @@ dwrite_text_layout_create :: proc(
 		layout->SetLineSpacing(.UNIFORM, p.line_height, (p.line_height - ascent - descent) / 2 + ascent)
 	}
 	if p.trim == .Ellipsis && format.ellipsis != nil && (!unbounded || p.max_lines > 0) {
-		trimming := DWRITE_TRIMMING {
+		trimming := dwrite.TRIMMING {
 			granularity = .CHARACTER,
 		}
 		layout->SetTrimming(&trimming, format.ellipsis)
@@ -233,7 +235,7 @@ dwrite_text_layout_create :: proc(
 	}
 	if p.align != .Start {
 		if unbounded {
-			metrics: DWRITE_TEXT_METRICS
+			metrics: dwrite.TEXT_METRICS
 			layout->GetMetrics(&metrics)
 			layout->SetMaxWidth(metrics.width)
 		}
@@ -276,9 +278,9 @@ dwrite_format :: proc(s: ^DWrite_Shaper, p: Params) -> (DWrite_Format, bool) {
 	if f, found := s.formats[key]; found {
 		return f, true
 	}
-	style: DWRITE_FONT_STYLE = .ITALIC if st.italic else .NORMAL
+	style: dwrite.FONT_STYLE = .ITALIC if st.italic else .NORMAL
 	for name in dwrite_family_names(st.family, st.size_dip) {
-		face, found := dwrite_face_by_name(s.dwrite, name, weight, st.italic)
+		face, found := dwrite_face_by_name(s.rasterizer, name, weight, st.italic)
 		if !found {
 			continue
 		}
@@ -286,10 +288,10 @@ dwrite_format :: proc(s: ^DWrite_Shaper, p: Params) -> (DWrite_Format, bool) {
 			face = face,
 		}
 		wide := win.utf8_to_wstring(name, context.temp_allocator)
-		hr := s.dwrite.factory->CreateTextFormat(
+		hr := s.rasterizer.factory->CreateTextFormat(
 			wide,
-			s.dwrite.collection,
-			DWRITE_FONT_WEIGHT(weight),
+			s.rasterizer.collection,
+			dwrite.FONT_WEIGHT(weight),
 			style,
 			.NORMAL,
 			key.em,
@@ -299,7 +301,7 @@ dwrite_format :: proc(s: ^DWrite_Shaper, p: Params) -> (DWrite_Format, bool) {
 		if win.FAILED(hr) {
 			continue
 		}
-		if win.FAILED(s.dwrite.factory->CreateEllipsisTrimmingSign(f.format, &f.ellipsis)) {
+		if win.FAILED(s.rasterizer.factory->CreateEllipsisTrimmingSign(f.format, &f.ellipsis)) {
 			f.ellipsis = nil
 		}
 		s.formats[key] = f
@@ -309,7 +311,7 @@ dwrite_format :: proc(s: ^DWrite_Shaper, p: Params) -> (DWrite_Format, bool) {
 }
 
 @(private = "file")
-dwrite_line_metrics :: proc(s: ^DWrite_Shaper, layout: ^IDWriteTextLayout) {
+dwrite_line_metrics :: proc(s: ^DWrite_Shaper, layout: ^dwrite.ITextLayout) {
 	count: u32
 	layout->GetLineMetrics(nil, 0, &count)
 	resize(&s.line_metrics, int(count))
@@ -319,7 +321,7 @@ dwrite_line_metrics :: proc(s: ^DWrite_Shaper, layout: ^IDWriteTextLayout) {
 }
 
 @(private = "file")
-dwrite_cluster_metrics :: proc(s: ^DWrite_Shaper, layout: ^IDWriteTextLayout) {
+dwrite_cluster_metrics :: proc(s: ^DWrite_Shaper, layout: ^dwrite.ITextLayout) {
 	count: u32
 	layout->GetClusterMetrics(nil, 0, &count)
 	resize(&s.cluster_metrics, int(count))
@@ -349,7 +351,7 @@ dwrite_shape_proc :: proc(
 @(private = "file")
 dwrite_collect :: proc(
 	s: ^DWrite_Shaper,
-	tl: ^IDWriteTextLayout,
+	tl: ^dwrite.ITextLayout,
 	text_len: int,
 	p: Params,
 	spans: []Span,
@@ -491,7 +493,7 @@ dwrite_collect :: proc(
 		}
 		if !found {
 			x, y: f32
-			metrics: DWRITE_HIT_TEST_METRICS
+			metrics: dwrite.HIT_TEST_METRICS
 			tl->HitTestTextPosition(dwrite_text_position(s, line.bytes[0]), false, &x, &y, &metrics)
 			lo, hi = x, x
 		}
@@ -551,7 +553,7 @@ dwrite_collect :: proc(
 }
 
 @(private = "file")
-dwrite_cluster_edges :: proc(s: ^DWrite_Shaper, tl: ^IDWriteTextLayout, c: ^Cluster, start, end, visible_end: int) {
+dwrite_cluster_edges :: proc(s: ^DWrite_Shaper, tl: ^dwrite.ITextLayout, c: ^Cluster, start, end, visible_end: int) {
 	drawn := false
 	for t in start ..< end {
 		if !s.drawn[t] {
@@ -573,7 +575,7 @@ dwrite_cluster_edges :: proc(s: ^DWrite_Shaper, tl: ^IDWriteTextLayout, c: ^Clus
 		return
 	}
 	lead, trail, y: f32
-	metrics: DWRITE_HIT_TEST_METRICS
+	metrics: dwrite.HIT_TEST_METRICS
 	tl->HitTestTextPosition(u32(start), false, &lead, &y, &metrics)
 	trimmed := bool(metrics.isTrimmed)
 	tl->HitTestTextPosition(u32(start), true, &trail, &y, &metrics)
@@ -620,7 +622,7 @@ dwrite_line_for :: proc(s: ^DWrite_Shaper, baseline: f32) -> int {
 
 @(private = "file")
 dwrite_renderer_query :: proc "system" (this: ^win.IUnknown, riid: win.REFIID, object: ^rawptr) -> win.HRESULT {
-	if riid^ == IID_IUnknown || riid^ == IID_IDWritePixelSnapping || riid^ == IID_IDWriteTextRenderer {
+	if riid^ == win.IUnknown_UUID^ || riid^ == dwrite.IPixelSnapping_UUID || riid^ == dwrite.ITextRenderer_UUID {
 		object^ = this
 		return win.S_OK
 	}
@@ -635,7 +637,7 @@ dwrite_renderer_ref :: proc "system" (this: ^win.IUnknown) -> win.ULONG {
 
 @(private = "file")
 dwrite_renderer_snapping :: proc "system" (
-	this: ^IDWritePixelSnapping,
+	this: ^dwrite.IPixelSnapping,
 	clientDrawingContext: rawptr,
 	isDisabled: ^win.BOOL,
 ) -> win.HRESULT {
@@ -645,9 +647,9 @@ dwrite_renderer_snapping :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_transform :: proc "system" (
-	this: ^IDWritePixelSnapping,
+	this: ^dwrite.IPixelSnapping,
 	clientDrawingContext: rawptr,
-	transform: ^DWRITE_MATRIX,
+	transform: ^dwrite.MATRIX,
 ) -> win.HRESULT {
 	transform^ = {1, 0, 0, 1, 0, 0}
 	return win.S_OK
@@ -655,7 +657,7 @@ dwrite_renderer_transform :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_pixels_per_dip :: proc "system" (
-	this: ^IDWritePixelSnapping,
+	this: ^dwrite.IPixelSnapping,
 	clientDrawingContext: rawptr,
 	pixelsPerDip: ^f32,
 ) -> win.HRESULT {
@@ -665,19 +667,19 @@ dwrite_renderer_pixels_per_dip :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_glyph_run :: proc "system" (
-	this: ^IDWriteTextRenderer,
+	this: ^dwrite.ITextRenderer,
 	clientDrawingContext: rawptr,
 	baselineOriginX: f32,
 	baselineOriginY: f32,
-	measuringMode: DWRITE_MEASURING_MODE,
-	glyphRun: ^DWRITE_GLYPH_RUN,
-	glyphRunDescription: ^DWRITE_GLYPH_RUN_DESCRIPTION,
+	measuringMode: dwrite.MEASURING_MODE,
+	glyphRun: ^dwrite.GLYPH_RUN,
+	glyphRunDescription: ^dwrite.GLYPH_RUN_DESCRIPTION,
 	clientDrawingEffect: ^win.IUnknown,
 ) -> win.HRESULT {
 	s := (^DWrite_Shaper)(this)
 	context = s.ctx
 	run := glyphRun
-	face, adopted := dwrite_face_adopt(s.dwrite, run.fontFace)
+	face, adopted := dwrite_face_adopt(s.rasterizer, run.fontFace)
 	if !adopted {
 		return win.S_OK
 	}
@@ -691,7 +693,7 @@ dwrite_renderer_glyph_run :: proc "system" (
 	}
 	first := len(s.glyphs)
 	for i in 0 ..< count {
-		offset: DWRITE_GLYPH_OFFSET
+		offset: dwrite.GLYPH_OFFSET
 		if run.glyphOffsets != nil {
 			offset = run.glyphOffsets[i]
 		}
@@ -750,11 +752,11 @@ dwrite_renderer_glyph_run :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_underline :: proc "system" (
-	this: ^IDWriteTextRenderer,
+	this: ^dwrite.ITextRenderer,
 	clientDrawingContext: rawptr,
 	baselineOriginX: f32,
 	baselineOriginY: f32,
-	underline: ^DWRITE_UNDERLINE,
+	underline: ^dwrite.UNDERLINE,
 	clientDrawingEffect: ^win.IUnknown,
 ) -> win.HRESULT {
 	return win.S_OK
@@ -762,11 +764,11 @@ dwrite_renderer_underline :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_strikethrough :: proc "system" (
-	this: ^IDWriteTextRenderer,
+	this: ^dwrite.ITextRenderer,
 	clientDrawingContext: rawptr,
 	baselineOriginX: f32,
 	baselineOriginY: f32,
-	strikethrough: ^DWRITE_STRIKETHROUGH,
+	strikethrough: ^dwrite.STRIKETHROUGH,
 	clientDrawingEffect: ^win.IUnknown,
 ) -> win.HRESULT {
 	return win.S_OK
@@ -774,18 +776,18 @@ dwrite_renderer_strikethrough :: proc "system" (
 
 @(private = "file")
 dwrite_renderer_inline_object :: proc "system" (
-	this: ^IDWriteTextRenderer,
+	this: ^dwrite.ITextRenderer,
 	clientDrawingContext: rawptr,
 	originX: f32,
 	originY: f32,
-	inlineObject: ^IDWriteInlineObject,
+	inlineObject: ^dwrite.IInlineObject,
 	isSideways: win.BOOL,
 	isRightToLeft: win.BOOL,
 	clientDrawingEffect: ^win.IUnknown,
 ) -> win.HRESULT {
 	s := (^DWrite_Shaper)(this)
 	context = s.ctx
-	metrics: DWRITE_INLINE_OBJECT_METRICS
+	metrics: dwrite.INLINE_OBJECT_METRICS
 	inlineObject->GetMetrics(&metrics)
 	line := dwrite_line_for(s, originY + metrics.baseline)
 	append(&s.inlines, DWrite_Inline{x0 = originX, x1 = originX + metrics.width, line = line})

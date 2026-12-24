@@ -10,6 +10,7 @@ import win "core:sys/windows"
 import stbi "vendor:stb/image"
 
 import text "veil:text"
+import "veil:text/dwrite"
 
 SIZE_DIP :: 14
 SIZE_PX :: 21
@@ -241,7 +242,7 @@ lay_out :: proc(p: ^Probe, line: ^Line) {
 	check(p, mapped && missing == 0, "%s: %d codepoints map to glyphs, %d missing", line.name, len(codepoints), missing)
 
 	measured := p.raster.advances(p.raster.data, line.face.id, glyphs, advances)
-	metrics := make([]text.DWRITE_GLYPH_METRICS, len(glyphs))
+	metrics := make([]dwrite.GLYPH_METRICS, len(glyphs))
 	defer delete(metrics)
 	font_face := text.dwrite_font_face(p.dwrite, line.face.id)
 	designed := win.SUCCEEDED(
@@ -432,13 +433,13 @@ check_subpixel :: proc(p: ^Probe, face: text.Face) {
 }
 
 check_adoption :: proc(p: ^Probe, face: text.Face) {
-	font: ^text.IDWriteFont
+	font: ^dwrite.IFont
 	if win.FAILED(p.dwrite.collection->GetFontFromFontFace(text.dwrite_font_face(p.dwrite, face.id), &font)) {
 		check(p, false, "font found for the 400 face")
 		return
 	}
 	defer text.dwrite_release(font)
-	fresh: ^text.IDWriteFontFace
+	fresh: ^dwrite.IFontFace
 	if win.FAILED(font->CreateFontFace(&fresh)) {
 		check(p, false, "a fresh font face created for the 400 face")
 		return
@@ -454,18 +455,18 @@ check_adoption :: proc(p: ^Probe, face: text.Face) {
 }
 
 face_description :: proc(p: ^Probe, id: text.Face_Id) -> (family: string, weight: int) {
-	font: ^text.IDWriteFont
+	font: ^dwrite.IFont
 	if win.FAILED(p.dwrite.collection->GetFontFromFontFace(text.dwrite_font_face(p.dwrite, id), &font)) {
 		return "?", 0
 	}
 	defer text.dwrite_release(font)
 	weight = int(font->GetWeight())
-	family_object: ^text.IDWriteFontFamily
+	family_object: ^dwrite.IFontFamily
 	if win.FAILED(font->GetFontFamily(&family_object)) {
 		return "?", weight
 	}
 	defer text.dwrite_release(family_object)
-	names: ^text.IDWriteLocalizedStrings
+	names: ^dwrite.ILocalizedStrings
 	if win.FAILED(family_object->GetFamilyNames(&names)) {
 		return "?", weight
 	}
