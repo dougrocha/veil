@@ -5,7 +5,7 @@ frame_begin :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) ->
 
 	frame_wait_before_render(ctx)
 	if swapchain.require_recreate || swapchain.requested != {width, height} {
-		swapchain_recreate(ctx, swapchain, width, height)
+		swapchain_recreate(ctx, swapchain, width, height) or_return
 	}
 	frame_sync := current_frame_sync(ctx)
 
