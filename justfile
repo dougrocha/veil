@@ -13,13 +13,13 @@ check *args:
     ./check.sh {{args}}
 
 build: prepare
-    odin build src {{build_flags}} -out:build/veil
+    odin build src/app {{build_flags}} -out:build/veil
 
 build-debug: prepare
-    odin build src {{build_flags}} {{debug_flags}} -out:build/veil-debug
+    odin build src/app {{build_flags}} {{debug_flags}} -out:build/veil-debug
 
 build-release: prepare
-    odin build src {{build_flags}} {{release_flags}} -out:build/veil-release
+    odin build src/app {{build_flags}} {{release_flags}} -out:build/veil-release
 
 run *args: build
     ./build/veil {{args}}
@@ -31,11 +31,11 @@ release *args: build-release
     ./build/veil-release {{args}}
 
 typecheck:
-    odin check src {{check_flags}}
+    odin check src/app {{check_flags}}
 
 # Fails on unused imports and variables. -debug, so imports used only under ODIN_DEBUG count.
 vet:
-    odin check src {{check_flags}} -debug -vet-unused
+    odin check src/app {{check_flags}} -debug -vet-unused
     odin check tools/frame_checks {{check_flags}} -debug -vet-unused
 
 # Format sources, excluding vendored and generated files.
@@ -147,9 +147,9 @@ vma:
     c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
     ar rcs "$lib" build/vk_mem_alloc.o
 
-# Run the @(test) procs in src (game logic: world, entities, app).
+# Run the @(test) procs in src/app (game logic: world, entities, app).
 test: prepare
-    odin test src {{build_flags}} -out:build/veil-test
+    odin test src/app {{build_flags}} -out:build/veil-test
 
 # Exercise the CPU frame build without creating a window or GPU device.
 frame-checks: prepare
