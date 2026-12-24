@@ -5,6 +5,9 @@ import "core:mem"
 import "core:strings"
 import "core:testing"
 
+import "fontconfig"
+import "freetype"
+
 @(private = "file")
 SIZE :: 20
 
@@ -76,14 +79,14 @@ a_variable_match_is_shaped_at_its_variations :: proc(t: ^testing.T) {
 	defer system_destroy(&b.sys)
 	r := (^Freetype_Rasterizer)(b.sys.raster.data)
 	match := whole_variable_match("wght=600")
-	defer FcPatternDestroy(match)
+	defer fontconfig.PatternDestroy(match)
 	ft, ok := freetype_open(r.library, match)
 	if !testing.expect(t, ok) do return
 	id := Face_Id(len(r.faces) + 1)
 	append(&r.faces, Freetype_Face{ft, {id = id, units_per_em = ft.units_per_EM}})
 	r.lookups[{.UI, 600, false}] = id
-	units: FT_Fixed
-	FT_Get_Advance(ft, FT_Get_Char_Index(ft, 'm'), FT_LOAD_NO_SCALE, &units)
+	units: freetype.Fixed
+	freetype.Get_Advance(ft, freetype.Get_Char_Index(ft, 'm'), freetype.LOAD_NO_SCALE, &units)
 	l := shape(&b, "m", {style = {weight = 600}})
 	px := design_to_px(i32(units), ft.units_per_EM, SIZE)
 	testing.expectf(t, abs(l.size.x - px) < 0.001, "%v px wide, not %v", l.size.x, px)
