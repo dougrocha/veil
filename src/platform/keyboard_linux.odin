@@ -8,15 +8,16 @@ import "core:time"
 import wl "shared:odin-wayland"
 
 import "../input"
+import "xkbcommon"
 
 @(private)
 Keyboard :: struct {
 	device:  ^wl.keyboard,
 	window:  ^Window, // the one with keyboard focus
-	xkb:     ^xkb_context,
-	keymap:  ^xkb_keymap, // nil, as is state, until the compositor sends one that can be read
-	state:   ^xkb_state,
-	compose: ^xkb_compose_state, // nil when the locale has no compose table
+	xkb:     ^xkbcommon.Context,
+	keymap:  ^xkbcommon.keymap, // nil, as is state, until the compositor sends one that can be read
+	state:   ^xkbcommon.state,
+	compose: ^xkbcommon.compose_state, // nil when the locale has no compose table
 	latin:   Maybe(u32), // the layout that keys of a layout without Latin letters are named by
 	masks:   Modifier_Masks,
 	mods:    input.Mods, // what mods_apply makes of masks
@@ -44,12 +45,12 @@ MOD_NAMES := [input.Mod]cstring {
 
 @(private)
 keyboard_init :: proc(k: ^Keyboard, locale: cstring) -> bool {
-	k.xkb = xkb_context_new(0)
+	k.xkb = xkbcommon.context_new(0)
 	if k.xkb == nil do return false
 	// A locale may have no compose table: then dead keys type nothing.
-	if table := xkb_compose_table_new_from_locale(k.xkb, locale, 0); table != nil {
-		k.compose = xkb_compose_state_new(table, 0)
-		xkb_compose_table_unref(table)
+	if table := xkbcommon.compose_table_new_from_locale(k.xkb, locale, 0); table != nil {
+		k.compose = xkbcommon.compose_state_new(table, 0)
+		xkbcommon.compose_table_unref(table)
 	}
 	return true
 }
@@ -57,8 +58,8 @@ keyboard_init :: proc(k: ^Keyboard, locale: cstring) -> bool {
 @(private)
 keyboard_destroy :: proc(k: ^Keyboard) {
 	keyboard_release(k)
-	if k.compose != nil do xkb_compose_state_unref(k.compose)
-	if k.xkb != nil do xkb_context_unref(k.xkb)
+	if k.compose != nil do xkbcommon.compose_state_unref(k.compose)
+	if k.xkb != nil do xkbcommon.context_unref(k.xkb)
 }
 
 // Gives up the device and its keymap. A new device brings its own.
@@ -81,7 +82,7 @@ keyboard_focus :: proc(k: ^Keyboard, w: ^Window) {
 	k.masks.depressed, k.masks.latched = 0, 0
 	mods_apply(k)
 	repeat_focus_lost(&k.repeat)
-	if k.compose != nil do xkb_compose_state_reset(k.compose)
+	if k.compose != nil do xkbcommon.compose_state_reset(k.compose)
 	if w != nil do event_push(w, input.Focus_Event{focused = true})
 }
 
@@ -96,8 +97,8 @@ locale_name :: proc() -> cstring {
 
 @(private = "file")
 keymap_unload :: proc(k: ^Keyboard) {
-	if k.state != nil do xkb_state_unref(k.state)
-	if k.keymap != nil do xkb_keymap_unref(k.keymap)
+	if k.state != nil do xkbcommon.state_unref(k.state)
+	if k.keymap != nil do xkbcommon.keymap_unref(k.keymap)
 	k.state, k.keymap = nil, nil
 	k.mods = {}
 	k.latin = nil
@@ -114,9 +115,9 @@ keymap_load :: proc(k: ^Keyboard, format: wl.keyboard_keymap_format, fd: linux.F
 	text, err := linux.mmap(0, size, {.READ}, {.PRIVATE}, fd)
 	if err != .NONE do return
 	defer linux.munmap(text, size)
-	k.keymap = xkb_keymap_new_from_buffer(k.xkb, ([^]u8)(text), size, XKB_KEYMAP_FORMAT_TEXT_V1, 0)
+	k.keymap = xkbcommon.keymap_new_from_buffer(k.xkb, ([^]u8)(text), size, xkbcommon.KEYMAP_FORMAT_TEXT_V1, 0)
 	if k.keymap == nil do return
-	k.state = xkb_state_new(k.keymap)
+	k.state = xkbcommon.state_new(k.keymap)
 	k.latin = latin_layout(k.keymap)
 	mods_apply(k)
 }
@@ -127,23 +128,23 @@ mods_apply :: proc(k: ^Keyboard) {
 	k.mods = {}
 	if k.state == nil do return
 	m := k.masks
-	xkb_state_update_mask(k.state, m.depressed, m.latched, m.locked, 0, 0, m.group)
+	xkbcommon.state_update_mask(k.state, m.depressed, m.latched, m.locked, 0, 0, m.group)
 	for name, mod in MOD_NAMES {
-		if xkb_state_mod_name_is_active(k.state, name, XKB_STATE_MODS_EFFECTIVE) > 0 do k.mods += {mod}
+		if xkbcommon.state_mod_name_is_active(k.state, name, xkbcommon.STATE_MODS_EFFECTIVE) > 0 do k.mods += {mod}
 	}
 }
 
 @(private = "file")
-keymap_sym :: proc(keymap: ^xkb_keymap, code, layout, level: u32) -> u32 {
+keymap_sym :: proc(keymap: ^xkbcommon.keymap, code, layout, level: u32) -> u32 {
 	syms: [^]u32
-	return syms[0] if xkb_keymap_key_get_syms_by_level(keymap, code, layout, level, &syms) > 0 else 0
+	return syms[0] if xkbcommon.keymap_key_get_syms_by_level(keymap, code, layout, level, &syms) > 0 else 0
 }
 
 // The first layout whose key in the US layout's A position types a Latin letter.
 @(private = "file")
-latin_layout :: proc(keymap: ^xkb_keymap) -> Maybe(u32) {
+latin_layout :: proc(keymap: ^xkbcommon.keymap) -> Maybe(u32) {
 	A_POSITION :: 30 + XKB_CODE_OFFSET
-	for layout in 0 ..< xkb_keymap_num_layouts(keymap) {
+	for layout in 0 ..< xkbcommon.keymap_num_layouts(keymap) {
 		if sym := keymap_sym(keymap, A_POSITION, layout, 0); sym >= 'a' && sym <= 'z' do return layout
 	}
 	return nil
@@ -153,10 +154,10 @@ latin_layout :: proc(keymap: ^xkb_keymap) -> Maybe(u32) {
 key_syms :: proc(k: ^Keyboard, code: u32) -> (syms: Key_Syms) {
 	if k.state == nil do return
 	at := code + XKB_CODE_OFFSET
-	layout := xkb_state_key_get_layout(k.state, at)
+	layout := xkbcommon.state_key_get_layout(k.state, at)
 	syms.unshifted = keymap_sym(k.keymap, at, layout, 0)
 	syms.shifted = keymap_sym(k.keymap, at, layout, 1)
-	syms.current = xkb_state_key_get_one_sym(k.state, at)
+	syms.current = xkbcommon.state_key_get_one_sym(k.state, at)
 	if latin, ok := k.latin.?; ok do syms.latin = keymap_sym(k.keymap, at, latin, 0)
 	return
 }
@@ -184,18 +185,18 @@ key_push :: proc(k: ^Keyboard, code: u32, down, repeat: bool) {
 key_type :: proc(k: ^Keyboard, w: ^Window, code, sym: u32, repeat: bool) {
 	// AltGr is none of these.
 	if k.state == nil || k.mods & {.Ctrl, .Alt, .Win} != {} do return
-	status := xkb_compose_status.Nothing
+	status := xkbcommon.compose_status.Nothing
 	// A modifier is ignored and leaves the last status, which says nothing about this press.
-	if k.compose != nil && !repeat && xkb_compose_state_feed(k.compose, sym) == .Accepted {
-		status = xkb_compose_state_get_status(k.compose)
+	if k.compose != nil && !repeat && xkbcommon.compose_state_feed(k.compose, sym) == .Accepted {
+		status = xkbcommon.compose_state_get_status(k.compose)
 	}
 	buf: [256]u8
 	length: i32
 	switch status {
 	case .Nothing:
-		length = xkb_state_key_get_utf8(k.state, code + XKB_CODE_OFFSET, &buf[0], len(buf))
+		length = xkbcommon.state_key_get_utf8(k.state, code + XKB_CODE_OFFSET, &buf[0], len(buf))
 	case .Composed:
-		length = xkb_compose_state_get_utf8(k.compose, &buf[0], len(buf))
+		length = xkbcommon.compose_state_get_utf8(k.compose, &buf[0], len(buf))
 	case .Composing, .Cancelled:
 		return
 	}
@@ -242,7 +243,7 @@ keyboard_listener := wl.keyboard_listener {
 		if k.window == nil do return
 		down := state == .pressed
 		if down {
-			repeats := k.keymap != nil && xkb_keymap_key_repeats(k.keymap, code + XKB_CODE_OFFSET) != 0
+			repeats := k.keymap != nil && xkbcommon.keymap_key_repeats(k.keymap, code + XKB_CODE_OFFSET) != 0
 			repeat_press(&k.repeat, code, repeats, key_clock())
 		} else {
 			repeat_release(&k.repeat, code)

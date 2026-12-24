@@ -12,9 +12,10 @@ import wl "shared:odin-wayland"
 import "shared:odin-wayland/xdg"
 
 import "../input"
+import "xkbcommon"
 
 // What a compositor does to make the keymap it hands out.
-foreign import xkbcommon "system:xkbcommon"
+foreign import xkbcommon_lib "system:xkbcommon"
 
 @(private = "file")
 Rule_Names :: struct {
@@ -22,9 +23,9 @@ Rule_Names :: struct {
 }
 
 @(private = "file", default_calling_convention = "c")
-foreign xkbcommon {
-	xkb_keymap_new_from_names :: proc(ctx: ^xkb_context, names: ^Rule_Names, flags: i32) -> ^xkb_keymap ---
-	xkb_keymap_get_as_string :: proc(keymap: ^xkb_keymap, format: i32) -> cstring ---
+foreign xkbcommon_lib {
+	xkb_keymap_new_from_names :: proc(ctx: ^xkbcommon.Context, names: ^Rule_Names, flags: i32) -> ^xkbcommon.keymap ---
+	xkb_keymap_get_as_string :: proc(keymap: ^xkbcommon.keymap, format: i32) -> cstring ---
 }
 
 // Evdev codes.
@@ -45,12 +46,12 @@ RU, DE, US :: u32(0), u32(1), u32(2)
 
 @(private = "file")
 keymap_send :: proc(l: ^Lone_Window, format: wl.keyboard_keymap_format) {
-	ctx := xkb_context_new(0)
-	defer xkb_context_unref(ctx)
+	ctx := xkbcommon.context_new(0)
+	defer xkbcommon.context_unref(ctx)
 	names := Rule_Names{"evdev", "pc105", "ru,de,us", "", "compose:caps"}
 	keymap := xkb_keymap_new_from_names(ctx, &names, 0)
-	defer xkb_keymap_unref(keymap)
-	text := xkb_keymap_get_as_string(keymap, XKB_KEYMAP_FORMAT_TEXT_V1)
+	defer xkbcommon.keymap_unref(keymap)
+	text := xkb_keymap_get_as_string(keymap, xkbcommon.KEYMAP_FORMAT_TEXT_V1)
 	defer libc.free(rawptr(text))
 	size := len(text) + 1
 	fd, _ := linux.memfd_create("keymap", {})
