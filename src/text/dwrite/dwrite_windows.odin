@@ -1,3 +1,5 @@
+// Slots typed rawptr are methods we do not call. DirectWrite finds a method by its place in the vtable, so never
+// remove or reorder a slot; give one its signature from dwrite.h, dwrite_1.h or dwrite_2.h before calling it.
 package dwrite
 
 import win "core:sys/windows"
@@ -10,7 +12,6 @@ foreign dwrite {
 }
 
 E_NOCOLOR :: win.HRESULT(-0x7767AFF4)
-E_NOFONT :: win.HRESULT(-0x7767AFFE)
 
 FACTORY_TYPE :: enum u32 {
 	SHARED,
@@ -36,35 +37,6 @@ FONT_STYLE :: enum u32 {
 	NORMAL,
 	OBLIQUE,
 	ITALIC,
-}
-
-FONT_SIMULATION :: enum u32 {
-	BOLD,
-	OBLIQUE,
-}
-
-FONT_SIMULATIONS :: distinct bit_set[FONT_SIMULATION;u32]
-
-FONT_FACE_TYPE :: enum u32 {
-	CFF,
-	TRUETYPE,
-	OPENTYPE_COLLECTION,
-	TYPE1,
-	VECTOR,
-	BITMAP,
-	UNKNOWN,
-	RAW_CFF,
-}
-
-FONT_FILE_TYPE :: enum u32 {
-	UNKNOWN,
-	CFF,
-	TRUETYPE,
-	OPENTYPE_COLLECTION,
-	TYPE1_PFM,
-	TYPE1_PFB,
-	VECTOR,
-	BITMAP,
 }
 
 RENDERING_MODE :: enum u32 {
@@ -105,44 +77,6 @@ TEXT_ANTIALIAS_MODE :: enum u32 {
 	GRAYSCALE,
 }
 
-OUTLINE_THRESHOLD :: enum u32 {
-	ANTIALIASED,
-	ALIASED,
-}
-
-NUMBER_SUBSTITUTION_METHOD :: enum u32 {
-	FROM_CULTURE,
-	CONTEXTUAL,
-	NONE,
-	NATIONAL,
-	TRADITIONAL,
-}
-
-INFORMATIONAL_STRING_ID :: enum u32 {
-	NONE,
-	COPYRIGHT_NOTICE,
-	VERSION_STRINGS,
-	TRADEMARK,
-	MANUFACTURER,
-	DESIGNER,
-	DESIGNER_URL,
-	DESCRIPTION,
-	FONT_VENDOR_URL,
-	LICENSE_DESCRIPTION,
-	LICENSE_INFO_URL,
-	WIN32_FAMILY_NAMES,
-	WIN32_SUBFAMILY_NAMES,
-	TYPOGRAPHIC_FAMILY_NAMES,
-	TYPOGRAPHIC_SUBFAMILY_NAMES,
-	SAMPLE_TEXT,
-	FULL_NAME,
-	POSTSCRIPT_NAME,
-	POSTSCRIPT_CID_NAME,
-	WEIGHT_STRETCH_STYLE_FAMILY_NAME,
-	DESIGN_SCRIPT_LANGUAGE_TAG,
-	SUPPORTED_SCRIPT_LANGUAGE_TAG,
-}
-
 NO_PALETTE_INDEX :: 0xFFFF
 
 FOREGROUND_LAYER_COLOR :: COLOR_F{0, 0, 0, 1}
@@ -158,23 +92,6 @@ FONT_METRICS :: struct {
 	underlineThickness:     u16,
 	strikethroughPosition:  i16,
 	strikethroughThickness: u16,
-}
-
-FONT_METRICS1 :: struct {
-	using metrics:         FONT_METRICS,
-	glyphBoxLeft:          i16,
-	glyphBoxTop:           i16,
-	glyphBoxRight:         i16,
-	glyphBoxBottom:        i16,
-	subscriptPositionX:    i16,
-	subscriptPositionY:    i16,
-	subscriptSizeX:        i16,
-	subscriptSizeY:        i16,
-	superscriptPositionX:  i16,
-	superscriptPositionY:  i16,
-	superscriptSizeX:      i16,
-	superscriptSizeY:      i16,
-	hasTypographicMetrics: win.BOOL,
 }
 
 GLYPH_METRICS :: struct {
@@ -228,34 +145,12 @@ COLOR_GLYPH_RUN :: struct {
 	paletteIndex:        u16,
 }
 
-CARET_METRICS :: struct {
-	slopeRise: i16,
-	slopeRun:  i16,
-	offset:    i16,
-}
-
-UNICODE_RANGE :: struct {
-	first, last: u32,
-}
-
-@(rodata)
-IFactory_UUID := win.GUID{0xb859ee5a, 0xd838, 0x4b5b, {0xa2, 0xe8, 0x1a, 0xdc, 0x7d, 0x93, 0xdb, 0x48}}
-@(rodata)
-IFactory1_UUID := win.GUID{0x30572f99, 0xdac6, 0x41db, {0xa1, 0x6e, 0x04, 0x86, 0x30, 0x7e, 0x60, 0x6a}}
 @(rodata)
 IFactory2_UUID := win.GUID{0x0439fc60, 0xca44, 0x4994, {0x8d, 0xee, 0x3a, 0x9a, 0xf7, 0xb7, 0x32, 0xec}}
 @(rodata)
-IFontFace_UUID := win.GUID{0x5f49804d, 0x7024, 0x4d43, {0xbf, 0xa9, 0xd2, 0x59, 0x84, 0xf5, 0x38, 0x49}}
-@(rodata)
-IFontFace1_UUID := win.GUID{0xa71efdb4, 0x9fdb, 0x4838, {0xad, 0x90, 0xcf, 0xc3, 0xbe, 0x8c, 0x3d, 0xaf}}
-@(rodata)
 IFontFace2_UUID := win.GUID{0xd8b768ff, 0x64bc, 0x4e66, {0x98, 0x2b, 0xec, 0x8e, 0x87, 0xf6, 0x93, 0xf7}}
 @(rodata)
-ILocalFontFileLoader_UUID := win.GUID{0xb2d9f3ec, 0xc9fe, 0x4a11, {0xa2, 0xec, 0xd8, 0x62, 0x08, 0xf7, 0xc0, 0xa2}}
-@(rodata)
 IRenderingParams1_UUID := win.GUID{0x94413cf4, 0xa6fc, 0x4248, {0x8b, 0x50, 0x66, 0x74, 0x34, 0x8f, 0xca, 0xd3}}
-@(rodata)
-IRenderingParams2_UUID := win.GUID{0xf9d711c3, 0x9777, 0x40ae, {0x87, 0xe8, 0x3e, 0x5a, 0xf9, 0xbf, 0x09, 0x48}}
 
 IFactory :: struct #raw_union {
 	#subtype IUnknown: win.IUnknown,
@@ -268,43 +163,12 @@ IFactory_VTable :: struct {
 		fontCollection: ^^IFontCollection,
 		checkForUpdates: win.BOOL,
 	) -> win.HRESULT,
-	CreateCustomFontCollection:     proc "system" (
-		this: ^IFactory,
-		collectionLoader: ^IFontCollectionLoader,
-		collectionKey: rawptr,
-		collectionKeySize: u32,
-		fontCollection: ^^IFontCollection,
-	) -> win.HRESULT,
-	RegisterFontCollectionLoader:   proc "system" (
-		this: ^IFactory,
-		fontCollectionLoader: ^IFontCollectionLoader,
-	) -> win.HRESULT,
-	UnregisterFontCollectionLoader: proc "system" (
-		this: ^IFactory,
-		fontCollectionLoader: ^IFontCollectionLoader,
-	) -> win.HRESULT,
-	CreateFontFileReference:        proc "system" (
-		this: ^IFactory,
-		filePath: win.wstring,
-		lastWriteTime: ^win.FILETIME,
-		fontFile: ^^IFontFile,
-	) -> win.HRESULT,
-	CreateCustomFontFileReference:  proc "system" (
-		this: ^IFactory,
-		fontFileReferenceKey: rawptr,
-		fontFileReferenceKeySize: u32,
-		fontFileLoader: ^IFontFileLoader,
-		fontFile: ^^IFontFile,
-	) -> win.HRESULT,
-	CreateFontFace:                 proc "system" (
-		this: ^IFactory,
-		fontFaceType: FONT_FACE_TYPE,
-		numberOfFiles: u32,
-		fontFiles: [^]^IFontFile,
-		faceIndex: u32,
-		fontFaceSimulationFlags: FONT_SIMULATIONS,
-		fontFace: ^^IFontFace,
-	) -> win.HRESULT,
+	CreateCustomFontCollection:     rawptr,
+	RegisterFontCollectionLoader:   rawptr,
+	UnregisterFontCollectionLoader: rawptr,
+	CreateFontFileReference:        rawptr,
+	CreateCustomFontFileReference:  rawptr,
+	CreateFontFace:                 rawptr,
 	CreateRenderingParams:          proc "system" (
 		this: ^IFactory,
 		renderingParams: ^^IRenderingParams,
@@ -314,17 +178,9 @@ IFactory_VTable :: struct {
 		monitor: win.HMONITOR,
 		renderingParams: ^^IRenderingParams,
 	) -> win.HRESULT,
-	CreateCustomRenderingParams:    proc "system" (
-		this: ^IFactory,
-		gamma: f32,
-		enhancedContrast: f32,
-		clearTypeLevel: f32,
-		pixelGeometry: PIXEL_GEOMETRY,
-		renderingMode: RENDERING_MODE,
-		renderingParams: ^^IRenderingParams,
-	) -> win.HRESULT,
-	RegisterFontFileLoader:         proc "system" (this: ^IFactory, fontFileLoader: ^IFontFileLoader) -> win.HRESULT,
-	UnregisterFontFileLoader:       proc "system" (this: ^IFactory, fontFileLoader: ^IFontFileLoader) -> win.HRESULT,
+	CreateCustomRenderingParams:    rawptr,
+	RegisterFontFileLoader:         rawptr,
+	UnregisterFontFileLoader:       rawptr,
 	CreateTextFormat:               proc "system" (
 		this: ^IFactory,
 		fontFamilyName: win.wstring,
@@ -337,7 +193,7 @@ IFactory_VTable :: struct {
 		textFormat: ^^ITextFormat,
 	) -> win.HRESULT,
 	CreateTypography:               proc "system" (this: ^IFactory, typography: ^^ITypography) -> win.HRESULT,
-	GetGdiInterop:                  proc "system" (this: ^IFactory, gdiInterop: ^^IGdiInterop) -> win.HRESULT,
+	GetGdiInterop:                  rawptr,
 	CreateTextLayout:               proc "system" (
 		this: ^IFactory,
 		text: [^]u16,
@@ -347,42 +203,15 @@ IFactory_VTable :: struct {
 		maxHeight: f32,
 		textLayout: ^^ITextLayout,
 	) -> win.HRESULT,
-	CreateGdiCompatibleTextLayout:  proc "system" (
-		this: ^IFactory,
-		text: [^]u16,
-		stringLength: u32,
-		textFormat: ^ITextFormat,
-		layoutWidth: f32,
-		layoutHeight: f32,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		useGdiNatural: win.BOOL,
-		textLayout: ^^ITextLayout,
-	) -> win.HRESULT,
+	CreateGdiCompatibleTextLayout:  rawptr,
 	CreateEllipsisTrimmingSign:     proc "system" (
 		this: ^IFactory,
 		textFormat: ^ITextFormat,
 		trimmingSign: ^^IInlineObject,
 	) -> win.HRESULT,
-	CreateTextAnalyzer:             proc "system" (this: ^IFactory, textAnalyzer: ^^ITextAnalyzer) -> win.HRESULT,
-	CreateNumberSubstitution:       proc "system" (
-		this: ^IFactory,
-		substitutionMethod: NUMBER_SUBSTITUTION_METHOD,
-		localeName: win.wstring,
-		ignoreUserOverride: win.BOOL,
-		numberSubstitution: ^^INumberSubstitution,
-	) -> win.HRESULT,
-	CreateGlyphRunAnalysis:         proc "system" (
-		this: ^IFactory,
-		glyphRun: ^GLYPH_RUN,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		renderingMode: RENDERING_MODE,
-		measuringMode: MEASURING_MODE,
-		baselineOriginX: f32,
-		baselineOriginY: f32,
-		glyphRunAnalysis: ^^IGlyphRunAnalysis,
-	) -> win.HRESULT,
+	CreateTextAnalyzer:             rawptr,
+	CreateNumberSubstitution:       rawptr,
+	CreateGlyphRunAnalysis:         rawptr,
 }
 
 IFactory1 :: struct #raw_union {
@@ -391,21 +220,8 @@ IFactory1 :: struct #raw_union {
 }
 IFactory1_VTable :: struct {
 	using IFactory_VTable:        IFactory_VTable,
-	GetEudcFontCollection:        proc "system" (
-		this: ^IFactory1,
-		fontCollection: ^^IFontCollection,
-		checkForUpdates: win.BOOL,
-	) -> win.HRESULT,
-	CreateCustomRenderingParams1: proc "system" (
-		this: ^IFactory1,
-		gamma: f32,
-		enhancedContrast: f32,
-		enhancedContrastGrayscale: f32,
-		clearTypeLevel: f32,
-		pixelGeometry: PIXEL_GEOMETRY,
-		renderingMode: RENDERING_MODE,
-		renderingParams: ^^IRenderingParams1,
-	) -> win.HRESULT,
+	GetEudcFontCollection:        rawptr,
+	CreateCustomRenderingParams1: rawptr,
 }
 
 IFactory2 :: struct #raw_union {
@@ -414,11 +230,8 @@ IFactory2 :: struct #raw_union {
 }
 IFactory2_VTable :: struct {
 	using IFactory1_VTable:       IFactory1_VTable,
-	GetSystemFontFallback:        proc "system" (this: ^IFactory2, fontFallback: ^^IFontFallback) -> win.HRESULT,
-	CreateFontFallbackBuilder:    proc "system" (
-		this: ^IFactory2,
-		fontFallbackBuilder: ^^IFontFallbackBuilder,
-	) -> win.HRESULT,
+	GetSystemFontFallback:        rawptr,
+	CreateFontFallbackBuilder:    rawptr,
 	TranslateColorGlyphRun:       proc "system" (
 		this: ^IFactory2,
 		baselineOriginX: f32,
@@ -430,17 +243,7 @@ IFactory2_VTable :: struct {
 		colorPaletteIndex: u32,
 		colorLayers: ^^IColorGlyphRunEnumerator,
 	) -> win.HRESULT,
-	CreateCustomRenderingParams2: proc "system" (
-		this: ^IFactory2,
-		gamma: f32,
-		enhancedContrast: f32,
-		grayscaleEnhancedContrast: f32,
-		clearTypeLevel: f32,
-		pixelGeometry: PIXEL_GEOMETRY,
-		renderingMode: RENDERING_MODE,
-		gridFitMode: GRID_FIT_MODE,
-		renderingParams: ^^IRenderingParams2,
-	) -> win.HRESULT,
+	CreateCustomRenderingParams2: rawptr,
 	CreateGlyphRunAnalysis2:      proc "system" (
 		this: ^IFactory2,
 		glyphRun: ^GLYPH_RUN,
@@ -461,7 +264,7 @@ IFontCollection :: struct #raw_union {
 }
 IFontCollection_VTable :: struct {
 	using IUnknownVtbl:  win.IUnknownVtbl,
-	GetFontFamilyCount:  proc "system" (this: ^IFontCollection) -> u32,
+	GetFontFamilyCount:  rawptr,
 	GetFontFamily:       proc "system" (this: ^IFontCollection, index: u32, fontFamily: ^^IFontFamily) -> win.HRESULT,
 	FindFamilyName:      proc "system" (
 		this: ^IFontCollection,
@@ -478,9 +281,9 @@ IFontList :: struct #raw_union {
 }
 IFontList_VTable :: struct {
 	using IUnknownVtbl: win.IUnknownVtbl,
-	GetFontCollection:  proc "system" (this: ^IFontList, fontCollection: ^^IFontCollection) -> win.HRESULT,
-	GetFontCount:       proc "system" (this: ^IFontList) -> u32,
-	GetFont:            proc "system" (this: ^IFontList, index: u32, font: ^^IFont) -> win.HRESULT,
+	GetFontCollection:  rawptr,
+	GetFontCount:       rawptr,
+	GetFont:            rawptr,
 }
 
 IFontFamily :: struct #raw_union {
@@ -497,13 +300,7 @@ IFontFamily_VTable :: struct {
 		style: FONT_STYLE,
 		matchingFont: ^^IFont,
 	) -> win.HRESULT,
-	GetMatchingFonts:       proc "system" (
-		this: ^IFontFamily,
-		weight: FONT_WEIGHT,
-		stretch: FONT_STRETCH,
-		style: FONT_STYLE,
-		matchingFonts: ^^IFontList,
-	) -> win.HRESULT,
+	GetMatchingFonts:       rawptr,
 }
 
 IFont :: struct #raw_union {
@@ -514,19 +311,14 @@ IFont_VTable :: struct {
 	using IUnknownVtbl:      win.IUnknownVtbl,
 	GetFontFamily:           proc "system" (this: ^IFont, fontFamily: ^^IFontFamily) -> win.HRESULT,
 	GetWeight:               proc "system" (this: ^IFont) -> FONT_WEIGHT,
-	GetStretch:              proc "system" (this: ^IFont) -> FONT_STRETCH,
-	GetStyle:                proc "system" (this: ^IFont) -> FONT_STYLE,
-	IsSymbolFont:            proc "system" (this: ^IFont) -> win.BOOL,
-	GetFaceNames:            proc "system" (this: ^IFont, names: ^^ILocalizedStrings) -> win.HRESULT,
-	GetInformationalStrings: proc "system" (
-		this: ^IFont,
-		informationalStringID: INFORMATIONAL_STRING_ID,
-		informationalStrings: ^^ILocalizedStrings,
-		exists: ^win.BOOL,
-	) -> win.HRESULT,
-	GetSimulations:          proc "system" (this: ^IFont) -> FONT_SIMULATIONS,
-	GetMetrics:              proc "system" (this: ^IFont, fontMetrics: ^FONT_METRICS),
-	HasCharacter:            proc "system" (this: ^IFont, unicodeValue: u32, exists: ^win.BOOL) -> win.HRESULT,
+	GetStretch:              rawptr,
+	GetStyle:                rawptr,
+	IsSymbolFont:            rawptr,
+	GetFaceNames:            rawptr,
+	GetInformationalStrings: rawptr,
+	GetSimulations:          rawptr,
+	GetMetrics:              rawptr,
+	HasCharacter:            rawptr,
 	CreateFontFace:          proc "system" (this: ^IFont, fontFace: ^^IFontFace) -> win.HRESULT,
 }
 
@@ -536,17 +328,13 @@ IFontFace :: struct #raw_union {
 }
 IFontFace_VTable :: struct {
 	using IUnknownVtbl:           win.IUnknownVtbl,
-	GetType:                      proc "system" (this: ^IFontFace) -> FONT_FACE_TYPE,
-	GetFiles:                     proc "system" (
-		this: ^IFontFace,
-		numberOfFiles: ^u32,
-		fontFiles: [^]^IFontFile,
-	) -> win.HRESULT,
-	GetIndex:                     proc "system" (this: ^IFontFace) -> u32,
-	GetSimulations:               proc "system" (this: ^IFontFace) -> FONT_SIMULATIONS,
-	IsSymbolFont:                 proc "system" (this: ^IFontFace) -> win.BOOL,
+	GetType:                      rawptr,
+	GetFiles:                     rawptr,
+	GetIndex:                     rawptr,
+	GetSimulations:               rawptr,
+	IsSymbolFont:                 rawptr,
 	GetMetrics:                   proc "system" (this: ^IFontFace, fontFaceMetrics: ^FONT_METRICS),
-	GetGlyphCount:                proc "system" (this: ^IFontFace) -> u16,
+	GetGlyphCount:                rawptr,
 	GetDesignGlyphMetrics:        proc "system" (
 		this: ^IFontFace,
 		glyphIndices: [^]u16,
@@ -560,52 +348,12 @@ IFontFace_VTable :: struct {
 		codePointCount: u32,
 		glyphIndices: [^]u16,
 	) -> win.HRESULT,
-	TryGetFontTable:              proc "system" (
-		this: ^IFontFace,
-		openTypeTableTag: u32,
-		tableData: ^rawptr,
-		tableSize: ^u32,
-		tableContext: ^rawptr,
-		exists: ^win.BOOL,
-	) -> win.HRESULT,
-	ReleaseFontTable:             proc "system" (this: ^IFontFace, tableContext: rawptr),
-	GetGlyphRunOutline:           proc "system" (
-		this: ^IFontFace,
-		emSize: f32,
-		glyphIndices: [^]u16,
-		glyphAdvances: [^]f32,
-		glyphOffsets: [^]GLYPH_OFFSET,
-		glyphCount: u32,
-		isSideways: win.BOOL,
-		isRightToLeft: win.BOOL,
-		geometrySink: ^IGeometrySink,
-	) -> win.HRESULT,
-	GetRecommendedRenderingMode:  proc "system" (
-		this: ^IFontFace,
-		emSize: f32,
-		pixelsPerDip: f32,
-		measuringMode: MEASURING_MODE,
-		renderingParams: ^IRenderingParams,
-		renderingMode: ^RENDERING_MODE,
-	) -> win.HRESULT,
-	GetGdiCompatibleMetrics:      proc "system" (
-		this: ^IFontFace,
-		emSize: f32,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		fontFaceMetrics: ^FONT_METRICS,
-	) -> win.HRESULT,
-	GetGdiCompatibleGlyphMetrics: proc "system" (
-		this: ^IFontFace,
-		emSize: f32,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		useGdiNatural: win.BOOL,
-		glyphIndices: [^]u16,
-		glyphCount: u32,
-		glyphMetrics: [^]GLYPH_METRICS,
-		isSideways: win.BOOL,
-	) -> win.HRESULT,
+	TryGetFontTable:              rawptr,
+	ReleaseFontTable:             rawptr,
+	GetGlyphRunOutline:           rawptr,
+	GetRecommendedRenderingMode:  rawptr,
+	GetGdiCompatibleMetrics:      rawptr,
+	GetGdiCompatibleGlyphMetrics: rawptr,
 }
 
 IFontFace1 :: struct #raw_union {
@@ -614,22 +362,11 @@ IFontFace1 :: struct #raw_union {
 }
 IFontFace1_VTable :: struct {
 	using IFontFace_VTable:        IFontFace_VTable,
-	GetMetrics1:                   proc "system" (this: ^IFontFace1, fontMetrics: ^FONT_METRICS1),
-	GetGdiCompatibleMetrics1:      proc "system" (
-		this: ^IFontFace1,
-		emSize: f32,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		fontMetrics: ^FONT_METRICS1,
-	) -> win.HRESULT,
-	GetCaretMetrics:               proc "system" (this: ^IFontFace1, caretMetrics: ^CARET_METRICS),
-	GetUnicodeRanges:              proc "system" (
-		this: ^IFontFace1,
-		maxRangeCount: u32,
-		unicodeRanges: [^]UNICODE_RANGE,
-		actualRangeCount: ^u32,
-	) -> win.HRESULT,
-	IsMonospacedFont:              proc "system" (this: ^IFontFace1) -> win.BOOL,
+	GetMetrics1:                   rawptr,
+	GetGdiCompatibleMetrics1:      rawptr,
+	GetCaretMetrics:               rawptr,
+	GetUnicodeRanges:              rawptr,
+	IsMonospacedFont:              rawptr,
 	GetDesignGlyphAdvances:        proc "system" (
 		this: ^IFontFace1,
 		glyphCount: u32,
@@ -637,42 +374,12 @@ IFontFace1_VTable :: struct {
 		glyphAdvances: [^]i32,
 		isSideways: win.BOOL,
 	) -> win.HRESULT,
-	GetGdiCompatibleGlyphAdvances: proc "system" (
-		this: ^IFontFace1,
-		emSize: f32,
-		pixelsPerDip: f32,
-		transform: ^MATRIX,
-		useGdiNatural: win.BOOL,
-		isSideways: win.BOOL,
-		glyphCount: u32,
-		glyphIndices: [^]u16,
-		glyphAdvances: [^]i32,
-	) -> win.HRESULT,
-	GetKerningPairAdjustments:     proc "system" (
-		this: ^IFontFace1,
-		glyphCount: u32,
-		glyphIndices: [^]u16,
-		glyphAdvanceAdjustments: [^]i32,
-	) -> win.HRESULT,
-	HasKerningPairs:               proc "system" (this: ^IFontFace1) -> win.BOOL,
-	GetRecommendedRenderingMode1:  proc "system" (
-		this: ^IFontFace1,
-		fontEmSize: f32,
-		dpiX: f32,
-		dpiY: f32,
-		transform: ^MATRIX,
-		isSideways: win.BOOL,
-		outlineThreshold: OUTLINE_THRESHOLD,
-		measuringMode: MEASURING_MODE,
-		renderingMode: ^RENDERING_MODE,
-	) -> win.HRESULT,
-	GetVerticalGlyphVariants:      proc "system" (
-		this: ^IFontFace1,
-		glyphCount: u32,
-		nominalGlyphIndices: [^]u16,
-		verticalGlyphIndices: [^]u16,
-	) -> win.HRESULT,
-	HasVerticalGlyphVariants:      proc "system" (this: ^IFontFace1) -> win.BOOL,
+	GetGdiCompatibleGlyphAdvances: rawptr,
+	GetKerningPairAdjustments:     rawptr,
+	HasKerningPairs:               rawptr,
+	GetRecommendedRenderingMode1:  rawptr,
+	GetVerticalGlyphVariants:      rawptr,
+	HasVerticalGlyphVariants:      rawptr,
 }
 
 IFontFace2 :: struct #raw_union {
@@ -682,90 +389,10 @@ IFontFace2 :: struct #raw_union {
 IFontFace2_VTable :: struct {
 	using IFontFace1_VTable:      IFontFace1_VTable,
 	IsColorFont:                  proc "system" (this: ^IFontFace2) -> win.BOOL,
-	GetColorPaletteCount:         proc "system" (this: ^IFontFace2) -> u32,
-	GetPaletteEntryCount:         proc "system" (this: ^IFontFace2) -> u32,
-	GetPaletteEntries:            proc "system" (
-		this: ^IFontFace2,
-		colorPaletteIndex: u32,
-		firstEntryIndex: u32,
-		entryCount: u32,
-		paletteEntries: [^]COLOR_F,
-	) -> win.HRESULT,
-	GetRecommendedRenderingMode2: proc "system" (
-		this: ^IFontFace2,
-		fontEmSize: f32,
-		dpiX: f32,
-		dpiY: f32,
-		transform: ^MATRIX,
-		isSideways: win.BOOL,
-		outlineThreshold: OUTLINE_THRESHOLD,
-		measuringMode: MEASURING_MODE,
-		renderingParams: ^IRenderingParams,
-		renderingMode: ^RENDERING_MODE,
-		gridFitMode: ^GRID_FIT_MODE,
-	) -> win.HRESULT,
-}
-
-IFontFile :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontFile_VTable,
-}
-IFontFile_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-	GetReferenceKey:    proc "system" (
-		this: ^IFontFile,
-		fontFileReferenceKey: ^rawptr,
-		fontFileReferenceKeySize: ^u32,
-	) -> win.HRESULT,
-	GetLoader:          proc "system" (this: ^IFontFile, fontFileLoader: ^^IFontFileLoader) -> win.HRESULT,
-	Analyze:            proc "system" (
-		this: ^IFontFile,
-		isSupportedFontType: ^win.BOOL,
-		fontFileType: ^FONT_FILE_TYPE,
-		fontFaceType: ^FONT_FACE_TYPE,
-		numberOfFaces: ^u32,
-	) -> win.HRESULT,
-}
-
-IFontFileLoader :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontFileLoader_VTable,
-}
-IFontFileLoader_VTable :: struct {
-	using IUnknownVtbl:  win.IUnknownVtbl,
-	CreateStreamFromKey: proc "system" (
-		this: ^IFontFileLoader,
-		fontFileReferenceKey: rawptr,
-		fontFileReferenceKeySize: u32,
-		fontFileStream: ^^IFontFileStream,
-	) -> win.HRESULT,
-}
-
-ILocalFontFileLoader :: struct #raw_union {
-	#subtype IFontFileLoader: IFontFileLoader,
-	using Vtbl:               ^ILocalFontFileLoader_VTable,
-}
-ILocalFontFileLoader_VTable :: struct {
-	using IFontFileLoader_VTable: IFontFileLoader_VTable,
-	GetFilePathLengthFromKey:     proc "system" (
-		this: ^ILocalFontFileLoader,
-		fontFileReferenceKey: rawptr,
-		fontFileReferenceKeySize: u32,
-		filePathLength: ^u32,
-	) -> win.HRESULT,
-	GetFilePathFromKey:           proc "system" (
-		this: ^ILocalFontFileLoader,
-		fontFileReferenceKey: rawptr,
-		fontFileReferenceKeySize: u32,
-		filePath: [^]u16,
-		filePathSize: u32,
-	) -> win.HRESULT,
-	GetLastWriteTimeFromKey:      proc "system" (
-		this: ^ILocalFontFileLoader,
-		fontFileReferenceKey: rawptr,
-		fontFileReferenceKeySize: u32,
-		lastWriteTime: ^win.FILETIME,
-	) -> win.HRESULT,
+	GetColorPaletteCount:         rawptr,
+	GetPaletteEntryCount:         rawptr,
+	GetPaletteEntries:            rawptr,
+	GetRecommendedRenderingMode2: rawptr,
 }
 
 ILocalizedStrings :: struct #raw_union {
@@ -774,20 +401,15 @@ ILocalizedStrings :: struct #raw_union {
 }
 ILocalizedStrings_VTable :: struct {
 	using IUnknownVtbl:  win.IUnknownVtbl,
-	GetCount:            proc "system" (this: ^ILocalizedStrings) -> u32,
+	GetCount:            rawptr,
 	FindLocaleName:      proc "system" (
 		this: ^ILocalizedStrings,
 		localeName: win.wstring,
 		index: ^u32,
 		exists: ^win.BOOL,
 	) -> win.HRESULT,
-	GetLocaleNameLength: proc "system" (this: ^ILocalizedStrings, index: u32, length: ^u32) -> win.HRESULT,
-	GetLocaleName:       proc "system" (
-		this: ^ILocalizedStrings,
-		index: u32,
-		localeName: [^]u16,
-		size: u32,
-	) -> win.HRESULT,
+	GetLocaleNameLength: rawptr,
+	GetLocaleName:       rawptr,
 	GetStringLength:     proc "system" (this: ^ILocalizedStrings, index: u32, length: ^u32) -> win.HRESULT,
 	GetString:           proc "system" (
 		this: ^ILocalizedStrings,
@@ -807,7 +429,7 @@ IRenderingParams_VTable :: struct {
 	GetEnhancedContrast: proc "system" (this: ^IRenderingParams) -> f32,
 	GetClearTypeLevel:   proc "system" (this: ^IRenderingParams) -> f32,
 	GetPixelGeometry:    proc "system" (this: ^IRenderingParams) -> PIXEL_GEOMETRY,
-	GetRenderingMode:    proc "system" (this: ^IRenderingParams) -> RENDERING_MODE,
+	GetRenderingMode:    rawptr,
 }
 
 IRenderingParams1 :: struct #raw_union {
@@ -817,15 +439,6 @@ IRenderingParams1 :: struct #raw_union {
 IRenderingParams1_VTable :: struct {
 	using IRenderingParams_VTable: IRenderingParams_VTable,
 	GetGrayscaleEnhancedContrast:  proc "system" (this: ^IRenderingParams1) -> f32,
-}
-
-IRenderingParams2 :: struct #raw_union {
-	#subtype IRenderingParams1: IRenderingParams1,
-	using Vtbl:                 ^IRenderingParams2_VTable,
-}
-IRenderingParams2_VTable :: struct {
-	using IRenderingParams1_VTable: IRenderingParams1_VTable,
-	GetGridFitMode:                 proc "system" (this: ^IRenderingParams2) -> GRID_FIT_MODE,
 }
 
 IGlyphRunAnalysis :: struct #raw_union {
@@ -846,13 +459,7 @@ IGlyphRunAnalysis_VTable :: struct {
 		alphaValues: [^]u8,
 		bufferSize: u32,
 	) -> win.HRESULT,
-	GetAlphaBlendParams:   proc "system" (
-		this: ^IGlyphRunAnalysis,
-		renderingParams: ^IRenderingParams,
-		blendGamma: ^f32,
-		blendEnhancedContrast: ^f32,
-		blendClearTypeLevel: ^f32,
-	) -> win.HRESULT,
+	GetAlphaBlendParams:   rawptr,
 }
 
 IColorGlyphRunEnumerator :: struct #raw_union {
@@ -868,35 +475,11 @@ IColorGlyphRunEnumerator_VTable :: struct {
 	) -> win.HRESULT,
 }
 
-// TODO: CreateEnumeratorFromKey is missing from the vtable, so DirectWrite would call past its end if we implement this; add it in dwrite.h order first.
-IFontCollectionLoader :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontCollectionLoader_VTable,
-}
-IFontCollectionLoader_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
-// TODO: the methods are missing from the vtable, so DirectWrite would call past its end if we implement this; add them in dwrite.h order first.
-IFontFileStream :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontFileStream_VTable,
-}
-IFontFileStream_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
 TEXT_ALIGNMENT :: enum u32 {
 	LEADING,
 	TRAILING,
 	CENTER,
 	JUSTIFIED,
-}
-
-PARAGRAPH_ALIGNMENT :: enum u32 {
-	NEAR,
-	FAR,
-	CENTER,
 }
 
 WORD_WRAPPING :: enum u32 {
@@ -931,13 +514,6 @@ LINE_SPACING_METHOD :: enum u32 {
 	DEFAULT,
 	UNIFORM,
 	PROPORTIONAL,
-}
-
-BREAK_CONDITION :: enum u32 {
-	NEUTRAL,
-	CAN_BREAK,
-	MAY_NOT_BREAK,
-	MUST_BREAK,
 }
 
 FONT_FEATURE_TAG :: distinct u32
@@ -997,10 +573,6 @@ TEXT_METRICS :: struct {
 	lineCount:                        u32,
 }
 
-OVERHANG_METRICS :: struct {
-	left, top, right, bottom: f32,
-}
-
 HIT_TEST_METRICS :: struct {
 	textPosition: u32,
 	length:       u32,
@@ -1053,14 +625,11 @@ ITextFormat :: struct #raw_union {
 ITextFormat_VTable :: struct {
 	using IUnknownVtbl:      win.IUnknownVtbl,
 	SetTextAlignment:        proc "system" (this: ^ITextFormat, textAlignment: TEXT_ALIGNMENT) -> win.HRESULT,
-	SetParagraphAlignment:   proc "system" (
-		this: ^ITextFormat,
-		paragraphAlignment: PARAGRAPH_ALIGNMENT,
-	) -> win.HRESULT,
+	SetParagraphAlignment:   rawptr,
 	SetWordWrapping:         proc "system" (this: ^ITextFormat, wordWrapping: WORD_WRAPPING) -> win.HRESULT,
-	SetReadingDirection:     proc "system" (this: ^ITextFormat, readingDirection: READING_DIRECTION) -> win.HRESULT,
-	SetFlowDirection:        proc "system" (this: ^ITextFormat, flowDirection: FLOW_DIRECTION) -> win.HRESULT,
-	SetIncrementalTabStop:   proc "system" (this: ^ITextFormat, incrementalTabStop: f32) -> win.HRESULT,
+	SetReadingDirection:     rawptr,
+	SetFlowDirection:        rawptr,
+	SetIncrementalTabStop:   rawptr,
 	SetTrimming:             proc "system" (
 		this: ^ITextFormat,
 		trimmingOptions: ^TRIMMING,
@@ -1072,32 +641,23 @@ ITextFormat_VTable :: struct {
 		lineSpacing: f32,
 		baseline: f32,
 	) -> win.HRESULT,
-	GetTextAlignment:        proc "system" (this: ^ITextFormat) -> TEXT_ALIGNMENT,
-	GetParagraphAlignment:   proc "system" (this: ^ITextFormat) -> PARAGRAPH_ALIGNMENT,
-	GetWordWrapping:         proc "system" (this: ^ITextFormat) -> WORD_WRAPPING,
-	GetReadingDirection:     proc "system" (this: ^ITextFormat) -> READING_DIRECTION,
-	GetFlowDirection:        proc "system" (this: ^ITextFormat) -> FLOW_DIRECTION,
-	GetIncrementalTabStop:   proc "system" (this: ^ITextFormat) -> f32,
-	GetTrimming:             proc "system" (
-		this: ^ITextFormat,
-		trimmingOptions: ^TRIMMING,
-		trimmingSign: ^^IInlineObject,
-	) -> win.HRESULT,
-	GetLineSpacing:          proc "system" (
-		this: ^ITextFormat,
-		lineSpacingMethod: ^LINE_SPACING_METHOD,
-		lineSpacing: ^f32,
-		baseline: ^f32,
-	) -> win.HRESULT,
-	GetFontCollection:       proc "system" (this: ^ITextFormat, fontCollection: ^^IFontCollection) -> win.HRESULT,
-	GetFontFamilyNameLength: proc "system" (this: ^ITextFormat) -> u32,
-	GetFontFamilyName:       proc "system" (this: ^ITextFormat, fontFamilyName: [^]u16, nameSize: u32) -> win.HRESULT,
-	GetFontWeight:           proc "system" (this: ^ITextFormat) -> FONT_WEIGHT,
-	GetFontStyle:            proc "system" (this: ^ITextFormat) -> FONT_STYLE,
-	GetFontStretch:          proc "system" (this: ^ITextFormat) -> FONT_STRETCH,
-	GetFontSize:             proc "system" (this: ^ITextFormat) -> f32,
-	GetLocaleNameLength:     proc "system" (this: ^ITextFormat) -> u32,
-	GetLocaleName:           proc "system" (this: ^ITextFormat, localeName: [^]u16, nameSize: u32) -> win.HRESULT,
+	GetTextAlignment:        rawptr,
+	GetParagraphAlignment:   rawptr,
+	GetWordWrapping:         rawptr,
+	GetReadingDirection:     rawptr,
+	GetFlowDirection:        rawptr,
+	GetIncrementalTabStop:   rawptr,
+	GetTrimming:             rawptr,
+	GetLineSpacing:          rawptr,
+	GetFontCollection:       rawptr,
+	GetFontFamilyNameLength: rawptr,
+	GetFontFamilyName:       rawptr,
+	GetFontWeight:           rawptr,
+	GetFontStyle:            rawptr,
+	GetFontStretch:          rawptr,
+	GetFontSize:             rawptr,
+	GetLocaleNameLength:     rawptr,
+	GetLocaleName:           rawptr,
 }
 
 ITextLayout :: struct #raw_union {
@@ -1108,150 +668,42 @@ ITextLayout_VTable :: struct {
 	using ITextFormat_VTable: ITextFormat_VTable,
 	SetMaxWidth:              proc "system" (this: ^ITextLayout, maxWidth: f32) -> win.HRESULT,
 	SetMaxHeight:             proc "system" (this: ^ITextLayout, maxHeight: f32) -> win.HRESULT,
-	SetFontCollection:        proc "system" (
-		this: ^ITextLayout,
-		fontCollection: ^IFontCollection,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetFontFamilyName:        proc "system" (
-		this: ^ITextLayout,
-		fontFamilyName: win.wstring,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
+	SetFontCollection:        rawptr,
+	SetFontFamilyName:        rawptr,
 	SetFontWeight:            proc "system" (
 		this: ^ITextLayout,
 		fontWeight: FONT_WEIGHT,
 		textRange: TEXT_RANGE,
 	) -> win.HRESULT,
-	SetFontStyle:             proc "system" (
-		this: ^ITextLayout,
-		fontStyle: FONT_STYLE,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetFontStretch:           proc "system" (
-		this: ^ITextLayout,
-		fontStretch: FONT_STRETCH,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetFontSize:              proc "system" (this: ^ITextLayout, fontSize: f32, textRange: TEXT_RANGE) -> win.HRESULT,
-	SetUnderline:             proc "system" (
-		this: ^ITextLayout,
-		hasUnderline: win.BOOL,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetStrikethrough:         proc "system" (
-		this: ^ITextLayout,
-		hasStrikethrough: win.BOOL,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetDrawingEffect:         proc "system" (
-		this: ^ITextLayout,
-		drawingEffect: ^win.IUnknown,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	SetInlineObject:          proc "system" (
-		this: ^ITextLayout,
-		inlineObject: ^IInlineObject,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
+	SetFontStyle:             rawptr,
+	SetFontStretch:           rawptr,
+	SetFontSize:              rawptr,
+	SetUnderline:             rawptr,
+	SetStrikethrough:         rawptr,
+	SetDrawingEffect:         rawptr,
+	SetInlineObject:          rawptr,
 	SetTypography:            proc "system" (
 		this: ^ITextLayout,
 		typography: ^ITypography,
 		textRange: TEXT_RANGE,
 	) -> win.HRESULT,
-	SetLocaleName:            proc "system" (
-		this: ^ITextLayout,
-		localeName: win.wstring,
-		textRange: TEXT_RANGE,
-	) -> win.HRESULT,
-	GetMaxWidth:              proc "system" (this: ^ITextLayout) -> f32,
-	GetMaxHeight:             proc "system" (this: ^ITextLayout) -> f32,
-	GetFontCollection1:       proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontCollection: ^^IFontCollection,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontFamilyNameLength1: proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		nameLength: ^u32,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontFamilyName1:       proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontFamilyName: [^]u16,
-		nameSize: u32,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontWeight1:           proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontWeight: ^FONT_WEIGHT,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontStyle1:            proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontStyle: ^FONT_STYLE,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontStretch1:          proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontStretch: ^FONT_STRETCH,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetFontSize1:             proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		fontSize: ^f32,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetUnderline:             proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		hasUnderline: ^win.BOOL,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetStrikethrough:         proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		hasStrikethrough: ^win.BOOL,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetDrawingEffect:         proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		drawingEffect: ^^win.IUnknown,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetInlineObject:          proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		inlineObject: ^^IInlineObject,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetTypography:            proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		typography: ^^ITypography,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetLocaleNameLength1:     proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		nameLength: ^u32,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
-	GetLocaleName1:           proc "system" (
-		this: ^ITextLayout,
-		currentPosition: u32,
-		localeName: [^]u16,
-		nameSize: u32,
-		textRange: ^TEXT_RANGE,
-	) -> win.HRESULT,
+	SetLocaleName:            rawptr,
+	GetMaxWidth:              rawptr,
+	GetMaxHeight:             rawptr,
+	GetFontCollection1:       rawptr,
+	GetFontFamilyNameLength1: rawptr,
+	GetFontFamilyName1:       rawptr,
+	GetFontWeight1:           rawptr,
+	GetFontStyle1:            rawptr,
+	GetFontStretch1:          rawptr,
+	GetFontSize1:             rawptr,
+	GetUnderline:             rawptr,
+	GetStrikethrough:         rawptr,
+	GetDrawingEffect:         rawptr,
+	GetInlineObject:          rawptr,
+	GetTypography:            rawptr,
+	GetLocaleNameLength1:     rawptr,
+	GetLocaleName1:           rawptr,
 	Draw:                     proc "system" (
 		this: ^ITextLayout,
 		clientDrawingContext: rawptr,
@@ -1266,14 +718,14 @@ ITextLayout_VTable :: struct {
 		actualLineCount: ^u32,
 	) -> win.HRESULT,
 	GetMetrics:               proc "system" (this: ^ITextLayout, textMetrics: ^TEXT_METRICS) -> win.HRESULT,
-	GetOverhangMetrics:       proc "system" (this: ^ITextLayout, overhangs: ^OVERHANG_METRICS) -> win.HRESULT,
+	GetOverhangMetrics:       rawptr,
 	GetClusterMetrics:        proc "system" (
 		this: ^ITextLayout,
 		clusterMetrics: [^]CLUSTER_METRICS,
 		maxClusterCount: u32,
 		actualClusterCount: ^u32,
 	) -> win.HRESULT,
-	DetermineMinWidth:        proc "system" (this: ^ITextLayout, minWidth: ^f32) -> win.HRESULT,
+	DetermineMinWidth:        rawptr,
 	HitTestPoint:             proc "system" (
 		this: ^ITextLayout,
 		pointX: f32,
@@ -1376,20 +828,8 @@ ITypography :: struct #raw_union {
 ITypography_VTable :: struct {
 	using IUnknownVtbl:  win.IUnknownVtbl,
 	AddFontFeature:      proc "system" (this: ^ITypography, fontFeature: FONT_FEATURE) -> win.HRESULT,
-	GetFontFeatureCount: proc "system" (this: ^ITypography) -> u32,
-	GetFontFeature:      proc "system" (
-		this: ^ITypography,
-		fontFeatureIndex: u32,
-		fontFeature: ^FONT_FEATURE,
-	) -> win.HRESULT,
-}
-
-IGdiInterop :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IGdiInterop_VTable,
-}
-IGdiInterop_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
+	GetFontFeatureCount: rawptr,
+	GetFontFeature:      rawptr,
 }
 
 IInlineObject :: struct #raw_union {
@@ -1409,51 +849,6 @@ IInlineObject_VTable :: struct {
 		clientDrawingEffect: ^win.IUnknown,
 	) -> win.HRESULT,
 	GetMetrics:         proc "system" (this: ^IInlineObject, metrics: ^INLINE_OBJECT_METRICS) -> win.HRESULT,
-	GetOverhangMetrics: proc "system" (this: ^IInlineObject, overhangs: ^OVERHANG_METRICS) -> win.HRESULT,
-	GetBreakConditions: proc "system" (
-		this: ^IInlineObject,
-		breakConditionBefore: ^BREAK_CONDITION,
-		breakConditionAfter: ^BREAK_CONDITION,
-	) -> win.HRESULT,
-}
-
-ITextAnalyzer :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^ITextAnalyzer_VTable,
-}
-ITextAnalyzer_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
-INumberSubstitution :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^INumberSubstitution_VTable,
-}
-INumberSubstitution_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
-// TODO: the methods are missing from the vtable, so GetGlyphRunOutline would call past its end if we implement this; add them in ID2D1SimplifiedGeometrySink order (d2d1.h) first.
-IGeometrySink :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IGeometrySink_VTable,
-}
-IGeometrySink_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
-IFontFallback :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontFallback_VTable,
-}
-IFontFallback_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
-}
-
-IFontFallbackBuilder :: struct #raw_union {
-	#subtype IUnknown: win.IUnknown,
-	using Vtbl:        ^IFontFallbackBuilder_VTable,
-}
-IFontFallbackBuilder_VTable :: struct {
-	using IUnknownVtbl: win.IUnknownVtbl,
+	GetOverhangMetrics: rawptr,
+	GetBreakConditions: rawptr,
 }
