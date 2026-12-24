@@ -11,6 +11,8 @@ import sdl "vendor:sdl3"
 import gfx "veil:graphics"
 
 SKIPPED_FRAME_WAIT_MS :: 10
+// While idle, how often to draw anyway, for what sends no event: a shader edit, Ctrl-C, or a change nobody listed.
+IDLE_WAIT_MS :: 250
 
 main :: proc() {
 	when ODIN_DEBUG {
@@ -80,6 +82,11 @@ main :: proc() {
 	if dumping do app.show_stats = false
 	gfx.render_settings_from_env(&app.settings)
 
+	redraw: Redraw
+	redraw_request(&redraw, time.tick_now())
+	// These count frames, so they never wait.
+	draw_always := bench_move || engine.bench.enabled || engine.frame_dump.enabled
+
 	main_loop: for {
 		defer free_all(context.temp_allocator)
 
@@ -89,7 +96,17 @@ main :: proc() {
 
 		viewport := gfx.render_viewport(&engine)
 
+		// Drawing slows down when the picture stops changing. An event speeds it up again. Whatever else can change
+		// the picture has to be listed here, or it is only seen every IDLE_WAIT_MS.
+		if draw_always || app.settings.particles || movement_keys() != {} do redraw_request(&redraw, time.tick_now())
+		waited := redraw_settled(redraw, time.tick_now()) || (!draw_always && .MINIMIZED in sdl.GetWindowFlags(window))
+		if waited {
+			_ = sdl.WaitEventTimeout(nil, IDLE_WAIT_MS)
+			gfx.stats_pause(&engine)
+		}
+
 		for sdl.PollEvent(&ev) {
+			redraw_request(&redraw, time.tick_now())
 			#partial switch ev.type {
 			case .QUIT:
 				break main_loop
@@ -128,7 +145,11 @@ main :: proc() {
 			}
 		}
 
+		if !draw_always && .MINIMIZED in sdl.GetWindowFlags(window) do continue
+
 		now := time.now()
+		// What the event starts, such as a held key, starts now and not when the wait began.
+		if waited && redraw.frames == 0 do last_frame_time = now
 		delta_time := f32(time.duration_seconds(time.diff(last_frame_time, now)))
 		last_frame_time = now
 
@@ -151,6 +172,8 @@ main :: proc() {
 		}
 
 		// Nothing was drawn, so no present holds the loop back. Try again soon, or as soon as an event says why.
-		if !gfx.engine_render(&engine, &packet, width, height) do _ = sdl.WaitEventTimeout(nil, SKIPPED_FRAME_WAIT_MS)
+		drawn := gfx.engine_render(&engine, &packet, width, height)
+		redraw_frame(&redraw, drawn)
+		if !drawn do _ = sdl.WaitEventTimeout(nil, SKIPPED_FRAME_WAIT_MS)
 	}
 }

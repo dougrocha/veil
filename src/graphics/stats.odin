@@ -89,6 +89,11 @@ stats_track_heap :: proc(engine: ^Engine, tracker: ^mem.Tracking_Allocator) {
 	engine.stats.heap_prev = {tracker.total_allocation_count, tracker.total_memory_allocated}
 }
 
+// The time until the next frame is not a frame time: the app is waiting for something to draw.
+stats_pause :: proc(engine: ^Engine) {
+	engine.last_render = {}
+}
+
 stats_memory_sample :: proc(engine: ^Engine) {
 	m := &engine.stats.memory
 	if t := engine.stats.heap; t != nil {
