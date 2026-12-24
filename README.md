@@ -32,6 +32,7 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 
 ## Layout
 
+- `src/app/` - the app: `package main`, with the world, entities, input and test scenes
 - `src/graphics/backend/` - GPU API wrappers, with no engine or scene types
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
