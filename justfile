@@ -53,6 +53,14 @@ tags:
 prepare: gpu-types vma slang-glslang vendor-libs-check
     @mkdir -p build
 
+# Every check of the renderer, side by side. gpu-types-check comes first: prepare rewrites stale GPU types, which
+# would hide them from it, and nothing may read them while they change.
+renderer: gpu-types-check prepare renderer-parts
+
+[parallel]
+[private]
+renderer-parts: vet matrix-index-check backend-imports-check shaders-check test frame-checks
+
 # Regenerate shaders/types.slang and the layout asserts from the @(shader_shared) declarations.
 # Runs every build: the tool only rewrites files whose contents change.
 gpu-types: gpu-types-tool

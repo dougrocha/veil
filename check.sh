@@ -38,7 +38,7 @@ ui_core() {
 }
 
 renderer() {
-    just vet matrix-index-check backend-imports-check shaders-check test frame-checks
+    just renderer
 }
 
 wayland() {
