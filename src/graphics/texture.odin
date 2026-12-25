@@ -3,6 +3,7 @@ package graphics
 import "core:log"
 import "core:math"
 import "core:mem/virtual"
+import "core:path/filepath"
 import "core:strings"
 
 import "backend"
@@ -316,14 +317,15 @@ texture_load_default :: #force_inline proc(engine: ^Engine, which: DefaultTextur
 texture_load_from_file :: proc(engine: ^Engine, path: string, is_srgb: bool = true) -> TextureHandle {
 	ts := &engine.texture_system
 	cache := TextureCache.Srgb if is_srgb else TextureCache.Linear
-	if handle, done := texture_cache_check(ts, cache, path, ts.defaults[.White]); done do return handle
+	key := texture_path_key(path)
+	if handle, done := texture_cache_check(ts, cache, key, ts.defaults[.White]); done do return handle
 
 	img, ok := decode_rgba8_file(path)
 	if !ok do return ts.defaults[.White]
 	defer stbi.image_free(img.pixels)
 
 	log.debugf("Loading texture: %s (%dx%d)", path, img.width, img.height)
-	return texture_register_rgba8(engine, cache, path, img, is_srgb)
+	return texture_register_rgba8(engine, cache, key, img, is_srgb)
 }
 
 texture_load_from_memory :: proc(engine: ^Engine, name: string, data: []byte, is_srgb: bool = true) -> TextureHandle {
@@ -337,6 +339,12 @@ texture_load_from_memory :: proc(engine: ^Engine, name: string, data: []byte, is
 
 	log.debugf("Loading texture from memory: %s (%dx%d)", name, img.width, img.height)
 	return texture_register_rgba8(engine, cache, name, img, is_srgb)
+}
+
+// One key per file, however its path is written: on Windows a glTF's textures arrive with backslashes.
+texture_path_key :: proc(path: string) -> string {
+	key, err := filepath.clean(path, context.temp_allocator)
+	return path if err != nil else key
 }
 
 @(private = "file")
@@ -448,7 +456,8 @@ texture_upload :: proc(
 
 texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	ts := &engine.texture_system
-	if handle, done := texture_cache_check(ts, .Cube, path, ts.defaults[.Black_Cube]); done do return handle
+	key := texture_path_key(path)
+	if handle, done := texture_cache_check(ts, .Cube, key, ts.defaults[.Black_Cube]); done do return handle
 
 	img, ok := decode_rgba8_file(path)
 	if !ok do return ts.defaults[.Black_Cube]
@@ -487,7 +496,7 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	}
 
 	t := cubemap_upload(&engine.vk_ctx, staging, face_w)
-	return texture_register(engine, .Cube, path, t)
+	return texture_register(engine, .Cube, key, t)
 }
 
 @(private = "file")
