@@ -66,6 +66,7 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	app_id := strings.clone_to_cstring(filepath.base(os.args[0]), context.temp_allocator)
 	xdg.toplevel_set_app_id(w.toplevel, app_id)
 	xdg.toplevel_set_min_size(w.toplevel, desc.min_size.x, desc.min_size.y)
+	wl.surface_commit(w.surface)
 	if !window_await_configure(w) {
 		window_destroy(w)
 		return nil
@@ -87,10 +88,9 @@ window_new :: proc(p: ^Platform) -> ^Window {
 	return w
 }
 
-// Commits the role and waits for the compositor's first answer to it. False when the connection is gone.
+// Waits for the compositor's first answer to the role. False when the connection is gone.
 @(private)
 window_await_configure :: proc(w: ^Window) -> bool {
-	wl.surface_commit(w.surface)
 	append(&w.platform.windows, w)
 	for !w.configured && !w.closed {
 		if wl.display_dispatch(w.platform.display) < 0 do return false
