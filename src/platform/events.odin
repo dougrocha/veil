@@ -24,8 +24,7 @@ event_queue_destroy :: proc(q: ^Event_Queue) {
 	virtual.arena_destroy(&q.text_arena)
 }
 
-// Frees the events and their strings together, so no event can outlive its text. Both are zeroed, which
-// the arena does itself: they can hold a typed password.
+// Frees the events and their strings together, so no event can outlive its text.
 @(private)
 event_queue_clear :: proc(q: ^Event_Queue) {
 	mem.zero_explicit(raw_data(q.events), len(q.events) * size_of(input.Event))

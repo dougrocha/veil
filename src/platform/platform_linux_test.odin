@@ -574,7 +574,6 @@ lone_lock :: proc(l: ^Lone_Window, locked: bool) -> (lock_id: u32) {
 	return wl.proxy_get_id((^wl.proxy)(l.system.lock))
 }
 
-// The wrong one of the two is a protocol error.
 @(test)
 a_finished_lock_is_given_up_with_the_request_for_its_state :: proc(t: ^testing.T) {
 	for locked in ([]bool{false, true}) {

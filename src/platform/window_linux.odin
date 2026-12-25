@@ -28,9 +28,9 @@ Window :: struct {
 	xdg_surface:        ^xdg.surface, // nil, as is toplevel, on a layer surface
 	toplevel:           ^xdg.toplevel,
 	layer:              ^wlr.layer_surface_v1, // nil on a normal window
-	lock_surface:       ^ext.session_lock_surface_v1, // nil on a normal window
-	lock_output:        u32, // the Output.id a lock window was made for
-	lock_serial:        Maybe(u32), // of the last configure, until a present acknowledges it
+	lock_surface:       ^ext.session_lock_surface_v1,
+	lock_output:        u32,
+	lock_serial:        Maybe(u32),
 	closed:             bool, // the compositor is done with the surface: presenting to it can block for good
 	frame:              ^wl.callback, // asked for and not answered
 	waiting:            bool, // a present has committed the request
@@ -92,7 +92,6 @@ window_new :: proc(p: ^Platform) -> ^Window {
 	return w
 }
 
-// Waits for the compositor's first answer to the role. False when the connection is gone.
 @(private)
 window_await_configure :: proc(w: ^Window) -> bool {
 	append(&w.platform.windows, w)
