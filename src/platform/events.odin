@@ -48,7 +48,17 @@ event_push :: proc(q: ^Event_Queue, event: input.Event) {
 			}
 		}
 	}
+	if len(q.events) == cap(q.events) do event_queue_grow(q)
 	append(&q.events, event)
+}
+
+@(private = "file")
+event_queue_grow :: proc(q: ^Event_Queue) {
+	old := q.events
+	q.events = make([dynamic]input.Event, len(old), 2 * cap(old), old.allocator)
+	copy(q.events[:], old[:])
+	mem.zero_explicit(raw_data(old), len(old) * size_of(input.Event))
+	delete(old)
 }
 
 @(private)
