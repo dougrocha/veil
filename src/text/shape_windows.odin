@@ -129,7 +129,12 @@ dwrite_shaper_destroy :: proc(s: ^DWrite_Shaper) {
 }
 
 dwrite_shaper :: proc(s: ^DWrite_Shaper) -> Shaper {
-	return Shaper{data = s, shape = dwrite_shape_proc, destroy = dwrite_shaper_destroy_proc}
+	return Shaper {
+		data = s,
+		shape = dwrite_shape_proc,
+		destroy = dwrite_shaper_destroy_proc,
+		lines_apart = true,
+	}
 }
 
 dwrite_system_init :: proc(
