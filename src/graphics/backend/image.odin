@@ -1,5 +1,6 @@
 package backend
 
+import "core:fmt"
 import "core:log"
 import "core:mem"
 
@@ -128,6 +129,8 @@ image_create :: proc(ctx: ^Context, desc: ImageDesc) -> Image {
 			nil,
 		),
 	)
+
+	if mem_on do mem_note(ctx, "img", fmt.tprintf("%dx%d mips%d layers%d s%d %v", desc.extent.width, desc.extent.height, desc.mip_levels, desc.array_layers, desc.samples, desc.format), slot.alloc)
 
 	// Transfer-only images (e.g. readback staging) can't have views.
 	VIEW_USAGE :: ImageUsageFlags{.Sampled, .Storage, .ColorAttachment, .DepthStencilAttachment}

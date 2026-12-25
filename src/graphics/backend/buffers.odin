@@ -131,6 +131,7 @@ buffer_create :: proc(
 		),
 	)
 	slot.mapped = alloc_info.mapped_data
+	if mem_on do mem_note(ctx, "buf", fmt.tprintf("%v x%d %v %v", typeid_of(T), count, usage, memory), slot.alloc)
 
 	if usage & ADDRESS_USAGE != {} {
 		addr_info := vk.BufferDeviceAddressInfo {
@@ -258,7 +259,7 @@ buffer_read :: proc(ctx: ^Context, buf: Buffer($T), out: []T, first := 0, loc :=
 
 buffer_upload :: proc(ctx: ^Context, data: []$T, usage: BufferUsageFlags) -> Buffer(T) {
 	staging := buffer_create(T, ctx, len(data), {.Transfer_Src}, .Upload)
-	defer buffer_destroy(ctx, staging)
+	defer buffer_destroy_now(ctx, staging)
 	buffer_write(ctx, staging, data)
 
 	dest := buffer_create(T, ctx, len(data), usage + {.Transfer_Dst}, .Gpu)
@@ -283,7 +284,7 @@ buffer_upload_range :: proc(ctx: ^Context, buf: Buffer($T), data: []T, first: in
 		loc = loc,
 	)
 	staging := buffer_create(T, ctx, len(data), {.Transfer_Src}, .Upload)
-	defer buffer_destroy(ctx, staging)
+	defer buffer_destroy_now(ctx, staging)
 	buffer_write(ctx, staging, data)
 
 	cmd := immediate_submit(ctx)

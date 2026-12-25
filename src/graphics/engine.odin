@@ -6,6 +6,7 @@ import "core:time"
 
 import sdl "vendor:sdl3"
 
+import "../shaderc"
 import "backend"
 
 Engine :: struct {
@@ -67,9 +68,25 @@ engine_create :: proc(
 	bench_init(engine)
 	debug_env_init(engine)
 
+	backend.mem_init()
+	backend.mem_probe(nil, "start")
 	device_create(engine, window) or_return
+	backend.mem_probe(&engine.vk_ctx, "device")
 	assets_create(engine) or_return
 	renderer_create(engine, width, height) or_return
+	if backend.fix_slang {
+		for _ in 0 ..< 5 {
+			t := time.tick_now()
+			shaderc.compiler_destroy(&engine.shader_system.compiler)
+			released := tick_ms(t)
+			backend.mem_probe(&engine.vk_ctx, "slang released")
+			t = time.tick_now()
+			shaderc.compiler_init(&engine.shader_system.compiler)
+			log.infof("SLANG release %.1f ms, create %.1f ms", released, tick_ms(t))
+		}
+		shaderc.compiler_destroy(&engine.shader_system.compiler)
+		backend.mem_probe(&engine.vk_ctx, "slang released last")
+	}
 
 	return true
 }
@@ -106,9 +123,11 @@ assets_create :: proc(engine: ^Engine) -> bool {
 	max_bindless_textures := min(MAX_TEXTURES, limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2)
 
 	shader_system_create(engine, max_bindless_textures) or_return
+	backend.mem_probe(&engine.vk_ctx, "slang session")
 	texture_system_create(engine, {max_textures_count = max_bindless_textures - 1})
 	material_system_create(engine, {max_material_count = MAX_MATERIALS})
 	model_system_create(engine)
+	backend.mem_probe(&engine.vk_ctx, "tex/mat/model systems")
 	return true
 }
 
@@ -123,14 +142,19 @@ assets_destroy :: proc(engine: ^Engine) {
 @(private = "file")
 renderer_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 	shadows_create(&engine.vk_ctx, &engine.shadows)
+	backend.mem_probe(&engine.vk_ctx, "shadow atlases")
 	render_targets_create(engine, width, height) or_return
+	backend.mem_probe(&engine.vk_ctx, "render targets")
 	frame_data_create(engine)
+	backend.mem_probe(&engine.vk_ctx, "frame data")
 	draw_history_create(&engine.prev_draws)
 	gpu_profiler_create(engine)
 
 	pipelines_create(engine) or_return
+	backend.mem_probe(&engine.vk_ctx, "pipelines")
 	line_renderer_create(engine) or_return
 	ui_renderer_create(engine)
+	backend.mem_probe(&engine.vk_ctx, "renderer ready")
 	return true
 }
 
@@ -163,6 +187,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	if !ok do return false
 
 	engine.frame_count += 1
+	if backend.fix_shadow do shadows_fit(&engine.vk_ctx, &engine.shadows, packet.lights)
 	gpu_profiler_collect(engine)
 	gpu_cull_collect(engine)
 	wait_ms := tick_ms(wait_start)

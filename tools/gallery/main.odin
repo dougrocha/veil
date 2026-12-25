@@ -7,6 +7,7 @@ import "core:os"
 import "core:strings"
 import win "core:sys/windows"
 
+import backend "veil:graphics/backend"
 import "veil:platform"
 import "veil:uitest"
 
@@ -92,13 +93,61 @@ args_read :: proc(words: []string) -> (args: Run_Args, ok: bool) {
 open_gallery :: proc() -> int {
 	h := new(Host)
 	context.logger = validation_logger()
+	backend.mem_init()
+	backend.mem_probe(nil, "start")
 	if !platform.init(&h.system) do return 2
 	h.look = platform.look(&h.system)
 	if !host_init(h, "veil gallery", .Lcd if h.look.cleartype else .Grayscale, shell_view) do return 2
+	backend.mem_probe(&h.gpu, "host ready")
 	shell_prepare(h)
 	h.gamma_auto = true
 	h.c.clipboard = window_clipboard(h)
 	if !window_open(h, "veil gallery", SHELL_SIZE, SHELL_MIN_SIZE) do return 2
+	if backend.mem_on {
+		pump :: proc(h: ^Host, n: int) {
+			for _ in 0 ..< n {
+				h.dirty = true
+				platform.pump(&h.system)
+				host_frame(h, nil)
+				free_all(context.temp_allocator)
+			}
+		}
+		report :: proc(h: ^Host, label: string) {
+			backend.mem_probe(&h.gpu, label)
+			fmt.eprintfln("  caches: layouts %d (%d KB) glyph slots %d pages %d evict %d states %d store %d channels %d layers %d", len(h.fonts.layouts), h.fonts.layout_bytes / 1024, len(h.fonts.atlas.slots), len(h.fonts.atlas.pages), h.fonts.atlas.evictions, len(h.c.states), len(h.c.store), len(h.c.channels), len(h.c.layers))
+		}
+		pump(h, 5)
+		report(h, "first frames")
+		for page in pages[:page_count] {
+			shell_open_page(page.name)
+			pump(h, 10)
+		}
+		report(h, "every page once")
+		for round in 1 ..= 1 {
+			for page in pages[:page_count] {
+				shell_open_page(page.name)
+				pump(h, 5)
+			}
+			if round % 5 == 0 do report(h, fmt.tprintf("tour %d", round))
+		}
+		for i in 0 ..< 1 {
+			h.zoom = 1 + f32(i) * 0.05
+			for page in pages[:page_count] {
+				shell_open_page(page.name)
+				pump(h, 1)
+			}
+			if i % 15 == 14 do report(h, fmt.tprintf("zoom steps %d", i + 1))
+		}
+		h.zoom = 0
+		for i in 0 ..< 200 {
+			win.SetWindowPos(win.HWND(h.window.hwnd), nil, 0, 0, i32(700 + (i * 37) % 900), i32(450 + (i * 23) % 500), win.SWP_NOMOVE | win.SWP_NOZORDER | win.SWP_NOACTIVATE)
+			window_take_events(h)
+			pump(h, 1)
+			if i % 20 == 19 do report(h, fmt.tprintf("resize %d", i + 1))
+		}
+		host_destroy(h)
+		return 0
+	}
 	host_run(h)
 	host_destroy(h)
 	return 0

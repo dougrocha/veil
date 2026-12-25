@@ -49,10 +49,32 @@ shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 			SHADOW_DEPTH_FORMAT,
 		)
 	}
-	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, MAX_POINT_SHADOW_LIGHTS * 6, cube = true)
+	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, MAX_POINT_SHADOW_LIGHTS * 6, cube = true) if !backend.fix_shadow else shadow_atlas_create(ctx, 1, 6, cube = true)
 	backend.bindless_write_fixed(ctx, .Depth_Cube_Array, shadows.point_atlas.image, shadows.point_atlas.sampler)
-	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, MAX_SHADOW_2D_SLOTS, cube = false)
+	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, MAX_SHADOW_2D_SLOTS, cube = false) if !backend.fix_shadow else shadow_atlas_create(ctx, 1, 2, cube = false)
 	backend.bindless_write_fixed(ctx, .Depth_2D_Array, shadows.atlas_2d.image, shadows.atlas_2d.sampler)
+}
+
+// Grows an atlas to the layers this frame's lights use. Growing drops the cached maps, so they render again.
+shadows_fit :: proc(ctx: ^backend.Context, shadows: ^Shadows, lights: ^LightData) {
+	dirs := min(int(lights.directional_light_count), MAX_DIRECTIONAL_LIGHTS)
+	spots := min(int(lights.spot_light_count), MAX_SPOT_LIGHTS)
+	points := min(int(lights.point_light_count), MAX_POINT_SHADOW_LIGHTS)
+	need_2d := u32(SPOT_SHADOW_SLOT_BASE + spots if spots > 0 else dirs * SHADOW_MAP_CASCADE_COUNT)
+	need_cube := u32(points * 6)
+	fit :: proc(ctx: ^backend.Context, shadows: ^Shadows, atlas: ^ShadowAtlas, fixed: backend.BindlessFixed, size, need, cap: u32, cube: bool) {
+		desc := backend.image_desc(ctx, atlas.image)
+		have := desc.array_layers if desc.extent.width == size else 0
+		if need <= have do return
+		layers := min(max(need, have * 2), cap)
+		backend.device_wait_idle(ctx)
+		shadow_atlas_destroy(ctx, atlas)
+		atlas^ = shadow_atlas_create(ctx, size, layers, cube)
+		backend.bindless_write_fixed(ctx, fixed, atlas.image, atlas.sampler)
+		shadow_cache_invalidate(&shadows.cache)
+	}
+	fit(ctx, shadows, &shadows.atlas_2d, .Depth_2D_Array, SHADOW_MAP_SIZE, need_2d, MAX_SHADOW_2D_SLOTS, false)
+	fit(ctx, shadows, &shadows.point_atlas, .Depth_Cube_Array, POINT_SHADOW_MAP_SIZE, need_cube, MAX_POINT_SHADOW_LIGHTS * 6, true)
 }
 
 shadows_destroy :: proc(ctx: ^backend.Context, shadows: ^Shadows) {

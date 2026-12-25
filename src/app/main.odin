@@ -9,6 +9,7 @@ import "core:time"
 import sdl "vendor:sdl3"
 
 import gfx "veil:graphics"
+import backend "veil:graphics/backend"
 
 main :: proc() {
 	when ODIN_DEBUG {
@@ -68,6 +69,8 @@ main :: proc() {
 	_, bench_move := os.lookup_env("VEIL_BENCH_MOVE", context.temp_allocator)
 
 	load_scene_from_env(&engine, &world)
+	backend.mem_probe(&engine.vk_ctx, "scene loaded")
+	mem_frame := 0
 	if !entity_alive(&world, world.active_camera) {
 		world.active_camera = entity_spawn_camera(&world, gfx.camera_create())
 	}
@@ -146,5 +149,8 @@ main :: proc() {
 		}
 
 		gfx.engine_render(&engine, &packet, width, height)
+		mem_frame += 1
+		if backend.mem_on && (mem_frame == 1 || mem_frame == 10 || mem_frame == 100 || mem_frame % 2000 == 0) do backend.mem_probe(&engine.vk_ctx, fmt.tprintf("frame %d", mem_frame))
+		mem_stress(&engine, window, mem_frame)
 	}
 }

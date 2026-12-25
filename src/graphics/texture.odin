@@ -292,7 +292,7 @@ texture_create_builtin :: proc(engine: ^Engine) {
 
 	{
 		staging := backend.buffer_create([4]u8, &engine.vk_ctx, 6, {.Transfer_Src}, .Upload)
-		defer backend.buffer_destroy(&engine.vk_ctx, staging)
+		defer backend.buffer_destroy_now(&engine.vk_ctx, staging)
 		{
 			texels := backend.buffer_map_write(&engine.vk_ctx, staging, 0, 6)
 			for &texel in texels do texel = {0, 0, 0, 0xFF}
@@ -315,6 +315,8 @@ texture_load_default :: #force_inline proc(engine: ^Engine, which: DefaultTextur
 
 texture_load_from_file :: proc(engine: ^Engine, path: string, is_srgb: bool = true) -> TextureHandle {
 	ts := &engine.texture_system
+	path := path
+	if backend.fix_dedupe do path, _ = strings.replace_all(path, "\\", "/", context.temp_allocator)
 	cache := TextureCache.Srgb if is_srgb else TextureCache.Linear
 	if handle, done := texture_cache_check(ts, cache, path, ts.defaults[.White]); done do return handle
 
@@ -422,7 +424,7 @@ texture_upload :: proc(
 	image_size := w * h * u32(texture.channel_count)
 
 	staging := backend.buffer_create(u8, ctx, int(image_size), {.Transfer_Src}, .Upload)
-	defer backend.buffer_destroy(ctx, staging)
+	defer backend.buffer_destroy_now(ctx, staging)
 	backend.buffer_write(ctx, staging, ([^]u8)(pixels)[:image_size])
 
 	mip_levels := u32(math.floor(math.log2(f32(max(w, h)))) + 1)
@@ -470,7 +472,7 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	face_positions := [6][2]u32{{2, 1}, {0, 1}, {1, 0}, {1, 2}, {1, 1}, {3, 1}}
 
 	staging := backend.buffer_create(u8, &engine.vk_ctx, int(face_size * 6), {.Transfer_Src}, .Upload)
-	defer backend.buffer_destroy(&engine.vk_ctx, staging)
+	defer backend.buffer_destroy_now(&engine.vk_ctx, staging)
 
 	src := ([^]u8)(pixels)
 	{

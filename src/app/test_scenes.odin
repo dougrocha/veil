@@ -627,6 +627,7 @@ load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
 		load_transparency_test(engine, world)
 	case "shadow":
 		load_shadow_test(engine, world)
+	case "empty":
 	case "cornell":
 		load_cornell_box(engine, world)
 	case "cull_32k":

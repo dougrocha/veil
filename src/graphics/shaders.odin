@@ -78,6 +78,7 @@ shader_load :: proc(
 	ok: bool,
 ) {
 	ss := &self.shader_system
+	if ss.compiler.global_session == nil do shaderc.compiler_init(&ss.compiler) or_return
 	entry_names := make([]string, len(entry_points), context.temp_allocator)
 	for entry, i in entry_points do entry_names[i] = entry.name
 	code := shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return

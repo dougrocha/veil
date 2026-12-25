@@ -76,6 +76,7 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	frame_sync_create(ctx)
 
 	ctx.msaa_samples = vk_get_max_usable_sample_count(ctx)
+	if fix_msaa do ctx.msaa_samples = min(ctx.msaa_samples, 4)
 	properties := vk_get_physical_device_properties(ctx)
 	ctx.max_draw_indirect_count = properties.limits.maxDrawIndirectCount
 	// MoltenVK supports far less than a desktop GPU, so bindless array sizes must be
