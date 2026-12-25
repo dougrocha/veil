@@ -6,6 +6,7 @@ import "core:path/filepath"
 import "core:strings"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/ext"
 import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
@@ -27,7 +28,10 @@ Window :: struct {
 	xdg_surface:        ^xdg.surface, // nil, as is toplevel, on a layer surface
 	toplevel:           ^xdg.toplevel,
 	layer:              ^wlr.layer_surface_v1, // nil on a normal window
-	closed:             bool, // the compositor is done with the layer surface: presenting to it can block for good
+	lock_surface:       ^ext.session_lock_surface_v1,
+	lock_output:        u32,
+	unacked_serial:     Maybe(u32),
+	closed:             bool, // the compositor is done with the surface: presenting to it can block for good
 	frame:              ^wl.callback, // asked for and not answered
 	waiting:            bool, // a present has committed the request
 	configured:         bool,
@@ -112,6 +116,7 @@ window_destroy :: proc(w: ^Window) {
 	if w.toplevel != nil do xdg.toplevel_destroy(w.toplevel)
 	if w.xdg_surface != nil do xdg.surface_destroy(w.xdg_surface)
 	if w.layer != nil do wlr.layer_surface_v1_destroy(w.layer)
+	if w.lock_surface != nil do ext.session_lock_surface_v1_destroy(w.lock_surface)
 	window_scale_destroy(w)
 	wl.surface_destroy(w.surface)
 	wl.display_flush(p.display)
@@ -134,7 +139,7 @@ window_show :: proc(w: ^Window, activate: bool) {
 // False from a present until the compositor asks for the next frame. A second frame before that
 // blocks in vkAcquireNextImageKHR for as long as the window is hidden.
 window_can_draw :: proc(w: ^Window) -> bool {
-	return w.visible && !w.waiting && !w.closed
+	return w.configured && w.visible && !w.waiting && !w.closed
 }
 
 // A present that failed leaves its request on the surface for the next one.

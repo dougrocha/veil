@@ -44,7 +44,7 @@ renderer() {
 
 wayland() {
     # Builds the tools, which compile every binding and the window layer, but doesn't run them: that needs a compositor.
-    just wayland-globals-build probe-wayland-build
+    just wayland-globals-build probe-wayland-build session-lock-build
 }
 
 # Type-checks what Windows builds, so a shared change that breaks it fails here too.
@@ -78,7 +78,7 @@ files_now() {
 # A pass must not outlive what a build reads from outside the commit: Odin, and the bindings generated from the
 # system's Wayland protocol files.
 toolchain() {
-    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr}/*.odin}; }
+    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr,ext}/*.odin}; }
 }
 
 pass_for() {
