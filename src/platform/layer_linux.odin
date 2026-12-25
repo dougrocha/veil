@@ -59,7 +59,7 @@ window_create_overlay :: proc(p: ^Platform, output: u32, namespace: string) -> (
 	return w, .None
 }
 
-@(private = "file")
+@(private)
 output_find :: proc(p: ^Platform, id: u32) -> ^Output {
 	for o in p.outputs {
 		if o.id == id do return o
