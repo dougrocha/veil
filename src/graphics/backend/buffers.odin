@@ -75,9 +75,11 @@ buffer_memory_to_vma :: proc(memory: BufferMemory) -> vma.Allocation_Create_Flag
 	switch memory {
 	case .Gpu:
 		return {}
-	case .Upload:
+	case .Upload, .Shared:
+		// Prefers video memory for a buffer the GPU reads in place. The CPU must only write it, front to back:
+		// reading this memory is very slow.
 		return {.Mapped, .Host_Access_Sequential_Write}
-	case .Shared, .Readback:
+	case .Readback:
 		return {.Mapped, .Host_Access_Random}
 	}
 	return {}
@@ -242,6 +244,7 @@ buffer_copy_compute_readback :: proc(ctx: ^Context, src: Buffer($T), dst: Buffer
 }
 
 buffer_read :: proc(ctx: ^Context, buf: Buffer($T), out: []T, first := 0, loc := #caller_location) {
+	assert(buffer_desc(ctx, buf).memory == .Readback, "buffer_read: only .Readback memory is fast to read", loc)
 	src := buffer_mapped_range(ctx, buf, first, len(out), "buffer_read", loc)
 	vk_check(
 		vma.invalidate_allocation(
