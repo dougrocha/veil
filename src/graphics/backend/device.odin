@@ -9,6 +9,7 @@ import "core:strings"
 
 import vma "shared:odin-vma"
 import vk "vendor:vulkan"
+import "core:os"
 
 VALIDATION_LAYER_NAME :: "VK_LAYER_KHRONOS_validation"
 
@@ -158,6 +159,8 @@ instance_create :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
 	extensions := make([dynamic]cstring, context.temp_allocator)
 	append(&extensions, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
 	append(&extensions, ..desc.extensions)
+	lat_scale = os.get_env("VEIL_SCALE", context.temp_allocator) != ""
+	if lat_scale do append(&extensions, "VK_KHR_get_surface_capabilities2", vk.EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
 
 	instance_flags: vk.InstanceCreateFlags
 	when ODIN_OS == .Darwin {
@@ -397,6 +400,21 @@ logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 
 	device_extensions := make([dynamic]cstring, context.temp_allocator)
 	if ctx.presentable do append(&device_extensions, vk.KHR_SWAPCHAIN_EXTENSION_NAME)
+
+	pw := vk.PhysicalDevicePresentWaitFeaturesKHR{sType = .PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR, presentWait = true}
+	pid := vk.PhysicalDevicePresentIdFeaturesKHR{sType = .PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR, pNext = &pw, presentId = true}
+	lat_on = os.get_env("VEIL_PROBE", context.temp_allocator) == "latency"
+	lat_wait = os.get_env("VEIL_PROBE_FIX", context.temp_allocator) != ""
+	sm := vk.PhysicalDeviceSwapchainMaintenance1FeaturesKHR{sType = .PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR, swapchainMaintenance1 = true}
+	lat_no_old = os.get_env("VEIL_NO_OLD", context.temp_allocator) != ""
+	if lat_scale {
+		enabled_features_13.pNext = &sm
+		append(&device_extensions, vk.EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)
+	}
+	if lat_on {
+		enabled_features_13.pNext = &pid
+		append(&device_extensions, vk.KHR_PRESENT_ID_EXTENSION_NAME, vk.KHR_PRESENT_WAIT_EXTENSION_NAME)
+	}
 
 	switch profile {
 	case .Engine:

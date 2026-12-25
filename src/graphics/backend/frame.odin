@@ -1,10 +1,19 @@
 package backend
 
+import "core:time"
+
 frame_begin :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) -> (cmd: CommandBuffer, ok: bool) {
 	if width == 0 || height == 0 do return {}, false
 
 	frame_wait_before_render(ctx)
-	if swapchain.require_recreate || swapchain.requested != {width, height} {
+	if lat_last_size != {width, height} {
+		lat_last_size = {width, height}
+		lat_changed = time.tick_now()
+	}
+	settled := time.duration_milliseconds(time.tick_since(lat_changed)) > 100
+	if lat_scale && !settled && swapchain.requested != {width, height} {
+		suppressed += 1
+	} else if swapchain.require_recreate || swapchain.requested != {width, height} {
 		swapchain_recreate(ctx, swapchain, width, height)
 	}
 	frame_sync := current_frame_sync(ctx)

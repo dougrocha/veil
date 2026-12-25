@@ -3,6 +3,7 @@ package backend
 import "core:log"
 
 import vk "vendor:vulkan"
+import "core:time"
 
 Swapchain :: struct {
 	handle:              vk.SwapchainKHR,
@@ -64,6 +65,8 @@ swapchain_create :: proc(ctx: ^Context, surface: Surface, desc: SwapchainDesc) -
 }
 
 swapchain_recreate :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) {
+	t0 := time.tick_now()
+	defer append(&t_recreate, time.duration_milliseconds(time.tick_since(t0)))
 	old := swapchain^
 	swapchain_build(ctx, swapchain, width, height, old.handle)
 	release_deferred(ctx, swapchain_retire(ctx, &old))
@@ -118,9 +121,11 @@ swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32
 	swapchain.current_image_index = 0
 	present_mode := swapchain.present_mode
 
+	tq := time.tick_now()
 	surface_caps: vk.SurfaceCapabilitiesKHR
 	vk_check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical_device, swapchain.surface.handle, &surface_caps))
 
+	append(&t_caps, time.duration_milliseconds(time.tick_since(tq)))
 	// A defined currentExtent must be used as-is; 0xFFFFFFFF means the surface takes our size.
 	if surface_caps.currentExtent.width != max(u32) {
 		swapchain.extent = {surface_caps.currentExtent.width, surface_caps.currentExtent.height}
@@ -160,7 +165,12 @@ swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32
 		clipped          = true,
 		oldSwapchain     = old_handle,
 	}
+	scaling := vk.SwapchainPresentScalingCreateInfoKHR{sType = .SWAPCHAIN_PRESENT_SCALING_CREATE_INFO_KHR, scalingBehavior = {.STRETCH}}
+	if lat_scale do create_info.pNext = &scaling
+	tc := time.tick_now()
+	if lat_no_old do create_info.oldSwapchain = 0
 	vk_check(vk.CreateSwapchainKHR(ctx.device, &create_info, nil, &swapchain.handle))
+	append(&t_create, time.duration_milliseconds(time.tick_since(tc)))
 
 	image_count: u32 = 0
 	vk.GetSwapchainImagesKHR(ctx.device, swapchain.handle, &image_count, nil)
@@ -319,7 +329,12 @@ queue_present_frame :: proc(ctx: ^Context, swapchain: ^Swapchain) -> PresentFram
 	handle := swapchain.handle
 	idx := swapchain.current_image_index
 
+	lat_id += 1
+	pid := vk.PresentIdKHR{sType = .PRESENT_ID_KHR, swapchainCount = 1, pPresentIds = &lat_id}
+	lat_q[lat_id % 64] = lat_poll
+	defer sync_atomic_store(&lat_last, lat_id)
 	present_info := vk.PresentInfoKHR {
+		pNext              = &pid if lat_on else nil,
 		sType              = .PRESENT_INFO_KHR,
 		waitSemaphoreCount = 1,
 		pWaitSemaphores    = &sem,

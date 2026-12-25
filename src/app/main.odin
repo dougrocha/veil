@@ -9,8 +9,15 @@ import "core:time"
 import sdl "vendor:sdl3"
 
 import gfx "veil:graphics"
+import backend "veil:graphics/backend"
+
+g_engine: ^gfx.Engine
+g_world: ^World
+g_app: ^App
+g_window: ^sdl.Window
 
 main :: proc() {
+	if modal_parent() do return
 	when ODIN_DEBUG {
 		heap_tracker: mem.Tracking_Allocator
 		mem.tracking_allocator_init(&heap_tracker, context.allocator)
@@ -42,7 +49,7 @@ main :: proc() {
 	window_flags := sdl.WindowFlags{.VULKAN, .RESIZABLE}
 	if _, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator); dumping do window_flags -= {.RESIZABLE}
 
-	window = sdl.CreateWindow("veil", i32(width), i32(height), window_flags)
+	window = probe_window_create(window_flags)
 	if window == nil {
 		log.errorf("Failed to create window: %s", sdl.GetError())
 		return
@@ -75,6 +82,25 @@ main :: proc() {
 	app := app_create()
 	gfx.render_settings_from_env(&app.settings)
 
+	g_engine, g_world, g_app, g_window = &engine, &world, &app, window
+	probe_ctx := context
+	if probe.mode == "modal" && probe.fix {
+		modal_draw = proc() {
+			w, h: i32
+			sdl.GetWindowSizeInPixels(g_window, &w, &h)
+			world_update(g_world, 0)
+			packet := world_extract(g_world)
+			overlay := gfx.overlay_make()
+			packet.settings = g_app.settings
+			packet.overlay = &overlay
+			t := time.tick_now()
+			gfx.engine_render(g_engine, &packet, u32(w), u32(h))
+			append(&probe.samples, time.duration_milliseconds(time.tick_since(t)))
+			probe_drawn()
+		}
+		_ = sdl.AddEventWatch(modal_watch, &probe_ctx)
+	}
+
 	main_loop: for {
 		defer free_all(context.temp_allocator)
 
@@ -83,6 +109,26 @@ main :: proc() {
 		active_cam := &entity_get(&world, world.active_camera).camera
 
 		viewport := gfx.render_viewport(&engine)
+		if probe_step(&engine) do break main_loop
+		if probe.fix {
+			// Crude render-on-demand: nothing changed, so sleep until an event (or 250 ms).
+			minimized := .MINIMIZED in sdl.GetWindowFlags(window)
+			active := bench_move || movement_keys() != {} || app.settings.particles || probe.mode == "resize" || probe.mode == "latency" || probe.mode == "modal"
+			if minimized {
+				_ = sdl.WaitEventTimeout(nil, 250)
+				probe.redraw = 2
+				ev2: sdl.Event
+				for sdl.PollEvent(&ev2) {}
+				continue
+			}
+			if probe.redraw > 0 do probe.redraw -= 1
+			else if minimized || !active {
+				if !sdl.WaitEventTimeout(nil, 250) do continue
+				probe.redraw = 2
+				last_frame_time = time.now()
+			}
+		}
+		if probe.mode == "latency" do backend.latency_poll(&engine.vk_ctx, &engine.swapchain)
 
 		for sdl.PollEvent(&ev) {
 			#partial switch ev.type {
@@ -145,6 +191,14 @@ main :: proc() {
 			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
 		}
 
+		rs := time.tick_now()
+		if probe.phase == 0 || probe.phase == 1 {
+			w, h: i32
+			sdl.GetWindowSizeInPixels(window, &w, &h)
+			if w > 0 do width, height = u32(w), u32(h)
+		}
 		gfx.engine_render(&engine, &packet, width, height)
+		probe_drawn()
+		if probe.mode == "resize" && probe.phase == 2 do append(&probe.samples, time.duration_milliseconds(time.tick_since(rs)))
 	}
 }

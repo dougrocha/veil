@@ -1,6 +1,7 @@
 package graphics
 
 import "backend"
+import "core:time"
 
 @(shader_shared)
 StorageImageIndex :: distinct u32
@@ -67,7 +68,9 @@ render_aspect :: proc(engine: ^Engine) -> f32 {
 }
 
 render_targets_begin_frame :: proc(engine: ^Engine, width, height: u32) -> (cmd: backend.CommandBuffer, ok: bool) {
+	t0 := time.tick_now()
 	cmd, ok = backend.frame_begin(&engine.vk_ctx, &engine.swapchain, width, height)
+	append(&backend.t_begin, time.duration_milliseconds(time.tick_since(t0)))
 	if !ok do return
 	render_targets_resize(engine)
 	return cmd, true
@@ -83,7 +86,11 @@ render_targets_resize :: proc(engine: ^Engine) {
 	targets := &engine.render_targets
 	if targets.extent == engine.swapchain.extent do return
 
+	t0 := time.tick_now()
 	backend.device_wait_idle(&engine.vk_ctx)
+	append(&backend.t_idle, time.duration_milliseconds(time.tick_since(t0)))
+	t1 := time.tick_now()
+	defer append(&backend.t_targets, time.duration_milliseconds(time.tick_since(t1)))
 	render_targets_images_destroy(&engine.vk_ctx, targets)
 	images := render_targets_images_create(&engine.vk_ctx, engine.swapchain.extent)
 	images.hdr_texture = targets.hdr_texture
