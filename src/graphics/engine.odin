@@ -75,6 +75,7 @@ engine_create :: proc(
 }
 
 engine_destroy :: proc(self: ^Engine) {
+	texture_loads_finish(self)
 	backend.device_wait_idle(&self.vk_ctx)
 
 	renderer_destroy(self)
@@ -150,6 +151,7 @@ renderer_destroy :: proc(engine: ^Engine) {
 // Draws packet from its camera. width/height: the window's drawable size this frame; used when
 // the swapchain must be recreated.
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
+	texture_loads_finish(engine)
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
 	defer free_all(context.temp_allocator)
 	defer stats_memory_sample(engine)
