@@ -19,6 +19,7 @@ UploadAddresses :: struct {
 FrameInput :: struct {
 	packet:           ^FramePacket,
 	history:          ^DrawHistory,
+	opaque_runs:      ^OpaqueRuns, // nil groups the draws anew
 	casters:          ^ShadowCasters,
 	cache:            ^ShadowCache,
 	models:           ^Pool(Model),
