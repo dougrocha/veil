@@ -7,6 +7,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:time"
 
 import "backend"
 
@@ -27,6 +28,7 @@ DEFAULT_NORMAL_TEXTURE_NAME :: "default_normal"
 DEFAULT_OCCLUSION_TEXTURE_NAME :: "default_occlusion"
 
 MAX_TEXTURES :: 1024
+TEXTURE_UPLOAD_BUDGET :: 4 * time.Millisecond
 
 TextureHandle :: Handle(Texture)
 INVALID_TEXTURE :: TextureHandle{}
@@ -35,6 +37,7 @@ TextureFlags :: distinct bit_set[TextureFlag;u8]
 TextureFlag :: enum u8 {
 	Transparent,
 	External,
+	Loading, // image is the shared white default until the file's own is uploaded
 }
 
 TextureCache :: enum u8 {
@@ -74,7 +77,7 @@ TextureSystem :: struct {
 	defaults:           [DefaultTexture]TextureHandle,
 	cube_count:         u32,
 	cube_free:          [dynamic]u32,
-	loads:              [dynamic]^TextureLoad, // empty once a frame has been drawn
+	loads:              [dynamic]^TextureLoad,
 	decodes:            DecodeQueue,
 }
 
@@ -117,7 +120,7 @@ texture_system_destroy :: proc(engine: ^Engine) {
 	for &texture, i in ts.textures.values {
 		if !pool_is_alive(&ts.textures, Index(i)) do continue
 		assert(.External not_in texture.flags, "external texture still registered; its owner must unregister it")
-		texture_destroy(&engine.vk_ctx, texture)
+		if .Loading not_in texture.flags do texture_destroy(&engine.vk_ctx, texture)
 		if texture.cache != .None do delete(texture.key)
 	}
 	for sampler in ts.samplers {
@@ -131,7 +134,6 @@ texture_system_has_capacity :: proc(ts: ^TextureSystem) -> bool {
 }
 
 texture_unload :: proc(engine: ^Engine, handle: TextureHandle) -> bool {
-	texture_loads_finish(engine)
 	ts := &engine.texture_system
 	if !pool_is_valid(&ts.textures, handle) {
 		log.warnf(
@@ -164,12 +166,16 @@ texture_unload :: proc(engine: ^Engine, handle: TextureHandle) -> bool {
 	is_cube := texture_is_cube(engine, t^)
 	cube_slot := t.cube_slot
 	image := t.image
+	loading := .Loading in t.flags
+	if loading {
+		for load in ts.loads do if load.handle == handle do decode_cancel(&ts.decodes, load)
+	}
 
 	pool_free(&ts.textures, handle)
 	stored_key, _ := delete_key(texture_cache_map(ts, cache), key)
 	delete(stored_key)
 	texture_retire_slot(engine, handle, is_cube, cube_slot)
-	backend.image_destroy(&engine.vk_ctx, image)
+	if !loading do backend.image_destroy(&engine.vk_ctx, image)
 	return true
 }
 
@@ -210,16 +216,7 @@ texture_referenced_by_material :: proc(engine: ^Engine, handle: TextureHandle) -
 	ms := &engine.material_system
 	for &material, i in ms.materials.values {
 		if !pool_is_alive(&ms.materials, Index(i)) do continue
-		slots := [5]TextureHandle {
-			material.base_color_texture,
-			material.metallic_roughness_texture,
-			material.normal_map_texture,
-			material.occlusion_texture,
-			material.emissive_texture,
-		}
-		for slot in slots {
-			if slot == handle do return material.name, true
-		}
+		if material_uses_texture(material, handle) do return material.name, true
 	}
 	return "", false
 }
@@ -358,7 +355,7 @@ TextureLoad :: struct {
 	handle:       TextureHandle,
 }
 
-// The handle is good at once. Until texture_loads_finish its slot holds the white default.
+// The handle is good at once. Until the image is uploaded its slot holds the white default.
 @(private = "file")
 texture_load_add :: proc(
 	engine: ^Engine,
@@ -374,24 +371,45 @@ texture_load_add :: proc(
 	load.decode = decode
 	// The height of a top-down BMP is negative in its header.
 	load.bytes = int(width) * abs(int(height)) * 4
-	load.handle = texture_register(engine, cache, key, Texture{image = white, channel_count = 4})
+	load.handle = texture_register(engine, cache, key, Texture{image = white, channel_count = 4, flags = {.Loading}})
 	append(&ts.loads, load)
 	decode_add(&ts.decodes, load, os.get_processor_core_count())
 	return load.handle
 }
 
-// Waits for every image asked for so far, and uploads them in the order they were asked for.
-texture_loads_finish :: proc(engine: ^Engine) {
+textures_loading :: proc(engine: ^Engine) -> bool {
+	return len(engine.texture_system.loads) > 0
+}
+
+// What reads pixels or times frames has to wait for every texture.
+texture_loads_update :: proc(engine: ^Engine) {
 	ts := &engine.texture_system
-	if len(ts.loads) == 0 do return
-	for load in ts.loads {
-		decode_wait(&ts.decodes, load)
-		texture_load_upload(engine, load)
-		decode_release(&ts.decodes, load)
-		delete(load.path)
-		delete(load.data)
-		free(load)
+	wait := engine.frame_dump.enabled || engine.bench.enabled || engine.gpu_cull_validate
+	start := time.tick_now()
+	for len(ts.loads) > 0 && (wait || decode_ready(&ts.decodes, ts.loads[0])) {
+		texture_load_finish(engine)
+		if !wait && time.tick_since(start) >= TEXTURE_UPLOAD_BUDGET do break
 	}
+}
+
+texture_loads_cancel :: proc(engine: ^Engine) {
+	ts := &engine.texture_system
+	for load in ts.loads do decode_cancel(&ts.decodes, load)
+	for len(ts.loads) > 0 do texture_load_finish(engine)
+}
+
+@(private = "file")
+texture_load_finish :: proc(engine: ^Engine) {
+	ts := &engine.texture_system
+	load := ts.loads[0]
+	decode_wait(&ts.decodes, load)
+	if !load.cancelled do texture_load_upload(engine, load)
+	decode_release(&ts.decodes, load)
+	ordered_remove(&ts.loads, 0)
+	delete(load.path)
+	delete(load.data)
+	free(load)
+	if len(ts.loads) > 0 do return
 	decode_stop(&ts.decodes)
 	delete(ts.loads)
 	ts.loads = nil
@@ -424,7 +442,10 @@ texture_load_upload :: proc(engine: ^Engine, load: ^TextureLoad) {
 		white := [4]u8{0xFF, 0xFF, 0xFF, 0xFF}
 		texture_upload(&engine.vk_ctx, &white, t, format)
 	}
+	t.flags -= {.Loading}
+	// Frames in flight could still read the slot and the materials, but texture_upload left the queue idle.
 	texture_write_slot(engine, load.handle)
+	materials_texture_loaded(engine, load.handle)
 }
 
 @(private = "file")
@@ -625,6 +646,11 @@ texture_cube_slot :: proc(engine: ^Engine, handle: TextureHandle) -> CubeIndex {
 	t := pool_get(&engine.texture_system.textures, handle)
 	assert(texture_is_cube(engine, t^), "texture_cube_slot: not a cube texture")
 	return CubeIndex(t.cube_slot)
+}
+
+texture_index_now :: proc(ts: ^TextureSystem, handle: TextureHandle, stand_in: DefaultTexture) -> TextureIndex {
+	loading := .Loading in pool_get(&ts.textures, handle).flags
+	return texture_index(ts.defaults[stand_in] if loading else handle)
 }
 
 texture_index :: proc(handle: TextureHandle) -> TextureIndex {

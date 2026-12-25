@@ -18,11 +18,12 @@ DecodedImage :: struct {
 }
 
 ImageDecode :: struct {
-	path:  cstring, // read from data instead when nil
-	data:  []byte,
-	bytes: int, // the size of the pixels, from the image's header
-	image: DecodedImage, // a worker writes it; read it only after decode_wait
-	done:  bool,
+	path:      cstring, // read from data instead when nil
+	data:      []byte,
+	bytes:     int, // the size of the pixels, from the image's header
+	image:     DecodedImage, // a worker writes it; read it only after decode_wait or decode_ready
+	done:      bool,
+	cancelled: bool,
 }
 
 // Workers take the images in the order they were added, and the caller must release them in that order: a worker
@@ -65,6 +66,19 @@ decode_wait :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
 			sync.cond_wait(&queue.changed, &queue.mutex)
 		}
 	}
+}
+
+// Without workers nobody else would ever decode it.
+decode_ready :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) -> bool {
+	if queue.worker_count == 0 do decode_wait(queue, decode)
+	sync.guard(&queue.mutex)
+	return decode.done
+}
+
+// The image must still be released in its turn.
+decode_cancel :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
+	sync.guard(&queue.mutex)
+	decode.cancelled = true
 }
 
 decode_release :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
@@ -114,9 +128,11 @@ decode_next :: proc(queue: ^DecodeQueue) {
 	decode := queue.images[queue.next]
 	queue.next += 1
 	queue.bytes += decode.bytes
+	cancelled := decode.cancelled
 
 	sync.unlock(&queue.mutex)
-	image := decode_image(decode.path, decode.data)
+	image: DecodedImage
+	if !cancelled do image = decode_image(decode.path, decode.data)
 	sync.lock(&queue.mutex)
 
 	decode.image = image
