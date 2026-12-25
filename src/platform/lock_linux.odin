@@ -14,6 +14,12 @@ Lock_State :: enum {
 	Finished,
 }
 
+Unlock_Error :: enum {
+	None,
+	Not_Locked,
+	Not_Confirmed,
+}
+
 Lock_Window_Error :: enum {
 	None,
 	No_Lock,
@@ -33,12 +39,12 @@ session_lock :: proc(p: ^Platform) -> (ok: bool) {
 }
 
 @(require_results)
-session_unlock :: proc(p: ^Platform) -> (ok: bool) {
-	if p.lock_state != .Locked do return false
+session_unlock :: proc(p: ^Platform) -> Unlock_Error {
+	if p.lock_state != .Locked do return .Not_Locked
 	ext.session_lock_v1_unlock_and_destroy(p.lock)
 	session_lock_ended(p, .None)
 	// An app that exits before the compositor has read the request leaves the session locked.
-	return wl.display_roundtrip(p.display) >= 0
+	return .None if wl.display_roundtrip(p.display) >= 0 else .Not_Confirmed
 }
 
 window_create_lock :: proc(p: ^Platform, output: u32) -> (w: ^Window, err: Lock_Window_Error) {
@@ -69,14 +75,14 @@ window_create_lock :: proc(p: ^Platform, output: u32) -> (w: ^Window, err: Lock_
 // acknowledged, and the driver may still be committing one of the size before.
 @(private)
 window_ack_lock :: proc(w: ^Window) {
-	if serial, ok := w.lock_serial.?; ok {
+	if serial, ok := w.unacked_serial.?; ok {
 		ext.session_lock_surface_v1_ack_configure(w.lock_surface, serial)
-		w.lock_serial = nil
+		w.unacked_serial = nil
 	}
 }
 
 @(private)
-session_lock_abandon :: proc(p: ^Platform) {
+session_lock_drop_without_unlocking :: proc(p: ^Platform) {
 	#partial switch p.lock_state {
 	case .Pending:
 		ext.session_lock_v1_destroy(p.lock)
@@ -85,7 +91,7 @@ session_lock_abandon :: proc(p: ^Platform) {
 		// Only the client's side. Sending destroy is a protocol error now.
 		wl.proxy_destroy((^wl.proxy)(p.lock))
 	}
-	p.lock = nil
+	session_lock_ended(p, .None)
 }
 
 @(private = "file")
@@ -117,7 +123,7 @@ lock_surface_listener := ext.session_lock_surface_v1_listener {
 	configure = proc "c" (data: rawptr, surface: ^ext.session_lock_surface_v1, serial, width, height: u32) {
 		w := (^Window)(data)
 		context = w.platform.ctx
-		w.lock_serial = serial
+		w.unacked_serial = serial
 		window_configure(w, {size = {i32(width), i32(height)}})
 	},
 }

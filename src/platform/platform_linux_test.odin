@@ -601,8 +601,8 @@ shutdown_and_a_pending_lock_never_unlock :: proc(t: ^testing.T) {
 		id := lone_lock(&l, locked)
 		defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
 
-		if !locked do testing.expect(t, !session_unlock(&l.system), "unlocked before the lock held")
-		session_lock_abandon(&l.system)
+		if !locked do testing.expect_value(t, session_unlock(&l.system), Unlock_Error.Not_Locked)
+		session_lock_drop_without_unlocking(&l.system)
 		sent := lone_window_sent(&l)
 		if locked {
 			testing.expectf(t, len(sent) == 0, "a locked session is left alone: %v", sent)

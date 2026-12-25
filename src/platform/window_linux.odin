@@ -30,7 +30,7 @@ Window :: struct {
 	layer:              ^wlr.layer_surface_v1, // nil on a normal window
 	lock_surface:       ^ext.session_lock_surface_v1,
 	lock_output:        u32,
-	lock_serial:        Maybe(u32),
+	unacked_serial:     Maybe(u32),
 	closed:             bool, // the compositor is done with the surface: presenting to it can block for good
 	frame:              ^wl.callback, // asked for and not answered
 	waiting:            bool, // a present has committed the request
