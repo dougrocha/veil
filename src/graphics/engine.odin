@@ -24,6 +24,7 @@ Engine :: struct {
 	ui_renderer:              UIRenderer,
 	model_system:             ModelSystem,
 	prev_draws:               DrawHistory,
+	opaque_runs:              OpaqueRuns,
 	material_system:          MaterialSystem,
 	texture_system:           TextureSystem,
 	frame_count:              u32,
@@ -142,6 +143,7 @@ renderer_destroy :: proc(engine: ^Engine) {
 
 	gpu_profiler_destroy(engine)
 	draw_history_destroy(&engine.prev_draws)
+	opaque_runs_destroy(&engine.opaque_runs)
 	frame_data_destroy(engine)
 	render_targets_destroy(engine)
 	shadows_destroy(&engine.vk_ctx, &engine.shadows)
@@ -171,6 +173,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	shader_poll_hotreload(engine)
 	build_start := time.tick_now()
 	shadow_casters_sync(&engine.shadows.casters, draw_input(engine), engine.prev_draws.changes[:])
+	opaque_runs_sync(&engine.opaque_runs, draw_input(engine), engine.prev_draws.changes[:], packet.settings.gpu_cull)
 	passes, uploads, shadow_plan := frame_build(frame_input(engine, packet))
 	counters := passes_counters(passes, &shadow_plan, &uploads.layout)
 	if uploads.layout.dropped_runs > 0 {
@@ -266,6 +269,7 @@ frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 	return {
 		packet = packet,
 		history = &engine.prev_draws,
+		opaque_runs = &engine.opaque_runs,
 		casters = &engine.shadows.casters,
 		cache = &engine.shadows.cache,
 		models = &engine.model_system.models,

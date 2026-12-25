@@ -16,9 +16,10 @@ DrawItem :: struct {
 }
 
 DrawRun :: struct {
-	mesh: ^Mesh,
-	kind: PipelineKind,
-	ids:  []u32,
+	mesh:   ^Mesh,
+	kind:   PipelineKind,
+	ids:    []u32,
+	packed: []u32, // the ids as cull candidates, when the run keeps them (see OpaqueRuns)
 }
 
 DrawList :: struct {
@@ -28,15 +29,15 @@ DrawList :: struct {
 	meshes_culled: u32,
 }
 
+TransparentMesh :: struct {
+	item:  DrawItem,
+	dist2: f32,
+}
+
 build_draw_list :: proc(view: DrawInput, frustum: Frustum, camera_pos: Vec3, gpu_candidates := false) -> DrawList {
 	opaque_items := make([dynamic]DrawItem, context.temp_allocator)
-	transparent_items := make([dynamic]DrawItem, context.temp_allocator)
 	draws_viewed, culled: u32
 
-	TransparentMesh :: struct {
-		item:  DrawItem,
-		dist2: f32,
-	}
 	transparent_meshes := make([dynamic]TransparentMesh, context.temp_allocator)
 
 	for record, id in view.draws {
@@ -74,15 +75,19 @@ build_draw_list :: proc(view: DrawInput, frustum: Frustum, camera_pos: Vec3, gpu
 		draws_viewed += 1
 	}
 
-	slice.sort_by(transparent_meshes[:], proc(a, b: TransparentMesh) -> bool {return a.dist2 > b.dist2})
-	for transparent in transparent_meshes do append(&transparent_items, transparent.item)
-
 	return {
 		opaque = draw_runs_front_to_back(opaque_items[:], view.draws, camera_pos),
-		transparent = transparent_items[:],
+		transparent = transparent_back_to_front(transparent_meshes[:]),
 		draws_visible = draws_viewed,
 		meshes_culled = culled,
 	}
+}
+
+transparent_back_to_front :: proc(meshes: []TransparentMesh) -> []DrawItem {
+	slice.sort_by(meshes, proc(a, b: TransparentMesh) -> bool {return a.dist2 > b.dist2})
+	items := make([]DrawItem, len(meshes), context.temp_allocator)
+	for mesh, i in meshes do items[i] = mesh.item
+	return items
 }
 
 opaque_pipeline_kind :: proc(material: ^Material) -> PipelineKind {
@@ -113,45 +118,43 @@ mesh_camera_dist2 :: proc(world: Mat4x4, bounds: AABB, camera_pos: Vec3) -> f32 
 
 // items must be in ascending id order, as build_draw_list appends them.
 draw_runs_front_to_back :: proc(items: []DrawItem, draws: []DrawRecord, camera_pos: Vec3) -> []DrawRun {
-	items := items_group_by_mesh(items)
-
 	ids := make([]u32, len(items), context.temp_allocator)
-	for item, i in items do ids[i] = item.id
+	runs := make([dynamic]DrawRun, context.temp_allocator)
+	draw_runs_group(items, ids, &runs)
+	return draw_runs_sort(runs[:], draws, camera_pos)
+}
 
-	Span :: struct {
-		start, end: int,
-		mesh:       ^Mesh,
-		kind:       PipelineKind,
-		nearest:    f32,
-	}
-	spans := make([dynamic]Span, context.temp_allocator)
+// One run per mesh, with its ids in ids, which is as long as items.
+draw_runs_group :: proc(items: []DrawItem, ids: []u32, runs: ^[dynamic]DrawRun) {
+	items := items_group_by_mesh(items)
+	for item, i in items do ids[i] = item.id
 	start := 0
 	for i in 1 ..= len(items) {
 		if i < len(items) && items[i].mesh == items[start].mesh do continue
-		nearest := max(f32)
-		for item in items[start:i] {
-			nearest = min(nearest, mesh_camera_dist2(draws[item.id].world, item.mesh.bounds, camera_pos))
-		}
-		first := items[start]
-		append(&spans, Span{start = start, end = i, mesh = first.mesh, kind = first.kind, nearest = nearest})
+		append(runs, DrawRun{mesh = items[start].mesh, kind = items[start].kind, ids = ids[start:i]})
 		start = i
 	}
+}
 
-	slice.sort_by(spans[:], proc(a, b: Span) -> bool {
-		if a.kind != b.kind do return a.kind < b.kind
-		if a.nearest != b.nearest do return a.nearest < b.nearest
-		return a.mesh.sort_key < b.mesh.sort_key
-	})
-
-	runs := make([]DrawRun, len(spans), context.temp_allocator)
-	for span, i in spans {
-		runs[i] = DrawRun {
-			mesh = span.mesh,
-			kind = span.kind,
-			ids  = ids[span.start:span.end],
-		}
+draw_runs_sort :: proc(runs: []DrawRun, draws: []DrawRecord, camera_pos: Vec3) -> []DrawRun {
+	RunDistance :: struct {
+		run:     DrawRun,
+		nearest: f32,
 	}
-	return runs
+	order := make([]RunDistance, len(runs), context.temp_allocator)
+	for run, i in runs {
+		nearest := max(f32)
+		for id in run.ids do nearest = min(nearest, mesh_camera_dist2(draws[id].world, run.mesh.bounds, camera_pos))
+		order[i] = {run, nearest}
+	}
+	slice.sort_by(order, proc(a, b: RunDistance) -> bool {
+		if a.run.kind != b.run.kind do return a.run.kind < b.run.kind
+		if a.nearest != b.nearest do return a.nearest < b.nearest
+		return a.run.mesh.sort_key < b.run.mesh.sort_key
+	})
+	sorted := make([]DrawRun, len(runs), context.temp_allocator)
+	for entry, i in order do sorted[i] = entry.run
+	return sorted
 }
 
 // Stable counting sort on the mesh sort_key, which is unique per mesh and dense from 1, so each mesh's
