@@ -1,5 +1,6 @@
 package graphics
 
+import zt "../ztrace"
 import "core:log"
 import "core:mem/virtual"
 import "core:time"
@@ -27,6 +28,12 @@ Engine :: struct {
 	material_system:          MaterialSystem,
 	texture_system:           TextureSystem,
 	frame_count:              u32,
+	early_cmd:                backend.CommandBuffer,
+	early:                    bool,
+	input_tick:               time.Tick,
+	input_age_sum:            f64,
+	input_age_max:            f64,
+	input_age_n:              int,
 	gpu_cull_validate:        bool,
 	gpu_cull_validated:       bool,
 	instance_overflow_warned: bool,
@@ -89,8 +96,12 @@ engine_destroy :: proc(self: ^Engine) {
 device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
 	ctx := &engine.vk_ctx
 	backend.instance_init(ctx, sdl_instance_desc()) or_return
+	zt.mark("vk instance")
 	engine.surface = sdl_surface_create(ctx, window) or_return
-	return backend.device_init(ctx, {profile = .Engine, present_to = engine.surface})
+	zt.mark("surface")
+	backend.device_init(ctx, {profile = .Engine, present_to = engine.surface}) or_return
+	zt.mark("vk device")
+	return true
 }
 
 @(private = "file")
@@ -106,9 +117,12 @@ assets_create :: proc(engine: ^Engine) -> bool {
 	max_bindless_textures := min(MAX_TEXTURES, limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2)
 
 	shader_system_create(engine, max_bindless_textures) or_return
+	zt.mark("shader system rest")
 	texture_system_create(engine, {max_textures_count = max_bindless_textures - 1})
+	zt.mark("texture system")
 	material_system_create(engine, {max_material_count = MAX_MATERIALS})
 	model_system_create(engine)
+	zt.mark("material+model system")
 	return true
 }
 
@@ -123,14 +137,18 @@ assets_destroy :: proc(engine: ^Engine) {
 @(private = "file")
 renderer_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 	shadows_create(&engine.vk_ctx, &engine.shadows)
+	zt.mark("shadow targets")
 	render_targets_create(engine, width, height) or_return
+	zt.mark("swapchain+targets")
 	frame_data_create(engine)
 	draw_history_create(&engine.prev_draws)
 	gpu_profiler_create(engine)
+	zt.mark("frame data+profiler")
 
 	pipelines_create(engine) or_return
 	line_renderer_create(engine) or_return
 	ui_renderer_create(engine)
+	zt.mark("line+ui renderer")
 	return true
 }
 
@@ -149,6 +167,12 @@ renderer_destroy :: proc(engine: ^Engine) {
 
 // Draws packet from its camera. width/height: the window's drawable size this frame; used when
 // the swapchain must be recreated.
+// PROTOTYPE: wait for the frame slot and the swapchain image before input is read.
+engine_begin_early :: proc(engine: ^Engine, width, height: u32) {
+	if engine.early do return
+	engine.early_cmd, engine.early = render_targets_begin_frame(engine, width, height)
+}
+
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
 	defer free_all(context.temp_allocator)
@@ -159,7 +183,9 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws)
 
 	wait_start := time.tick_now()
-	cmd, ok := render_targets_begin_frame(engine, width, height)
+	cmd, ok := engine.early_cmd, engine.early
+	if !ok do cmd, ok = render_targets_begin_frame(engine, width, height)
+	engine.early = false
 	if !ok do return false
 
 	engine.frame_count += 1
@@ -167,6 +193,12 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	gpu_cull_collect(engine)
 	wait_ms := tick_ms(wait_start)
 	record_start := time.tick_now()
+	if engine.input_tick != {} && bench_measuring(&engine.bench) {
+		age := tick_ms(engine.input_tick)
+		engine.input_age_sum += age
+		engine.input_age_max = max(engine.input_age_max, age)
+		engine.input_age_n += 1
+	}
 
 	shader_poll_hotreload(engine)
 	build_start := time.tick_now()
@@ -202,6 +234,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	}
 	stats_add_timings(engine, timings)
 	if bench_add_frame(&engine.bench, timings, counters) {
+		log.infof("INPUT_AGE avg %.3f max %.3f n %d", engine.input_age_sum / f64(max(engine.input_age_n, 1)), engine.input_age_max, engine.input_age_n)
 		log.info(bench_report(&engine.bench, context.temp_allocator))
 		quit := sdl.Event {
 			type = .QUIT,

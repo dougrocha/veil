@@ -3,6 +3,7 @@ package backend
 import "core:log"
 
 import vk "vendor:vulkan"
+import zt "../../ztrace"
 
 Swapchain :: struct {
 	handle:              vk.SwapchainKHR,
@@ -44,6 +45,7 @@ swapchain_create :: proc(ctx: ^Context, surface: Surface, desc: SwapchainDesc) -
 		log.errorf("the surface cannot present %v", desc.format)
 		return {}, false
 	}
+	zt.mark("surface formats query")
 	mode := desc.present_mode
 	if !present_mode_supported(ctx, surface, mode) {
 		log.warnf("present mode %v not supported by the surface, falling back to Fifo", mode)
@@ -160,8 +162,10 @@ swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32
 		clipped          = true,
 		oldSwapchain     = old_handle,
 	}
+	zt.mark("surface caps query")
 	vk_check(vk.CreateSwapchainKHR(ctx.device, &create_info, nil, &swapchain.handle))
 
+	zt.mark("vkCreateSwapchainKHR")
 	image_count: u32 = 0
 	vk.GetSwapchainImagesKHR(ctx.device, swapchain.handle, &image_count, nil)
 	swapchain.images = make([]vk.Image, image_count)

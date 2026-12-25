@@ -1,6 +1,7 @@
 package graphics
 
 import "backend"
+import zt "../ztrace"
 
 @(shader_shared)
 StorageImageIndex :: distinct u32
@@ -30,6 +31,7 @@ render_targets_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 		engine.surface,
 		{width = width, height = height, format = .Bgra8_Unorm_Srgb, present_mode = engine.config.present_mode},
 	) or_return
+	zt.mark("swapchain")
 	targets := &engine.render_targets
 	targets^ = render_targets_images_create(&engine.vk_ctx, engine.swapchain.extent)
 	targets.hdr_texture = texture_register_external(engine, targets.hdr)

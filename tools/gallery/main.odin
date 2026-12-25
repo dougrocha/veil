@@ -1,6 +1,7 @@
 #+build windows
 package gallery
 
+import zt "veil:ztrace"
 import "base:runtime"
 import "core:fmt"
 import "core:os"
@@ -90,15 +91,20 @@ args_read :: proc(words: []string) -> (args: Run_Args, ok: bool) {
 }
 
 open_gallery :: proc() -> int {
+	zt.mark("process start to main")
 	h := new(Host)
 	context.logger = validation_logger()
 	if !platform.init(&h.system) do return 2
+	zt.mark("platform init")
 	h.look = platform.look(&h.system)
+	zt.mark("look")
 	if !host_init(h, "veil gallery", .Lcd if h.look.cleartype else .Grayscale, shell_view) do return 2
 	shell_prepare(h)
+	zt.mark("shell prepare")
 	h.gamma_auto = true
 	h.c.clipboard = window_clipboard(h)
 	if !window_open(h, "veil gallery", SHELL_SIZE, SHELL_MIN_SIZE) do return 2
+	zt.mark("window show")
 	host_run(h)
 	host_destroy(h)
 	return 0

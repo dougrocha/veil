@@ -1,6 +1,7 @@
 #+build windows
 package gallery
 
+import zt "veil:ztrace"
 import "base:runtime"
 import "core:math"
 
@@ -60,15 +61,20 @@ host_init :: proc(h: ^Host, name: cstring, raster: text.Raster_Mode, view: proc(
 	h.gamma = text.DWRITE_DEFAULT_GAMMA
 	h.dirty = true
 	loader := backend.vulkan_loader_win32() or_return
+	zt.mark("vulkan loader dll")
 	instance := backend.InstanceDesc {
 		app_name   = name,
 		loader     = loader,
 		extensions = backend.WIN32_INSTANCE_EXTENSIONS[:],
 	}
 	backend.instance_init(&h.gpu, instance) or_return
+	zt.mark("vk instance")
 	backend.device_init(&h.gpu, {profile = .UI, prefer = .Low_Power}) or_return
+	zt.mark("vk device")
 	_, _ = text.dwrite_system_init(&h.fonts, raster, {}, "en-us") or_return
+	zt.mark("dwrite init")
 	draw.renderer_init(&h.renderer, {ctx = &h.gpu, text = &h.fonts, target_format = TARGET_FORMAT}) or_return
+	zt.mark("draw renderer + 2 pipelines")
 	ui.init(&h.c, &h.fonts)
 	return true
 }
@@ -142,7 +148,9 @@ host_frame :: proc(h: ^Host, events: []input.Event) {
 	h.dirty = false
 	h.frames += 1
 	build(h, events, now, true)
+	zt.mark("frame 1 build")
 	if h.out.rebuild do build(h, nil, now, false)
+	zt.mark("frame 1 rebuild")
 	if h.window != nil do window_apply(h)
 	unpaced := h.window == nil && h.script_clock == nil
 	h.retry_at = 0 if present(h) && !unpaced else now + RETRY_SECONDS
@@ -182,7 +190,11 @@ present :: proc(h: ^Host) -> (shown: bool) {
 		backend.frame_end_offscreen(&h.gpu, cmd)
 		shown = true
 	}
-	if shown do h.presents += 1
+	if shown {
+		h.presents += 1
+		zt.mark("frame 1 present")
+		if !draw.uploads_queued(&h.renderer) do _ = zt.finish()
+	}
 	return
 }
 

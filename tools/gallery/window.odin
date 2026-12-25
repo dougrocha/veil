@@ -1,6 +1,7 @@
 #+build windows
 package gallery
 
+import zt "veil:ztrace"
 import win "core:sys/windows"
 
 import "veil:draw"
@@ -29,6 +30,7 @@ window_open :: proc(h: ^Host, title: string, size, min_size: [2]i32, background 
 	if background do desc.position = offscreen_corner()
 	h.window = platform.window_create(&h.system, desc)
 	if h.window == nil do return false
+	zt.mark("window create")
 	w := h.window
 	win.SetWindowSubclass(win.HWND(w.hwnd), window_frame_proc, FRAME_HOOK, uint(uintptr(h)))
 	h.client = w.client
@@ -43,6 +45,7 @@ window_open :: proc(h: ^Host, title: string, size, min_size: [2]i32, background 
 		readable     = background,
 	}
 	h.swapchain = backend.swapchain_create(&h.gpu, h.surface, swapchain) or_return
+	zt.mark("surface+swapchain")
 	platform.window_show(w, activate = !background)
 	return true
 }

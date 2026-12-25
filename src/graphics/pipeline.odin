@@ -1,6 +1,11 @@
 package graphics
 
+import "core:fmt"
+import zt "../ztrace"
 import "core:log"
+import "core:os"
+import "core:strconv"
+import "core:thread"
 
 import "backend"
 
@@ -35,11 +40,30 @@ pipelines_create :: proc(engine: ^Engine) -> (ok: bool) {
 	shaders := make(map[string]backend.Shader, context.temp_allocator)
 	for name, entries in pipeline_shaders() {
 		shaders[name] = shader_load(engine, name, entries[:]) or_return
+		zt.mark(name)
 	}
 
+	if v, threaded := os.lookup_env("VEIL_PIPE_THREADS", context.temp_allocator); threaded {
+		n, _ := strconv.parse_int(v)
+		for spec, kind in PIPELINE_SPECS do reg.shaders[kind] = shaders[spec.shader]
+		pool: thread.Pool
+		thread.pool_init(&pool, context.allocator, n)
+		for _, kind in PIPELINE_SPECS {
+			thread.pool_add_task(&pool, context.allocator, proc(t: thread.Task) {
+				engine := (^Engine)(t.data)
+				kind := PipelineKind(t.user_index)
+				engine.pipeline_registry.pipelines[kind] = pipeline_build(engine, kind)
+			}, engine, int(kind))
+		}
+		thread.pool_start(&pool)
+		thread.pool_finish(&pool)
+		zt.mark("all pipelines, threaded")
+		return true
+	}
 	for spec, kind in PIPELINE_SPECS {
 		reg.shaders[kind] = shaders[spec.shader]
 		reg.pipelines[kind] = pipeline_build(engine, kind)
+		zt.mark(fmt.aprintf("pipe %v", kind))
 	}
 	return true
 }

@@ -19,6 +19,8 @@ Options :: struct {
 	layout_check: Layout_Check,
 }
 
+skip_opt: bool // PROTOTYPE
+
 Compiler :: struct {
 	global_session: ^sp.IGlobalSession,
 }
@@ -40,6 +42,7 @@ session_create :: proc(c: ^Compiler, options: Options) -> (^sp.ISession, bool) {
 	compiler_option_entries := []sp.CompilerOptionEntry {
 		{name = .VulkanUseEntryPointName, value = {kind = .Int, intValue0 = 1}},
 		{name = .GLSLForceScalarLayout, value = {kind = .Int, intValue0 = 1}},
+		{name = .Optimization, value = {kind = .Int, intValue0 = i32(sp.OptimizationLevel.NONE) if skip_opt else i32(sp.OptimizationLevel.DEFAULT)}},
 	}
 	target_desc := sp.TargetDesc {
 		structureSize            = size_of(sp.TargetDesc),

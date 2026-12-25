@@ -1,5 +1,6 @@
 package main
 
+import zt "../ztrace"
 import "core:fmt"
 import "core:log"
 import "core:mem"
@@ -23,6 +24,8 @@ main :: proc() {
 		}
 	}
 
+	defer zt.quit_done()
+	zt.mark("process start to main")
 	context.logger = log.create_console_logger()
 	defer log.destroy_console_logger(context.logger)
 
@@ -31,6 +34,7 @@ main :: proc() {
 		log.errorf("Failed to init")
 		return
 	}
+	zt.mark("sdl init")
 	defer sdl.Quit()
 
 	engine: gfx.Engine
@@ -47,6 +51,7 @@ main :: proc() {
 		log.errorf("Failed to create window: %s", sdl.GetError())
 		return
 	}
+	zt.mark("window create")
 	defer sdl.DestroyWindow(window)
 
 	init_ok := gfx.engine_create(&engine, window, width, height)
@@ -57,17 +62,21 @@ main :: proc() {
 	when ODIN_DEBUG do gfx.stats_track_heap(&engine, &heap_tracker)
 	defer gfx.engine_destroy(&engine)
 
+	zt.mark("(engine_create return)")
 	ui_font, font_ok := gfx.font_load_default_system(&engine, 20)
 	assert(font_ok, "no default system font found")
 	defer gfx.font_destroy(&engine, &ui_font)
 
+	zt.mark("font bake+upload")
 	world_create(&world)
 	defer world_destroy(&world)
 
 	last_frame_time := time.now()
 	_, bench_move := os.lookup_env("VEIL_BENCH_MOVE", context.temp_allocator)
 
+	zt.mark("world")
 	load_scene_from_env(&engine, &world)
+	zt.mark("scene load")
 	if !entity_alive(&world, world.active_camera) {
 		world.active_camera = entity_spawn_camera(&world, gfx.camera_create())
 	}
@@ -75,7 +84,10 @@ main :: proc() {
 	app := app_create()
 	gfx.render_settings_from_env(&app.settings)
 
+	_, early_wait := os.lookup_env("VEIL_EARLY_WAIT", context.allocator)
 	main_loop: for {
+		if early_wait do gfx.engine_begin_early(&engine, width, height)
+		engine.input_tick = time.tick_now()
 		defer free_all(context.temp_allocator)
 
 		ev: sdl.Event
@@ -145,6 +157,10 @@ main :: proc() {
 			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
 		}
 
-		gfx.engine_render(&engine, &packet, width, height)
+		zt.mark("frame 1 extract")
+		if gfx.engine_render(&engine, &packet, width, height) {
+			zt.mark("frame 1 render+present")
+			if zt.finish() do break main_loop
+		}
 	}
 }
