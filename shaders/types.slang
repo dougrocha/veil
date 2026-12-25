@@ -110,7 +110,7 @@ struct DebugSettings {
 struct SceneData {
     float4x4 view;
     float4x4 proj;
-    float4x4 point_light_view_proj[6][MAX_POINT_SHADOW_LIGHTS];
+    float4 point_shadow_proj[MAX_POINT_SHADOW_LIGHTS];
     float4x4 shadow_2d_view_proj[MAX_SHADOW_2D_SLOTS];
     ShadowCascadeData shadow_cascade_data[MAX_DIRECTIONAL_LIGHTS];
     float4 cam_pos_shadow_map_size;
@@ -259,13 +259,10 @@ struct BloomPushConstants {
 
 struct ShadowPushConstants {
     float4x4 view_proj;
-    SceneData* scene_data;
     Vertex* vertex_buffer;
     Material* material_buffer;
     Transform* transform_buffer;
     uint* instance_ids;
-    uint light_type;
-    uint light_index;
 };
 
 struct UIVertex {

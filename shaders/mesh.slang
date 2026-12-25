@@ -162,8 +162,15 @@ float calc_point_shadow_factor(PointLight light, uint light_index, float3 frag_p
     float3 light_dir = normalize(light_to_frag);
     float bias = max(0.005 * (1.0 - dot(normal, -light_dir)), 0.0005);
 
+    // A cube face stores depth along its axis, the largest component. The bias can put the point behind the light,
+    // where the projection reads as far away, so the distance stays positive.
+    float3 axes = abs(light_dir);
+    float axis_distance = max(axes.x, max(axes.y, axes.z)) * (current_depth - bias) * light.position_range.w;
+    float4 proj = pc.scene_data.point_shadow_proj[light_index];
+    float depth = proj.x + proj.y / max(axis_distance, 1e-6);
+
     // Level zero: these run in non-uniform control flow, so no implicit derivatives; shadow maps have one mip.
-    return shadow_cubes.SampleCmpLevelZero(float4(light_to_frag, float(light_index)), current_depth - bias);
+    return shadow_cubes.SampleCmpLevelZero(float4(light_to_frag, float(light_index)), depth);
 }
 
 float select_component(float4 v, uint idx) {
@@ -231,17 +238,16 @@ float calc_spot_shadow_factor(SpotLight light, uint slot, float3 frag_pos, float
     float cos_outer = clamp(light.color_outer.w, 0.01, 0.9999);
     float tan_outer = sqrt(1.0 - cos_outer * cos_outer) / cos_outer;
     float texel_world = 2.0 * tan_outer * length(frag_pos - light.position_range.xyz) / pc.scene_data.cam_pos_shadow_map_size.w;
-    frag_pos = normal_offset(frag_pos, geo_normal, to_light, texel_world);
-    float4 light_space_pos = mul(pc.scene_data.shadow_2d_view_proj[slot], float4(frag_pos, 1.0));
-    float3 proj_coords = light_space_pos.xyz / light_space_pos.w;
-    float2 uv = shadow_uv_from_ndc(proj_coords.xy);
-
-    float current_depth = length(frag_pos - light.position_range.xyz) / light.position_range.w;
-
-    if (light_space_pos.w <= 0.0 || outside_shadow_map(uv, current_depth)) return 1.0;
-
+    float3 light_to_frag = normal_offset(frag_pos, geo_normal, to_light, texel_world) - light.position_range.xyz;
+    float current_depth = length(light_to_frag) / light.position_range.w;
     float bias = max(0.005 * (1.0 - dot(normal, to_light)), 0.0005);
-    return shadow_2d_maps.SampleCmpLevelZero(float3(uv, float(slot)), current_depth - bias);
+
+    float3 biased_pos = light.position_range.xyz + light_to_frag * (1.0 - bias / current_depth);
+    float4 clip = mul(pc.scene_data.shadow_2d_view_proj[slot], float4(biased_pos, 1.0));
+    float2 uv = shadow_uv_from_ndc(clip.xy / clip.w);
+    if (clip.z <= 0.0 || outside_shadow_map(uv, current_depth)) return 1.0;
+
+    return shadow_2d_maps.SampleCmpLevelZero(float3(uv, float(slot)), clip.z / clip.w);
 }
 
 // Every texture sample. Implicit-LOD samples need quad derivatives, so they all run before any discard.

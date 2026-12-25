@@ -24,13 +24,10 @@ GpuShadowCascadeData :: struct #max_field_align(16) {
 @(shader_shared)
 ShadowPushConstants :: struct #max_field_align(16) {
 	view_proj:        Mat4x4,
-	scene_data:       backend.GPUPtr(SceneData),
 	vertex_buffer:    backend.GPUPtr(Vertex),
 	material_buffer:  backend.GPUPtr(GpuMaterial),
 	transform_buffer: backend.GPUPtr(GpuTransform),
 	instance_ids:     backend.GPUPtr(u32),
-	light_type:       LightType,
-	light_index:      u32,
 }
 
 Shadows :: struct {
@@ -114,11 +111,20 @@ CUBE_FACE_DIRS := [6]struct {
 	{{0, 0, -1}, {0, -1, 0}},
 }
 
+// Projected depth loses its precision below this near plane, and is 1 everywhere at zero.
+SHADOW_NEAR_MIN :: 1e-4
+SHADOW_NEAR_MAX :: 0.99
+
+shadow_near_limited :: proc(near, range: f32) -> f32 {
+	if range <= 0 do return near
+	return clamp(near, range * SHADOW_NEAR_MIN, range * SHADOW_NEAR_MAX)
+}
+
 compute_point_light_view_proj :: proc(light: PointLight) -> [6]Mat4x4 {
 	light_proj := matrix4_perspective_z0_f32(
 		linalg.to_radians(f32(90.0)),
 		1.0,
-		light.shadow_near,
+		shadow_near_limited(light.shadow_near, light.range),
 		light.range,
 		flip_y_axis = false,
 	)
@@ -129,6 +135,13 @@ compute_point_light_view_proj :: proc(light: PointLight) -> [6]Mat4x4 {
 		view_proj[face_i] = light_proj * light_view
 	}
 	return view_proj
+}
+
+// Depth in every cube face is x + y / the distance along the face's axis.
+point_shadow_proj :: proc(light: PointLight) -> Vec4 {
+	near := shadow_near_limited(light.shadow_near, light.range)
+	scale := light.range / (light.range - near)
+	return {scale, -near * scale, 0, 0}
 }
 
 // Cascade radii round up to 1/16 unit and centers snap to whole texels on all three light-space axes,
@@ -211,7 +224,8 @@ compute_spot_light_view_proj :: proc(light: SpotLight) -> Mat4x4 {
 
 	spot_fov := 2 * math.acos(light.outer_cutoff)
 	spot_view := linalg.matrix4_look_at(light.pos, light.pos + light.direction, up)
-	spot_proj := matrix4_perspective_z0_f32(spot_fov, 1.0, light.shadow_near, light.range)
+	near := shadow_near_limited(light.shadow_near, light.range)
+	spot_proj := matrix4_perspective_z0_f32(spot_fov, 1.0, near, light.range)
 
 	return spot_proj * spot_view
 }
@@ -254,7 +268,7 @@ shadow_passes_build :: proc(
 			if view.atlas != kind do continue
 			frustum := frustum_from_view_proj(view.view_proj)
 			skip_near := view.light_type == .Directional
-			pipeline: Maybe(PipelineKind) = nil if view.light_type == .Directional else PipelineKind.Shadow
+			local := view.light_type != .Directional
 			draws: ViewDraws
 			if cull != nil {
 				first := cull_push_casters(cull, input.casters)
@@ -262,12 +276,12 @@ shadow_passes_build :: proc(
 					cull,
 					input.casters.runs[:],
 					cull_push_view(cull, frustum, skip_near),
-					pipeline,
+					local,
 					first,
 				)
 			} else {
 				runs := shadow_casters_filter(input.casters, {frustum}, skip_near)
-				groups, dropped := layout_push_runs(layout, runs, pipeline)
+				groups, dropped := layout_push_runs(layout, runs, local)
 				draws = groups
 				if dropped {
 					switch view.light_type {
@@ -309,13 +323,10 @@ record_shadow :: proc(r: ^Recorder, p: ^ShadowPass) {
 		backend.cmd_set_depth_bias(encoder, 1.25, 0, 1.75)
 		pc := ShadowPushConstants {
 			view_proj        = view.view_proj,
-			scene_data       = rec_scene_data(r),
 			vertex_buffer    = r.geometry.vertices,
 			material_buffer  = r.geometry.materials,
 			transform_buffer = backend.buffer_address(r.ctx, r.frame.transforms_buffer),
 			instance_ids     = backend.buffer_address(r.ctx, r.frame.instance_ids_buffer),
-			light_type       = view.light_type,
-			light_index      = view.light_index,
 		}
 		switch draws in planned.draws {
 		case DrawGroups:
