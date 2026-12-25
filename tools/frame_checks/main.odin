@@ -3,6 +3,7 @@ package main
 import "core:fmt"
 import "core:math/linalg"
 import "core:strings"
+import "core:sync"
 import gfx "veil:graphics"
 import "veil:handles"
 
@@ -27,8 +28,9 @@ main :: proc() {
 	check_runs_front_to_back()
 	check_cascade_cache()
 	check_gpu_cull_compare()
+	check_image_decode()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache, image decode",
 	)
 }
 
@@ -978,4 +980,61 @@ check_gpu_cull_compare :: proc() {
 
 	visible_sum := gfx.gpu_visible_sum(commands)
 	assert(visible_sum.valid && visible_sum.instances == 2 && visible_sum.triangles == 2)
+}
+
+check_image_decode :: proc() {
+	WIDTH, HEIGHT :: 8, 4
+	SIZE :: WIDTH * HEIGHT * 4
+	ppm :: proc(shade: int) -> []byte {
+		header := fmt.tprintf("P6 %d %d 255\n", WIDTH, HEIGHT)
+		file := make([]byte, len(header) + WIDTH * HEIGHT * 3, context.temp_allocator)
+		copy(file, header)
+		for &b in file[len(header):] do b = u8(shade)
+		return file
+	}
+
+	corrupt := ppm(0)
+	corrupt[1] = 'x'
+	transparent_tga := make([]byte, 18 + SIZE, context.temp_allocator)
+	copy(transparent_tga, []byte{2 = 2, 12 = WIDTH, 14 = HEIGHT, 16 = 32, 17 = 8})
+	for &b in transparent_tga[18:] do b = 255
+	transparent_tga[len(transparent_tga) - 1] = 254
+	// Without workers the caller decodes. The second round reuses the queue.
+	for workers in ([]int{0, 1, 8}) {
+		queue := gfx.DecodeQueue {
+			max_bytes = 2 * SIZE,
+		}
+		for _ in 0 ..< 2 {
+			images: [40]gfx.ImageDecode
+			for &image, i in images {
+				image = {
+					data  = ppm(i),
+					bytes = SIZE,
+				}
+				if i == 7 do image.data = corrupt
+				if i == 8 do image.data = transparent_tga
+				if i == 9 do image.path = "no/such/image.png"
+				if i == 20 do image.bytes = 100 * SIZE
+				gfx.decode_add(&queue, &image, workers)
+			}
+			for &image, i in images {
+				gfx.decode_wait(&queue, &image)
+				{
+					sync.guard(&queue.mutex)
+					assert(queue.bytes <= queue.max_bytes || (i == 20 && queue.bytes == image.bytes))
+				}
+				if i == 7 || i == 9 {
+					assert(image.image.pixels == nil && image.image.failure != nil)
+				} else if i == 8 {
+					assert(image.image.width == WIDTH && image.image.height == HEIGHT && image.image.transparent)
+				} else {
+					assert(image.image.width == WIDTH && image.image.height == HEIGHT)
+					assert(image.image.pixels[0] == u8(i) && image.image.pixels[SIZE - 2] == u8(i))
+					assert(image.image.pixels[SIZE - 1] == 255 && !image.image.transparent)
+				}
+				gfx.decode_release(&queue, &image)
+			}
+			gfx.decode_stop(&queue)
+		}
+	}
 }
