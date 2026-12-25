@@ -3,6 +3,7 @@ package backend
 import "base:runtime"
 import "core:fmt"
 import "core:mem"
+import "core:time"
 
 import vma "shared:odin-vma"
 import vk "vendor:vulkan"
@@ -115,6 +116,7 @@ buffer_create :: proc(
 	slot := BufferSlot {
 		desc = desc,
 	}
+	t0 := time.tick_now()
 	alloc_info: vma.Allocation_Info
 	vk_check(
 		vma.create_buffer(
@@ -131,6 +133,11 @@ buffer_create :: proc(
 		),
 	)
 	slot.mapped = alloc_info.mapped_data
+	if memory == .Upload {
+		ls_add(.StagingCreate, t0)
+		ls_staging_bytes += desc.size
+		ls_staging_peak = max(ls_staging_peak, ls_staging_bytes)
+	}
 
 	if usage & ADDRESS_USAGE != {} {
 		addr_info := vk.BufferDeviceAddressInfo {
@@ -144,6 +151,13 @@ buffer_create :: proc(
 }
 
 buffer_destroy :: proc(ctx: ^Context, buf: Buffer($T)) {
+	// Prototype: every Upload buffer destroyed while loading was used by a submit that has finished.
+	if ls_free_now && buffer_slot(ctx, buf).desc.memory == .Upload {
+		ls_staging_bytes -= buffer_slot(ctx, buf).desc.size
+		buffer_slot_release(ctx, buffer_slot(ctx, buf)^)
+		handles.pool_free(&ctx.buffers, buf.handle)
+		return
+	}
 	release_deferred(ctx, buffer_slot(ctx, buf)^)
 	handles.pool_free(&ctx.buffers, buf.handle)
 }
@@ -213,6 +227,8 @@ buffer_write :: proc {
 }
 
 buffer_write_slice :: proc(ctx: ^Context, buf: Buffer($T), data: []T, first := 0, loc := #caller_location) {
+	t0 := time.tick_now()
+	defer if buffer_slot(ctx, buf).desc.memory == .Upload do ls_add(.StagingCopy, t0)
 	dst := buffer_map_write(ctx, buf, first, len(data), loc)
 	copy(dst, data)
 }

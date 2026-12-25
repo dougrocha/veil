@@ -4,6 +4,8 @@ import "core:log"
 import "core:math"
 import "core:mem/virtual"
 import "core:strings"
+import "core:os"
+import "core:time"
 
 import "backend"
 
@@ -314,10 +316,13 @@ texture_load_default :: #force_inline proc(engine: ^Engine, which: DefaultTextur
 }
 
 texture_load_from_file :: proc(engine: ^Engine, path: string, is_srgb: bool = true) -> TextureHandle {
+	path := path
+	if backend.ls_norm_path do path, _ = strings.replace_all(path, "\\", "/", context.temp_allocator)
 	ts := &engine.texture_system
 	cache := TextureCache.Srgb if is_srgb else TextureCache.Linear
 	if handle, done := texture_cache_check(ts, cache, path, ts.defaults[.White]); done do return handle
 
+	if backend.ls_mode != "sync" do return ta_enqueue(engine, cache, path, path, nil, is_srgb)
 	img, ok := decode_rgba8_file(path)
 	if !ok do return ts.defaults[.White]
 	defer stbi.image_free(img.pixels)
@@ -331,6 +336,7 @@ texture_load_from_memory :: proc(engine: ^Engine, name: string, data: []byte, is
 	cache := TextureCache.Srgb if is_srgb else TextureCache.Linear
 	if handle, done := texture_cache_check(ts, cache, name, ts.defaults[.White]); done do return handle
 
+	if backend.ls_mode != "sync" do return ta_enqueue(engine, cache, name, "", data, is_srgb)
 	img, ok := decode_rgba8_memory(name, data)
 	if !ok do return ts.defaults[.White]
 	defer stbi.image_free(img.pixels)
@@ -339,7 +345,6 @@ texture_load_from_memory :: proc(engine: ^Engine, name: string, data: []byte, is
 	return texture_register_rgba8(engine, cache, name, img, is_srgb)
 }
 
-@(private = "file")
 DecodedImage :: struct {
 	pixels:                  [^]u8, // always RGBA8; free with stbi.image_free
 	width, height, channels: i32,
@@ -365,8 +370,14 @@ texture_cache_check :: proc(
 
 @(private = "file")
 decode_rgba8_file :: proc(path: string) -> (img: DecodedImage, ok: bool) {
-	c_path := strings.clone_to_cstring(path, context.temp_allocator)
-	img.pixels = stbi.load(c_path, &img.width, &img.height, &img.channels, 4)
+	t := time.tick_now()
+	data, err := os.read_entire_file(path, context.allocator)
+	defer delete(data)
+	if err == nil do backend.ls_disk_delay(len(data))
+	backend.ls_add(.Read, t)
+	t = time.tick_now()
+	img.pixels = stbi.load_from_memory(raw_data(data), i32(len(data)), &img.width, &img.height, &img.channels, 4)
+	backend.ls_add(.Decode, t)
 	if img.pixels == nil {
 		log.errorf("Failed to read image '%s': %s", path, stbi.failure_reason())
 		return {}, false
@@ -376,7 +387,9 @@ decode_rgba8_file :: proc(path: string) -> (img: DecodedImage, ok: bool) {
 
 @(private = "file")
 decode_rgba8_memory :: proc(name: string, data: []byte) -> (img: DecodedImage, ok: bool) {
+	t := time.tick_now()
 	img.pixels = stbi.load_from_memory(raw_data(data), i32(len(data)), &img.width, &img.height, &img.channels, 4)
+	backend.ls_add(.Decode, t)
 	if img.pixels == nil {
 		log.errorf("Failed to decode image '%s' from memory: %s", name, stbi.failure_reason())
 		return {}, false
@@ -393,14 +406,7 @@ texture_register_rgba8 :: proc(
 	is_srgb: bool,
 ) -> TextureHandle {
 	flags: TextureFlags
-	if img.channels == 4 {
-		for i in 0 ..< int(img.width * img.height) {
-			if img.pixels[i * 4 + 3] < 255 {
-				flags += {.Transparent}
-				break
-			}
-		}
-	}
+	if rgba_transparent(img) do flags += {.Transparent}
 
 	texture := Texture {
 		extent        = backend.extent3d(u32(img.width), u32(img.height), 1),
@@ -409,6 +415,17 @@ texture_register_rgba8 :: proc(
 	}
 	texture_upload(&engine.vk_ctx, img.pixels, &texture, is_srgb ? .Rgba8_Unorm_Srgb : .Rgba8_Unorm)
 	return texture_register(engine, cache, key, texture)
+}
+
+rgba_transparent :: proc(img: DecodedImage) -> bool {
+	t := time.tick_now()
+	defer backend.ls_add(.AlphaScan, t)
+	if img.channels == 4 {
+		for i in 0 ..< int(img.width * img.height) {
+			if img.pixels[i * 4 + 3] < 255 do return true
+		}
+	}
+	return false
 }
 
 texture_upload :: proc(
@@ -420,6 +437,8 @@ texture_upload :: proc(
 	w := u32(texture.extent.width)
 	h := u32(texture.extent.height)
 	image_size := w * h * u32(texture.channel_count)
+	backend.ls_tex_uploaded += 1
+	backend.ls_tex_bytes += int(image_size)
 
 	staging := backend.buffer_create(u8, ctx, int(image_size), {.Transfer_Src}, .Upload)
 	defer backend.buffer_destroy(ctx, staging)
@@ -447,6 +466,8 @@ texture_upload :: proc(
 
 
 texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
+	t0 := time.tick_now()
+	defer backend.ls_add(.Cubemap, t0)
 	ts := &engine.texture_system
 	if handle, done := texture_cache_check(ts, .Cube, path, ts.defaults[.Black_Cube]); done do return handle
 
@@ -573,7 +594,6 @@ texture_is_cube :: proc(engine: ^Engine, t: Texture) -> bool {
 	return backend.image_desc(&engine.vk_ctx, t.image).cube
 }
 
-@(private = "file")
 texture_write_slot :: proc(engine: ^Engine, handle: TextureHandle) {
 	t := pool_get(&engine.texture_system.textures, handle)
 	if texture_is_cube(engine, t^) {

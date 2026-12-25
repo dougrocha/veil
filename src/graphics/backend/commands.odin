@@ -1,5 +1,7 @@
 package backend
 
+import "core:time"
+
 import vk "vendor:vulkan"
 
 @(private)
@@ -36,8 +38,10 @@ end_immediate_submit :: proc(ctx: ^Context, cmd: CommandBuffer) {
 		pCommandBufferInfos    = &cmd_info,
 	}
 
+	t0 := time.tick_now()
 	vk_check(vk.QueueSubmit2(ctx.graphics_queue, 1, &submit_info, 0))
 	vk_check(vk.QueueWaitIdle(ctx.graphics_queue))
+	ls_add(.SubmitWait, t0)
 	vk.FreeCommandBuffers(ctx.device, ctx.upload_pool, 1, &cmd)
 }
 

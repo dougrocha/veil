@@ -155,8 +155,14 @@ mesh_geometry_upload :: proc(
 	}
 	first_vertex = i32(ms.next_vertex)
 	first_index = u32(ms.next_index)
-	backend.buffer_upload_range(&engine.vk_ctx, ms.vertex_buffer, packed, ms.next_vertex)
-	backend.buffer_upload_range(&engine.vk_ctx, ms.index_buffer, indices, ms.next_index)
+	if geom_batch {
+		if len(geom_v) == 0 do geom_v0, geom_i0 = ms.next_vertex, ms.next_index
+		append(&geom_v, ..packed)
+		append(&geom_i, ..indices)
+	} else {
+		backend.buffer_upload_range(&engine.vk_ctx, ms.vertex_buffer, packed, ms.next_vertex)
+		backend.buffer_upload_range(&engine.vk_ctx, ms.index_buffer, indices, ms.next_index)
+	}
 	ms.next_vertex += len(vertices)
 	ms.next_index += len(indices)
 	return
@@ -305,4 +311,17 @@ model_name :: proc(engine: ^Engine, model: ModelHandle) -> string {
 
 model_bounds :: proc(engine: ^Engine, model: ModelHandle) -> BoundingSphere {
 	return pool_get(&engine.model_system.models, model).bounds
+}
+
+geom_batch: bool
+geom_v: [dynamic]Vertex
+geom_i: [dynamic]u32
+geom_v0, geom_i0: int
+geom_flush :: proc(engine: ^Engine) {
+	if len(geom_v) == 0 do return
+	ms := &engine.model_system
+	backend.buffer_upload_range(&engine.vk_ctx, ms.vertex_buffer, geom_v[:], geom_v0)
+	backend.buffer_upload_range(&engine.vk_ctx, ms.index_buffer, geom_i[:], geom_i0)
+	delete(geom_v); delete(geom_i)
+	geom_v, geom_i = nil, nil
 }

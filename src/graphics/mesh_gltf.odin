@@ -7,11 +7,15 @@ import "core:mem/virtual"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:time"
+import "backend"
 
 import cgltf "vendor:cgltf"
 
 @(private = "file")
 gltf_open :: proc(path: string) -> (^cgltf.data, bool) {
+	t0 := time.tick_now()
+	defer backend.ls_add(.GltfOpen, t0)
 	c_path := strings.clone_to_cstring(path, context.temp_allocator)
 
 	options := cgltf.options{}
@@ -59,6 +63,8 @@ gltf_node_world :: proc(node: ^cgltf.node) -> Mat4x4 {
 }
 
 model_load_gltf :: proc(engine: ^Engine, path: string) -> ModelHandle {
+	t0 := time.tick_now()
+	defer backend.ls_add(.GltfTotal, t0)
 	gltf_data, ok := gltf_open(path)
 	if !ok do return INVALID_MODEL
 	defer cgltf.free(gltf_data)
@@ -88,6 +94,8 @@ model_load_gltf :: proc(engine: ^Engine, path: string) -> ModelHandle {
 }
 
 model_load_gltf_parts :: proc(engine: ^Engine, path: string, split_primitives: bool) -> []ModelPart {
+	t0 := time.tick_now()
+	defer backend.ls_add(.GltfTotal, t0)
 	gltf_data, ok := gltf_open(path)
 	if !ok do return nil
 	defer cgltf.free(gltf_data)
@@ -195,6 +203,7 @@ gltf_load_primitive :: proc(
 		return
 	}
 
+	t0 := time.tick_now()
 	linear := linalg.matrix3_from_matrix4(xform)
 	normal_matrix := linalg.transpose(linalg.inverse(linear))
 	mirrored := linalg.determinant(linear) < 0
@@ -249,10 +258,13 @@ gltf_load_primitive :: proc(
 		for i := 0; i + 2 < len(indices); i += 3 do indices[i + 1], indices[i + 2] = indices[i + 2], indices[i + 1]
 	}
 
+	backend.ls_add(.Vertices, t0)
 	prim_mat: MaterialHandle
 	if prim.material != nil do prim_mat = gltf_extract_material(engine, path, data, prim.material)
 
+	t1 := time.tick_now()
 	first_vertex, first_index := mesh_geometry_upload(engine, vertices, indices)
+	backend.ls_add(.GeomUpload, t1)
 	mesh = Mesh {
 		first_vertex = first_vertex,
 		first_index  = first_index,

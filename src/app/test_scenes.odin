@@ -611,6 +611,10 @@ load_many_lights :: proc(engine: ^gfx.Engine, world: ^World) {
 
 // VEIL_SCENE picks a test scene by name; the default is emissive.
 load_scene_from_env :: proc(engine: ^gfx.Engine, world: ^World) {
+	if f, ok := os.lookup_env("VEIL_FILE", context.temp_allocator); ok {
+		entity_spawn_parts(world, gfx.model_load_parts(engine, f, split_primitives = true), gfx.transform_create())
+		return
+	}
 	name := os.get_env("VEIL_SCENE", context.temp_allocator)
 	switch name {
 	case "pbr":

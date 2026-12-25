@@ -63,6 +63,7 @@ engine_create :: proc(
 		return false
 	}
 	engine.config = config
+	geom_batch = backend.ls_env_int("VEIL_BATCH_GEOM", 0) != 0
 	frame_dump_init(engine)
 	bench_init(engine)
 	debug_env_init(engine)
@@ -75,6 +76,7 @@ engine_create :: proc(
 }
 
 engine_destroy :: proc(self: ^Engine) {
+	texture_pump(self, 1 << 60, true)
 	backend.device_wait_idle(&self.vk_ctx)
 
 	renderer_destroy(self)
@@ -150,6 +152,26 @@ renderer_destroy :: proc(engine: ^Engine) {
 // Draws packet from its camera. width/height: the window's drawable size this frame; used when
 // the swapchain must be recreated.
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
+	t_flush := time.tick_now()
+	if len(geom_v) > 0 {
+		geom_flush(engine)
+		backend.ls_add(.GeomUpload, t_flush)
+	}
+	if ta_pending > 0 {
+		if ls_last_pending != {} do ls_worst_stream_frame = max(ls_worst_stream_frame, tick_ms(ls_last_pending))
+		ls_last_pending = time.tick_now()
+		ls_stream_frames += 1
+	}
+	texture_pump(engine, 1 << 60 if backend.ls_mode == "par" else backend.ls_env_int("VEIL_PUMP_MB", 64) << 20, backend.ls_mode == "par")
+	defer {
+		if !backend.ls_first_frame_done do backend.ls_report("first_frame")
+		backend.ls_first_frame_done = true
+		if !backend.ls_done && ta_pending == 0 {
+			backend.ls_report("textures_ready")
+			log.infof("LOAD stream: frames=%d worst_frame=%.1fms", ls_stream_frames, ls_worst_stream_frame)
+			backend.ls_done = true
+		}
+	}
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
 	defer free_all(context.temp_allocator)
 	defer stats_memory_sample(engine)
@@ -349,3 +371,7 @@ gpu_cull_collect :: proc(engine: ^Engine) {
 	backend.buffer_read(&engine.vk_ctx, frame.cull_readback_commands, commands)
 	engine.stats.gpu_visible = gpu_visible_sum(commands)
 }
+
+ls_last_pending: time.Tick
+ls_worst_stream_frame: f64
+ls_stream_frames: int

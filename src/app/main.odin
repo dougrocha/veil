@@ -9,6 +9,7 @@ import "core:time"
 import sdl "vendor:sdl3"
 
 import gfx "veil:graphics"
+import "veil:graphics/backend"
 
 main :: proc() {
 	when ODIN_DEBUG {
@@ -33,6 +34,7 @@ main :: proc() {
 	}
 	defer sdl.Quit()
 
+	backend.ls_init()
 	engine: gfx.Engine
 	world: World
 	width, height := u32(1280), u32(720)
@@ -67,7 +69,9 @@ main :: proc() {
 	last_frame_time := time.now()
 	_, bench_move := os.lookup_env("VEIL_BENCH_MOVE", context.temp_allocator)
 
+	backend.ls_report("before_scene")
 	load_scene_from_env(&engine, &world)
+	backend.ls_report("scene_loaded")
 	if !entity_alive(&world, world.active_camera) {
 		world.active_camera = entity_spawn_camera(&world, gfx.camera_create())
 	}

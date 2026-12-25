@@ -2,6 +2,7 @@ package backend
 
 import "core:log"
 import "core:mem"
+import "core:time"
 
 import vma "shared:odin-vma"
 import vk "vendor:vulkan"
@@ -112,6 +113,8 @@ image_create :: proc(ctx: ^Context, desc: ImageDesc) -> Image {
 		flags         = {.CUBE_COMPATIBLE} if desc.cube else {},
 	}
 
+	t0 := time.tick_now()
+	defer ls_add(.ImageCreate, t0)
 	slot := ImageSlot {
 		desc = desc,
 	}
