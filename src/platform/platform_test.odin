@@ -1,5 +1,6 @@
 package platform
 
+import "core:mem/virtual"
 import "core:slice"
 import "core:testing"
 
@@ -102,4 +103,23 @@ a_cleared_queue_keeps_nothing_typed :: proc(t: ^testing.T) {
 	event_queue_clear(&q)
 	testing.expect(t, slice.all_of(events, 0), "the events are still in memory")
 	testing.expect(t, slice.all_of(text, 0), "the text is still in memory")
+}
+
+@(test)
+a_queue_that_grows_leaves_nothing_typed_behind :: proc(t: ^testing.T) {
+	// Its free does nothing, so the array that was outgrown can still be looked at.
+	arena: virtual.Arena
+	testing.expect(t, virtual.arena_init_growing(&arena) == nil)
+	defer virtual.arena_destroy(&arena)
+	context.allocator = virtual.arena_allocator(&arena)
+	q: Event_Queue
+	testing.expect(t, event_queue_init(&q))
+	defer event_queue_destroy(&q)
+	count := cap(q.events) + 1
+	for i in 0 ..< count - 1 do event_push(&q, input.Key_Event{key = .A, scan = u16(i), down = true})
+	outgrown := slice.to_bytes(q.events[:])
+	event_push(&q, input.Key_Event{key = .A, scan = u16(count - 1), down = true})
+	testing.expect(t, slice.all_of(outgrown, 0), "the events are still in the old array")
+	testing.expect_value(t, len(q.events), count)
+	for event, i in q.events do testing.expect_value(t, event.(input.Key_Event).scan, u16(i))
 }
