@@ -4,28 +4,25 @@ package platform
 import wl "shared:odin-wayland"
 import "shared:odin-wayland/ext"
 
-// The newest version the listeners handle.
 @(private)
 SESSION_LOCK_VERSION :: 1
 
 Lock_State :: enum {
 	None,
-	Pending, // asked for: the desktop can still be on screen
-	Locked, // only session_unlock ends this, and the session stays locked when the app is gone
-	Finished, // the compositor refused the lock, or took it back
+	Pending,
+	Locked,
+	Finished,
 }
 
 Lock_Window_Error :: enum {
 	None,
-	No_Lock, // lock_state is neither Pending nor Locked, or stopped being so while the window was made
-	No_Output, // there is none with that id, or it went while the window was made
-	Has_Window, // the output already has a lock window
-	Failed, // out of memory, or the connection to the compositor is gone
+	No_Lock,
+	No_Output,
+	Has_Window,
+	Failed,
 }
 
-// Asks the compositor to lock the session. pump brings the answer, in p.lock_state. Make a window for
-// every output at once, without waiting for it: the compositor may wait for them.
-// False when the compositor doesn't offer ext_session_lock_manager_v1, or p already has a lock.
+// Make a window for every output at once, without waiting for .Locked: the compositor may wait for them.
 @(require_results)
 session_lock :: proc(p: ^Platform) -> (ok: bool) {
 	if p.lock_manager == nil || p.lock != nil do return false
@@ -35,8 +32,6 @@ session_lock :: proc(p: ^Platform) -> (ok: bool) {
 	return true
 }
 
-// The only way to unlock. False when p.lock_state isn't Locked, or when the connection was lost before
-// the compositor confirmed: the session may then still be locked. Destroy the lock windows afterwards.
 @(require_results)
 session_unlock :: proc(p: ^Platform) -> (ok: bool) {
 	if p.lock_state != .Locked do return false
@@ -46,12 +41,6 @@ session_unlock :: proc(p: ^Platform) -> (ok: bool) {
 	return wl.display_roundtrip(p.display) >= 0
 }
 
-// The window that covers one output while the session is locked. output is an Output.id.
-//
-// It is shown, drawn and destroyed like any window, and gets no Close_Event. When its output goes away
-// or the lock ends it can't be drawn from then on: destroy its swapchain and Vulkan surface, then the
-// window. It dispatches events, so p.outputs and p.lock_state can change under a loop: compare the
-// outputs with your windows on every turn.
 window_create_lock :: proc(p: ^Platform, output: u32) -> (w: ^Window, err: Lock_Window_Error) {
 	if p.lock == nil do return nil, .No_Lock
 	target := output_find(p, output)
@@ -86,7 +75,6 @@ window_ack_lock :: proc(w: ^Window) {
 	}
 }
 
-// For shutdown. It must never unlock: a session that is locked stays so.
 @(private)
 session_lock_abandon :: proc(p: ^Platform) {
 	#partial switch p.lock_state {

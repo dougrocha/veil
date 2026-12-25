@@ -19,8 +19,8 @@ Platform :: struct {
 	viewporter:        ^wp.viewporter, // optional, as is fractional_scales
 	fractional_scales: ^wp.fractional_scale_manager_v1,
 	layer_shell:       ^wlr.layer_shell_v1, // optional, only window_create_overlay needs it
-	lock_manager:      ^ext.session_lock_manager_v1, // optional, only session_lock needs it
-	lock:              ^ext.session_lock_v1, // nil unless lock_state is Pending or Locked
+	lock_manager:      ^ext.session_lock_manager_v1,
+	lock:              ^ext.session_lock_v1,
 	lock_state:        Lock_State,
 	seat:              ^wl.seat,
 	pointer:           ^wl.pointer,

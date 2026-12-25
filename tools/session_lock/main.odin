@@ -1,10 +1,6 @@
 #+build linux
 package session_lock
 
-// Locks the session of a nested compositor and covers every output with one colour, to test
-// src/platform/lock_linux.odin. Prints state changes, outputs and pressed keys. It unlocks a number of
-// seconds after the lock holds, or never. SIGINT makes it shut down without unlocking.
-
 import "core:fmt"
 import "core:log"
 import "core:math"
