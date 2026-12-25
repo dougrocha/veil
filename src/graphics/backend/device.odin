@@ -4,7 +4,9 @@ import "base:runtime"
 
 import "core:log"
 import "core:mem/virtual"
+import "core:os"
 import "core:slice"
+import "core:strconv"
 import "core:strings"
 
 import vma "shared:odin-vma"
@@ -76,6 +78,11 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	frame_sync_create(ctx)
 
 	ctx.msaa_samples = vk_get_max_usable_sample_count(ctx)
+	if v, ok := os.lookup_env("X_MSAA", context.temp_allocator); ok {
+		n, _ := strconv.parse_int(v)
+		ctx.msaa_samples = u32(n)
+	}
+	log.infof("X msaa %d", ctx.msaa_samples)
 	properties := vk_get_physical_device_properties(ctx)
 	ctx.max_draw_indirect_count = properties.limits.maxDrawIndirectCount
 	// MoltenVK supports far less than a desktop GPU, so bindless array sizes must be

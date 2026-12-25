@@ -1,5 +1,11 @@
 package backend
 
+import "core:log"
+import "core:time"
+
+x_sum: [3]f64
+x_n: int
+
 frame_begin :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) -> (cmd: CommandBuffer, ok: bool) {
 	if width == 0 || height == 0 do return {}, false
 
@@ -64,9 +70,20 @@ frame_slot :: proc(ctx: ^Context) -> int {
 
 @(private = "file")
 frame_submit_present :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer) -> (presented: bool) {
+	t0 := time.tick_now()
 	cmd_end_recording(cmd)
+	t1 := time.tick_now()
 	queue_submit_frame(ctx, cmd, swapchain)
+	t2 := time.tick_now()
 	result := queue_present_frame(ctx, swapchain)
+	t3 := time.tick_now()
+	x_n += 1
+	if x_n > 120 {
+		x_sum[0] += time.duration_milliseconds(time.tick_diff(t0, t1))
+		x_sum[1] += time.duration_milliseconds(time.tick_diff(t1, t2))
+		x_sum[2] += time.duration_milliseconds(time.tick_diff(t2, t3))
+	}
+	if x_n == 400 do log.errorf("X end %.3f submit %.3f present %.3f", x_sum[0] / 280, x_sum[1] / 280, x_sum[2] / 280)
 	if result != .Success do swapchain.require_recreate = true
 	return result != .OutOfDate
 }

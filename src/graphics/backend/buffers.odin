@@ -3,6 +3,7 @@ package backend
 import "base:runtime"
 import "core:fmt"
 import "core:mem"
+import "core:os"
 
 import vma "shared:odin-vma"
 import vk "vendor:vulkan"
@@ -115,6 +116,12 @@ buffer_create :: proc(
 	slot := BufferSlot {
 		desc = desc,
 	}
+	mem_kind := memory
+	x_host := false
+	if v, up := os.lookup_env("X_UPLOAD", context.temp_allocator); up && memory == .Shared {
+		mem_kind = .Upload
+		x_host = v == "host"
+	}
 	alloc_info: vma.Allocation_Info
 	vk_check(
 		vma.create_buffer(
@@ -124,13 +131,18 @@ buffer_create :: proc(
 				size = vk.DeviceSize(desc.size),
 				usage = buffer_usage_to_vk(usage),
 			},
-			vma.Allocation_Create_Info{usage = .Auto, flags = buffer_memory_to_vma(memory)},
+			vma.Allocation_Create_Info{usage = .Auto_Prefer_Host if x_host && memory == .Shared else .Auto, flags = buffer_memory_to_vma(mem_kind)},
 			&slot.buffer,
 			&slot.alloc,
 			&alloc_info,
 		),
 	)
 	slot.mapped = alloc_info.mapped_data
+	if _, ml := os.lookup_env("X_MEMLOG", context.temp_allocator); ml && memory == .Shared {
+		props: ^vk.PhysicalDeviceMemoryProperties
+		vma.get_memory_properties(ctx.vma_allocator, &props)
+		fmt.eprintfln("[ERROR] X mem %v KB=%d flags=%v", typeid_of(T), desc.size / 1024, props.memoryTypes[alloc_info.memory_type].propertyFlags)
+	}
 
 	if usage & ADDRESS_USAGE != {} {
 		addr_info := vk.BufferDeviceAddressInfo {

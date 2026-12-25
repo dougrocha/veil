@@ -3,6 +3,7 @@ package graphics
 import "core:log"
 import "core:math"
 import "core:math/linalg"
+import "core:os"
 
 import "backend"
 
@@ -40,6 +41,10 @@ Shadows :: struct {
 	casters:     ShadowCasters,
 }
 
+x_static: [ShadowAtlasKind]ShadowAtlas
+x_split_on, x_split_now: bool
+x_saved: [ShadowAtlasKind][64]bool
+
 shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 	if backend.format_supports_linear_filter(ctx, SHADOW_DEPTH_FORMAT) {
 		log.infof("Shadow depth format %v supports linear filtering", SHADOW_DEPTH_FORMAT)
@@ -49,15 +54,23 @@ shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 			SHADOW_DEPTH_FORMAT,
 		)
 	}
-	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, MAX_POINT_SHADOW_LIGHTS * 6, cube = true)
+	cube_layers, layers_2d := u32(MAX_POINT_SHADOW_LIGHTS * 6), u32(MAX_SHADOW_2D_SLOTS)
+	if _, small := os.lookup_env("X_SMALL_SHADOW", context.temp_allocator); small do cube_layers, layers_2d = 6, 4
+	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, cube_layers, cube = true)
 	backend.bindless_write_fixed(ctx, .Depth_Cube_Array, shadows.point_atlas.image, shadows.point_atlas.sampler)
-	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, MAX_SHADOW_2D_SLOTS, cube = false)
+	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, layers_2d, cube = false)
+	if _, on := os.lookup_env("X_SPLIT", context.temp_allocator); on {
+		x_split_on = true
+		x_static[.Atlas_2D] = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, layers_2d, cube = false)
+		x_static[.Cube] = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, cube_layers, cube = true)
+	}
 	backend.bindless_write_fixed(ctx, .Depth_2D_Array, shadows.atlas_2d.image, shadows.atlas_2d.sampler)
 }
 
 shadows_destroy :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 	shadow_atlas_destroy(ctx, &shadows.atlas_2d)
 	shadow_atlas_destroy(ctx, &shadows.point_atlas)
+	if x_split_on do for &a in x_static do shadow_atlas_destroy(ctx, &a)
 	shadow_casters_destroy(&shadows.casters)
 }
 
@@ -206,6 +219,22 @@ shadow_passes_build :: proc(
 	packet := input.packet
 	shadow_lights := packet.settings.lights if packet.settings.shadows else LightTypes{}
 	aspect := extent_aspect(input.targets.extent)
+	input := input
+	x_movers: ShadowCasters
+	if _, on := os.lookup_env("X_MOVERS", context.temp_allocator); on && len(input.history.changes) > 0 {
+		moved := make(map[u32]bool, context.temp_allocator)
+		for c in input.history.changes do moved[c.id] = true
+		x_movers.runs = make([dynamic]DrawRun, context.temp_allocator)
+		x_movers.ids = make([dynamic]u32, context.temp_allocator)
+		x_movers.bounds = make([dynamic]CasterBounds, context.temp_allocator)
+		for run in input.casters.runs {
+			ids := make([dynamic]u32, context.temp_allocator)
+			for id in run.ids do if id in moved do append(&ids, id)
+			if len(ids) > 0 do append(&x_movers.runs, DrawRun{mesh = run.mesh, kind = run.kind, ids = ids[:]})
+		}
+		input.casters = &x_movers
+		x_split_now = len(input.history.changes) < 1000
+	}
 	plan = shadow_plan(packet.lights, input.history.changes[:], packet.camera, aspect, input.cache, shadow_lights)
 	for kind in ShadowAtlasKind {
 		views := make([dynamic]ShadowPassView, context.temp_allocator)
@@ -263,9 +292,14 @@ record_shadow :: proc(r: ^Recorder, p: ^ShadowPass) {
 	atlas := r.atlas_2d if p.atlas == .Atlas_2D else r.atlas_cube
 	for planned in p.views {
 		view := planned.view
+		split := x_split_on && x_split_now && x_saved[p.atlas][view.layer]
+		if split {
+			backend.x_copy_layer(r.cmd, x_static[p.atlas].image, atlas, view.layer)
+			backend.image_barrier(r.cmd, atlas, .Depth_Write, backend.ImageAspectFlags{.Depth}, base_array_layer = view.layer)
+		}
 		encoder := backend.begin_render_pass(
 			r.cmd,
-			backend.PassConfig{depth = {image = atlas, layer = view.layer}, load_op = .Clear, store_depth = true},
+			backend.PassConfig{depth = {image = atlas, layer = view.layer}, load_op = .Load if split else .Clear, store_depth = true},
 		)
 		backend.cmd_bind_index_buffer(encoder, r.geometry.index)
 		backend.cmd_set_depth_bias(encoder, 1.25, 0, 1.75)
@@ -286,5 +320,10 @@ record_shadow :: proc(r: ^Recorder, p: ^ShadowPass) {
 			cull_record_groups(r, encoder, draws, &pc)
 		}
 		backend.end_render_pass(encoder)
+		if x_split_on && !split {
+			backend.x_copy_layer(r.cmd, atlas, x_static[p.atlas].image, view.layer)
+			backend.image_barrier(r.cmd, atlas, .Depth_Write, backend.ImageAspectFlags{.Depth}, base_array_layer = view.layer)
+			x_saved[p.atlas][view.layer] = true
+		}
 	}
 }

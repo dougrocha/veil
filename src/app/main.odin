@@ -4,6 +4,8 @@ import "core:fmt"
 import "core:log"
 import "core:mem"
 import "core:os"
+import "core:strconv"
+import "core:math"
 import "core:time"
 
 import sdl "vendor:sdl3"
@@ -36,10 +38,13 @@ main :: proc() {
 	engine: gfx.Engine
 	world: World
 	width, height := u32(1280), u32(720)
+	if v, ok := os.lookup_env("X_W", context.temp_allocator); ok { n, _ := strconv.parse_int(v); width = u32(n) }
+	if v, ok := os.lookup_env("X_H", context.temp_allocator); ok { n, _ := strconv.parse_int(v); height = u32(n) }
 	window: ^sdl.Window
 
 	// Frame dumps compare pixels across runs, so a fixed size keeps a tiling compositor from resizing mid-capture.
 	window_flags := sdl.WindowFlags{.VULKAN, .RESIZABLE}
+	if width > 1280 do window_flags = {.VULKAN, .BORDERLESS}
 	if _, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator); dumping do window_flags -= {.RESIZABLE}
 
 	window = sdl.CreateWindow("veil", i32(width), i32(height), window_flags)
@@ -65,6 +70,14 @@ main :: proc() {
 	defer world_destroy(&world)
 
 	last_frame_time := time.now()
+	x_int :: proc(name: string) -> int {
+		v, ok := os.lookup_env(name, context.temp_allocator)
+		if !ok do return 0
+		n, _ := strconv.parse_int(v)
+		return n
+	}
+	x_points, x_spots, x_objs, x_lights := x_int("X_MOVE_POINTS"), x_int("X_MOVE_SPOTS"), x_int("X_MOVE_OBJS"), x_int("X_LIGHTS")
+	x_step := x_int("X_STEP")
 	_, bench_move := os.lookup_env("VEIL_BENCH_MOVE", context.temp_allocator)
 
 	load_scene_from_env(&engine, &world)
@@ -72,6 +85,15 @@ main :: proc() {
 		world.active_camera = entity_spawn_camera(&world, gfx.camera_create())
 	}
 
+	if x_lights > 0 {
+		for i in 0 ..< x_lights {
+			a := f32(i) * 2.399963
+			r := 11 * math.sqrt(f32(i) / f32(x_lights))
+			light_spawn_point(&world.lights, gfx.PointLight{pos = {math.cos(a) * r, 1.5, math.sin(a) * r}, range = f32(max(x_int("X_RANGE"), 2)), shadow_near = 0.1, color = {1, .8, .6}, intensity = 1.5})
+		}
+	}
+	if x_int("X_INSIDE") > 0 do entity_get(&world, world.active_camera).camera = gfx.camera_create({0, 1.5, 2}, yaw = -90, pitch = -10)
+	x_frame := 0
 	app := app_create()
 	gfx.render_settings_from_env(&app.settings)
 
@@ -131,6 +153,20 @@ main :: proc() {
 		if bench_move do held += {.Right}
 		camera_apply_movement(active_cam, held, delta_time)
 
+		x_frame += 1
+		{
+			d := f32(0.01) if x_frame % 2 == 0 else f32(-0.01)
+			for i in 0 ..< min(x_points, int(world.lights.point_light_count)) do world.lights.point_lights[i].pos.x += d
+			for i in 0 ..< min(x_spots, int(world.lights.spot_light_count)) do world.lights.spot_lights[i].pos.x += d
+			left := x_objs
+			for &e in world.entities.values[2:world.entities.high_water] {
+				if left == 0 do break
+				if .Renderable not_in e.flags do continue
+				e.local_transform.translation.x += d
+				left -= 1
+			}
+			if x_step > 0 && x_frame > 100 do active_cam.position.x += f32(x_step) / 1000
+		}
 		world_flush(&world)
 		world_update(&world, delta_time)
 		packet := world_extract(&world)
@@ -139,7 +175,7 @@ main :: proc() {
 		packet.settings = app.settings
 		packet.overlay = &overlay
 		gizmo_draw(&app.gizmo, &overlay, &world, packet.camera, entity_bounds(&engine, &world, world.selected))
-		if app.show_stats {
+		if app.show_stats && x_int("X_NOSTATS") == 0 {
 			post := packet.camera.post
 			post_line := post_control_line(post, app.post_control, gfx.bloom_levels(&engine, post.bloom_max_levels))
 			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})

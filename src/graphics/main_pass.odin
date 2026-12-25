@@ -1,6 +1,7 @@
 package graphics
 
 import "backend"
+import "core:os"
 
 MainPass :: struct {
 	opaque:                       ViewDraws,
@@ -64,7 +65,8 @@ record_main :: proc(r: ^Recorder, p: ^MainPass) {
 	defer backend.end_render_pass(encoder)
 	backend.cmd_bind_index_buffer(encoder, r.geometry.index)
 	pc := rec_mesh_push_constants(r)
-	switch draws in p.opaque {
+	_, twice := os.lookup_env("X_TWICE", context.temp_allocator)
+	for _ in 0 ..< (2 if twice else 1) do switch draws in p.opaque {
 	case DrawGroups:
 		layout_record_groups(r, encoder, draws, &pc)
 	case CullDraws:

@@ -4,6 +4,7 @@ import "backend"
 import "core:log"
 import "core:math"
 import "core:math/linalg"
+import "core:os"
 
 @(shader_shared)
 CLUSTER_X :: 16
@@ -161,7 +162,11 @@ record_clusters :: proc(r: ^Recorder, p: ^ClustersPass) {
 	encoder := backend.begin_compute_pass(r.cmd)
 	backend.pipeline_bind_compute(encoder, rec_pipeline(r, .Clusters))
 	backend.pipeline_push_compute(encoder, &pc)
-	backend.cmd_dispatch(encoder, p.groups, 1, 1)
+	if _, alt := os.lookup_env("X_CLUSTER", context.temp_allocator); alt {
+		backend.cmd_dispatch(encoder, CLUSTER_X / 8, 1, CLUSTER_Z)
+	} else {
+		backend.cmd_dispatch(encoder, p.groups, 1, 1)
+	}
 	backend.cmd_barrier_compute_write_to_fragment_read(encoder)
 	backend.end_compute_pass(encoder)
 }

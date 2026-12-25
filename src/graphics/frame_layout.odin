@@ -1,6 +1,16 @@
 package graphics
 
 import "backend"
+import "core:os"
+
+x_local: int
+x_local_shadow :: proc() -> bool {
+	if x_local == 0 {
+		_, on := os.lookup_env("X_LOCAL", context.temp_allocator)
+		x_local = 2 if on else 1
+	}
+	return x_local == 2
+}
 
 FrameBudget :: struct {
 	instance_ids, indirect_commands: u32,
@@ -320,6 +330,7 @@ cull_push_runs :: proc(
 	first_batch := u32(len(b.runs))
 	for run in runs {
 		kind := group_kind.? or_else run.kind
+		if kind == .Shadow && x_local_shadow() do kind = .Shadow_Local_Masked if run.kind == .Shadow_Directional_Masked else .Shadow_Local
 		if len(groups) == 0 || groups[len(groups) - 1].kind != kind {
 			append(&groups, CullGroup{kind = kind, commands = {first = u32(len(b.runs))}})
 		}

@@ -18,7 +18,7 @@ shadow_atlas_create :: proc(ctx: ^backend.Context, size: u32, layers: u32, cube:
 	desc := backend.image_desc_default(
 		backend.extent3d(size, size, 1),
 		SHADOW_DEPTH_FORMAT,
-		{.DepthStencilAttachment, .Sampled},
+		{.DepthStencilAttachment, .Sampled, .TransferSrc, .TransferDst},
 	)
 	desc.array_layers = layers
 	desc.cube = cube

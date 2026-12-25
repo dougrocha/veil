@@ -717,3 +717,15 @@ format_supports_linear_filter :: proc(ctx: ^Context, format: Format) -> bool {
 	format_props := vk_get_physical_device_format_properties(ctx, format_to_vk(format))
 	return .SAMPLED_IMAGE_FILTER_LINEAR in format_props.optimalTilingFeatures
 }
+
+x_copy_layer :: proc(cmd: CommandBuffer, src, dst: Image, layer: u32) {
+	e := image_slot(cmd.ctx, src).desc.extent
+	image_barrier(cmd, src, .Transfer_Src, ImageAspectFlags{.Depth}, base_array_layer = layer)
+	image_barrier(cmd, dst, .Transfer_Dst, ImageAspectFlags{.Depth}, base_array_layer = layer)
+	region := vk.ImageCopy {
+		srcSubresource = {aspectMask = {.DEPTH}, baseArrayLayer = layer, layerCount = 1},
+		dstSubresource = {aspectMask = {.DEPTH}, baseArrayLayer = layer, layerCount = 1},
+		extent         = {e.width, e.height, 1},
+	}
+	vk.CmdCopyImage(cmd.handle, image_slot(cmd.ctx, src).image, .TRANSFER_SRC_OPTIMAL, image_slot(cmd.ctx, dst).image, .TRANSFER_DST_OPTIMAL, 1, &region)
+}
