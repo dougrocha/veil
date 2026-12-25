@@ -179,21 +179,51 @@ material_create_default :: proc(engine: ^Engine) {
 	material_write_gpu(engine, 0, default)
 }
 
+material_uses_texture :: proc(m: Material, handle: TextureHandle) -> bool {
+	return(
+		m.base_color_texture == handle ||
+		m.metallic_roughness_texture == handle ||
+		m.normal_map_texture == handle ||
+		m.occlusion_texture == handle ||
+		m.emissive_texture == handle \
+	)
+}
+
+// Rewrites materials that frames in flight may read: call it only while the queue is idle.
+materials_texture_loaded :: proc(engine: ^Engine, handle: TextureHandle) {
+	ms := &engine.material_system
+	for material, i in ms.materials.values {
+		if !pool_is_alive(&ms.materials, Index(i)) || !material_uses_texture(material, handle) do continue
+		material_write_gpu(engine, Index(i), material)
+		// Cached shadows of a masked material were cut out with the stand-in's alpha.
+		if material.alpha_mode == .Mask && material.base_color_texture == handle {
+			shadow_cache_invalidate(&engine.shadows.cache)
+		}
+	}
+}
+
+material_to_gpu :: proc(ts: ^TextureSystem, m: Material) -> GpuMaterial {
+	emissive := m.emissive
+	// A white stand-in would glow.
+	if .Loading in pool_get(&ts.textures, m.emissive_texture).flags do emissive = {}
+	return GpuMaterial {
+		base_color = m.base_color,
+		perceptual_roughness = m.perceptual_roughness,
+		metallic = m.metallic,
+		base_color_texture = texture_index_now(ts, m.base_color_texture, .White),
+		metallic_roughness_texture = texture_index_now(ts, m.metallic_roughness_texture, .Metallic_Roughness),
+		normal_map_texture = texture_index_now(ts, m.normal_map_texture, .Flat_Normal),
+		occlusion_texture = texture_index_now(ts, m.occlusion_texture, .Occlusion),
+		alpha_mode = m.alpha_mode,
+		alpha_cutoff = m.alpha_cutoff,
+		double_sided = u32(m.double_sided),
+		emissive = {emissive.x, emissive.y, emissive.z, 0},
+		emissive_texture = texture_index_now(ts, m.emissive_texture, .White),
+	}
+}
+
 @(private = "file")
 material_write_gpu :: proc(engine: ^Engine, slot: Index, m: Material) {
-	gpu_mat := GpuMaterial {
-		base_color                 = m.base_color,
-		perceptual_roughness       = m.perceptual_roughness,
-		metallic                   = m.metallic,
-		base_color_texture         = texture_index(m.base_color_texture),
-		metallic_roughness_texture = texture_index(m.metallic_roughness_texture),
-		normal_map_texture         = texture_index(m.normal_map_texture),
-		occlusion_texture          = texture_index(m.occlusion_texture),
-		alpha_mode                 = m.alpha_mode,
-		alpha_cutoff               = m.alpha_cutoff,
-		double_sided               = u32(m.double_sided),
-		emissive                   = {m.emissive.x, m.emissive.y, m.emissive.z, 0},
-		emissive_texture           = texture_index(m.emissive_texture),
-	}
+	gpu_mat := material_to_gpu(&engine.texture_system, m)
 	backend.buffer_write(&engine.vk_ctx, engine.material_system.buffer, gpu_mat, int(slot))
 }

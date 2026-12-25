@@ -36,8 +36,9 @@ main :: proc() {
 	check_gpu_cull_compare()
 	check_image_decode()
 	check_image_cancel()
+	check_texture_stand_ins()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, shadow atlas growth",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, texture stand-ins, shadow atlas growth",
 	)
 }
 
@@ -1371,4 +1372,33 @@ check_image_cancel :: proc() {
 		}
 		gfx.decode_stop(&queue)
 	}
+}
+
+check_texture_stand_ins :: proc() {
+	ts: gfx.TextureSystem
+	ts.textures = handles.pool_init(16, gfx.Texture, context.temp_allocator)
+	for &handle in ts.defaults do handle = handles.pool_alloc(&ts.textures, gfx.Texture{})
+	file := handles.pool_alloc(&ts.textures, gfx.Texture{flags = {.Loading}})
+	material := gfx.Material {
+		base_color_texture         = file,
+		metallic_roughness_texture = file,
+		normal_map_texture         = file,
+		occlusion_texture          = file,
+		emissive_texture           = file,
+		emissive                   = {1, 2, 3},
+	}
+
+	loading := gfx.material_to_gpu(&ts, material)
+	assert(loading.base_color_texture == gfx.texture_index(ts.defaults[.White]))
+	assert(loading.metallic_roughness_texture == gfx.texture_index(ts.defaults[.Metallic_Roughness]))
+	assert(loading.normal_map_texture == gfx.texture_index(ts.defaults[.Flat_Normal]))
+	assert(loading.occlusion_texture == gfx.texture_index(ts.defaults[.Occlusion]))
+	assert(loading.emissive == {}, "a texture that is still loading must not glow")
+
+	handles.pool_get(&ts.textures, file).flags = {}
+	loaded := gfx.material_to_gpu(&ts, material)
+	index := gfx.texture_index(file)
+	assert(loaded.base_color_texture == index && loaded.metallic_roughness_texture == index)
+	assert(loaded.normal_map_texture == index && loaded.occlusion_texture == index && loaded.emissive_texture == index)
+	assert(loaded.emissive == {1, 2, 3, 0})
 }
