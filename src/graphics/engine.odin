@@ -163,6 +163,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws, packet.changed)
 
 	wait_start := time.tick_now()
+	shadows_fit(&engine.vk_ctx, &engine.shadows, packet)
 	cmd, ok := render_targets_begin_frame(engine, width, height)
 	if !ok do return false
 
