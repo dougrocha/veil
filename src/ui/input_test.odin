@@ -1,5 +1,6 @@
 package ui
 
+import "core:slice"
 import "core:strings"
 import "core:testing"
 
@@ -494,6 +495,53 @@ Button "close"
 	testing.expect_value(t, r.out.caption[0], Region_Rect{.Caption, bar})
 	testing.expect_value(t, r.out.caption[1], Region_Rect{.Client, {0, 40, 20, 20}})
 	testing.expect_value(t, r.out.caption[2], Region_Rect{.Close, {20, 40, 40, 20}})
+}
+
+@(private = "file")
+place :: proc(r: ^Rig, key: string, at: Rect, layer: draw.Layer, inert := false) -> ^Box {
+	return float(
+		&r.c,
+		id_root(key),
+		{
+			anchor = anchor_point({at.x, at.y}, margin = 0),
+			layer = layer,
+			inert = inert,
+			stack = {flags = {.Clickable}, width = dip(at.w), height = dip(at.h)},
+		},
+	)
+}
+
+@(test)
+only_boxes_that_overlap_a_caption_are_cut_out_of_it :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, proc(r: ^Rig) {
+		{
+			column(&r.c, 0, {flags = {.Clip}, width = dip(100), height = dip(40)})
+			bar := box(&r.c, id_root("clipped bar"))
+			bar.width, bar.height, bar.region = dip(300), dip(40), .Caption
+			within(&r.c, bar)
+			title := box(&r.c, id_root("title"))
+			title.width, title.height = dip(20), dip(20)
+		}
+		place(r, "over the first", {10, 10, 20, 20}, .Base)
+		place(r, "touches the edge", {0, 40, 20, 20}, .Base)
+		place(r, "over the clipped part", {150, 10, 20, 20}, .Base)
+		place(r, "under the second", {210, 210, 20, 20}, .Base)
+		place(r, "second bar", {200, 200, 100, 40}, .Float).region = .Caption
+		place(r, "half over the second", {290, 230, 40, 40}, .Popup)
+		place(r, "close", {380, 280, 10, 10}, .Popup).region = .Close
+		place(r, "inert", {240, 210, 10, 10}, .Tooltip, inert = true)
+	})
+	want := []Region_Rect {
+		{.Caption, {0, 0, 100, 40}},
+		{.Client, {10, 10, 20, 20}},
+		{.Client, {210, 210, 20, 20}},
+		{.Caption, {200, 200, 100, 40}},
+		{.Client, {290, 230, 40, 40}},
+		{.Close, {380, 280, 10, 10}},
+	}
+	testing.expectf(t, slice.equal(r.out.caption, want), "got %v", r.out.caption)
 }
 
 @(test)
