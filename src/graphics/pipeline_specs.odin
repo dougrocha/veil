@@ -3,9 +3,10 @@ package graphics
 import "backend"
 
 PipelineKind :: enum u8 {
-	Shadow,
 	Shadow_Directional,
 	Shadow_Directional_Masked,
+	Shadow_Local,
+	Shadow_Local_Masked,
 	Mesh,
 	Mesh_Transparent,
 	Mesh_Double_Sided,
@@ -52,12 +53,6 @@ PipelineSpec :: struct {
 
 @(rodata)
 PIPELINE_SPECS := [PipelineKind]PipelineSpec {
-	.Shadow = {
-		shader = "shadow",
-		targets = .Shadow,
-		cull = .None,
-		depth = {test = true, write = true, bias = true, compare = .LessOrEqual},
-	},
 	.Shadow_Directional = {
 		shader = "shadow",
 		stage = .Depth_Only,
@@ -71,6 +66,20 @@ PIPELINE_SPECS := [PipelineKind]PipelineSpec {
 		targets = .Shadow,
 		cull = .None,
 		depth = {test = true, write = true, bias = true, clamp = true, compare = .LessOrEqual},
+	},
+	.Shadow_Local = {
+		shader = "shadow",
+		stage = .Depth_Only,
+		targets = .Shadow,
+		cull = .None,
+		depth = {test = true, write = true, compare = .LessOrEqual},
+	},
+	.Shadow_Local_Masked = {
+		shader = "shadow",
+		fragment = FRAGMENT_MASKED,
+		targets = .Shadow,
+		cull = .None,
+		depth = {test = true, write = true, compare = .LessOrEqual},
 	},
 	.Mesh = {shader = "mesh", targets = .Main, depth = {test = true, write = true, compare = .Less}},
 	.Mesh_Transparent = {shader = "mesh", targets = .Main, blend = .Alpha, depth = {test = true, compare = .Less}},

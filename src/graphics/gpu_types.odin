@@ -41,7 +41,7 @@ GpuTransform :: struct #max_field_align(16) {
 SceneData :: struct #max_field_align(16) {
 	view:                    Mat4x4,
 	proj:                    Mat4x4,
-	point_light_view_proj:   [MAX_POINT_SHADOW_LIGHTS][6]Mat4x4,
+	point_shadow_proj:       [MAX_POINT_SHADOW_LIGHTS]Vec4,
 	shadow_2d_view_proj:     [MAX_SHADOW_2D_SLOTS]Mat4x4,
 	shadow_cascade_data:     [MAX_DIRECTIONAL_LIGHTS]GpuShadowCascadeData,
 	cam_pos_shadow_map_size: Vec4,

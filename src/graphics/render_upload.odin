@@ -43,7 +43,9 @@ scene_data_build :: proc(
 
 	scene.view = camera_get_view_matrix(active_camera^)
 	scene.proj = camera_get_projection_matrix(active_camera^, aspect)
-	scene.point_light_view_proj = plan.point_view_proj
+	for i in 0 ..< min(point_count, MAX_POINT_SHADOW_LIGHTS) {
+		scene.point_shadow_proj[i] = point_shadow_proj(packet.lights.point_lights[i])
+	}
 	scene.shadow_2d_view_proj = plan.shadow_2d_view_proj
 	scene.shadow_cascade_data = plan.cascade_data
 	scene.cam_pos_shadow_map_size = {

@@ -82,7 +82,7 @@ pipelines_rebuild_for_shader :: proc(engine: ^Engine, shader: backend.Shader) ->
 		if reg.shaders[kind] != shader do continue
 		backend.pipeline_destroy(&engine.vk_ctx, reg.pipelines[kind])
 		reg.pipelines[kind] = pipeline_build(engine, kind)
-		if kind == .Shadow || kind == .Shadow_Directional || kind == .Shadow_Directional_Masked do shadow_rebuilt = true
+		if PIPELINE_SPECS[kind].targets == .Shadow do shadow_rebuilt = true
 		log.infof("Rebuilt pipeline: %v", kind)
 	}
 	return

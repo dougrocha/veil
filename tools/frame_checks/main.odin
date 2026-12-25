@@ -9,6 +9,8 @@ import "veil:handles"
 
 main :: proc() {
 	check_shared_layout()
+	check_local_shadow_kinds()
+	check_shadow_near_limit()
 	check_id_overflow()
 	check_cull_batches()
 	check_cull_pass()
@@ -97,12 +99,12 @@ check_shared_layout :: proc() {
 		material = {index = 9},
 	}
 	layout := gfx.layout_builder_make({instance_ids = 8, indirect_commands = 1})
-	shadow, dropped := gfx.layout_push_runs(&layout, {{mesh = &a, ids = {2, 3}}}, gfx.PipelineKind.Shadow)
+	shadow, dropped := gfx.layout_push_runs(&layout, {{mesh = &a, kind = .Shadow_Directional, ids = {2, 3}}}, true)
 	assert(!dropped)
 	assert(shadow.counters == gfx.DrawCounters{draw_calls = 1, indirect_calls = 1, triangles = 4})
-	assert(len(shadow.groups) == 1 && shadow.groups[0].kind == .Shadow)
+	assert(len(shadow.groups) == 1 && shadow.groups[0].kind == .Shadow_Local)
 	assert(shadow.groups[0].indirect == gfx.IndirectSpan{0, 1})
-	main, _ := gfx.layout_push_runs(&layout, {{mesh = &b, kind = .Mesh, ids = {4}}}, nil)
+	main, _ := gfx.layout_push_runs(&layout, {{mesh = &b, kind = .Mesh, ids = {4}}}, false)
 	assert(main.counters == gfx.DrawCounters{draw_calls = 1, triangles = 3})
 	assert(main.groups[0].indirect.count == 0 && len(main.groups[0].direct) == 1)
 	assert(
@@ -118,6 +120,60 @@ check_shared_layout :: proc() {
 	assert(result.indirect[0] == gfx.DrawIndexedIndirectCommand{6, 2, 10, 2, 0})
 }
 
+check_local_shadow_kinds :: proc() {
+	mesh := gfx.Mesh {
+		index_count = 6,
+	}
+	runs := []gfx.DrawRun {
+		{mesh = &mesh, kind = .Shadow_Directional, ids = {0}},
+		{mesh = &mesh, kind = .Shadow_Directional_Masked, ids = {1}},
+	}
+	layout := gfx.layout_builder_make({instance_ids = 8, indirect_commands = 8})
+	cpu, _ := gfx.layout_push_runs(&layout, runs, true)
+	assert(len(cpu.groups) == 2)
+	assert(cpu.groups[0].kind == .Shadow_Local && cpu.groups[1].kind == .Shadow_Local_Masked)
+	cull := gfx.cull_builder_make({instance_ids = 8, indirect_commands = 8})
+	gpu := gfx.cull_push_runs(&cull, runs, gfx.cull_push_view(&cull, {}, false), true, nil)
+	assert(len(gpu.groups) == 2)
+	assert(gpu.groups[0].kind == .Shadow_Local && gpu.groups[1].kind == .Shadow_Local_Masked)
+}
+
+check_shadow_near_limit :: proc() {
+	depth_at :: proc(view_proj: gfx.Mat4x4, pos: gfx.Vec3) -> f32 {
+		clip := view_proj * gfx.Vec4{pos.x, pos.y, pos.z, 1}
+		return clip.z / clip.w
+	}
+	RANGE :: f32(10)
+	assert(gfx.shadow_near_limited(0.1, RANGE) == 0.1)
+	assert(gfx.shadow_near_limited(0.1, 0) == 0.1)
+	for near in ([?]f32{0, 1e-6, 0.1, RANGE, RANGE * 2}) {
+		limited := gfx.shadow_near_limited(near, RANGE)
+		assert(limited > 0 && limited < RANGE)
+		point := gfx.PointLight {
+			range       = RANGE,
+			shadow_near = near,
+		}
+		spot := gfx.SpotLight {
+			direction    = {1, 0, 0},
+			range        = RANGE,
+			shadow_near  = near,
+			outer_cutoff = 0.7,
+		}
+		point_view_proj := gfx.compute_point_light_view_proj(point)[0]
+		spot_view_proj := gfx.compute_spot_light_view_proj(spot)
+		proj := gfx.point_shadow_proj(point)
+		last := f32(-1)
+		for step in 0 ..= 4 {
+			distance := limited + (RANGE - limited) * f32(step) / 4
+			depth := depth_at(point_view_proj, {distance, 0, 0})
+			assert(depth > last && depth > -1e-4 && depth < 1 + 1e-4)
+			assert(abs(depth - (proj.x + proj.y / distance)) < 1e-4)
+			assert(abs(depth - depth_at(spot_view_proj, {distance, 0, 0})) < 1e-4)
+			last = depth
+		}
+	}
+}
+
 check_id_overflow :: proc() {
 	mesh := gfx.Mesh {
 		index_count = 6,
@@ -131,7 +187,7 @@ check_id_overflow :: proc() {
 			{mesh = &mesh, kind = .Mesh, ids = {3, 4}},
 			{mesh = &mesh, kind = .Mesh, ids = {5}},
 		},
-		nil,
+		false,
 	)
 	assert(dropped && draws.counters.draw_calls == 1)
 	result := gfx.layout_finish(&layout)
