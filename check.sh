@@ -22,6 +22,7 @@ ui() {
     fi
     # The gallery imports every UI package, so one build holds all their tests.
     odin test tools/gallery $flags -all-packages -out:build/t_all.exe
+    odin test src/shadercache $flags -out:build/t_shadercache.exe
     # No -o:speed: those builds take far longer than the runs, and the frame time limits hold without it.
     local tool
     for tool in gallery probe_draw probe_text probe_glyphs; do odin build tools/$tool $flags -out:build/$tool.exe; done
@@ -29,10 +30,10 @@ ui() {
     for tool in probe_draw probe_text probe_glyphs; do ./build/$tool.exe; done
 }
 
-# The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
+# The packages that build everywhere. The package name is added to the tests that print SKIPPED.
 ui_core() {
     mkdir -p build
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shadercache text ui uitest; do
         odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
     done
 }
@@ -48,7 +49,7 @@ wayland() {
 
 # Type-checks what Windows builds, so a shared change that breaks it fails here too.
 windows_types() {
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shadercache text ui uitest; do
         odin check src/$package $flags -target:windows_amd64 -no-entry-point
     done
     for tool in gallery probe_draw probe_text probe_glyphs probe_window probe_present; do
