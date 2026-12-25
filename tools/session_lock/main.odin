@@ -86,7 +86,7 @@ run :: proc(seconds: f64) -> (problem: string) {
 			if state == .Locked do unlock_at = platform.now() + seconds
 		}
 		if platform.now() >= unlock_at {
-			if !platform.session_unlock(&system) do return "the unlock was not confirmed"
+			if platform.session_unlock(&system) != .None do return "the unlock was not confirmed"
 			fmt.println("unlocked")
 			return
 		}

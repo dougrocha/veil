@@ -71,7 +71,7 @@ init :: proc(p: ^Platform) -> bool {
 
 shutdown :: proc(p: ^Platform) {
 	if p.display == nil do return
-	session_lock_abandon(p)
+	session_lock_drop_without_unlocking(p)
 	for len(p.windows) > 0 do window_destroy(p.windows[len(p.windows) - 1])
 	delete(p.windows)
 	for o in p.outputs do output_destroy(o)
