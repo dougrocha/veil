@@ -5,6 +5,7 @@ import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:time"
 import win "core:sys/windows"
 
 import "veil:platform"
@@ -23,6 +24,8 @@ SEM_NOGPFAULTERRORBOX :: 0x0002
 SEM_NOOPENFILEERRORBOX :: 0x8000
 
 WATCHDOG_MS :: 180_000
+// Longer than every UI timer: the longest animation loop takes 1.4 s.
+IDLE_WINDOW :: 3 * time.Second
 OUT_DIR :: #directory + "/../../build/gallery"
 
 USAGE :: `gallery                                         open the gallery
@@ -134,7 +137,8 @@ harness_scenario :: proc(args: Run_Args) -> int {
 	if args.windowed && !window_open(h, "veil gallery", SHELL_SIZE, {}, background = true) do return 2
 	host.resize(h, {f32(SHELL_SIZE.x), f32(SHELL_SIZE.y)})
 	options := uitest.Options {
-		out_dir = fmt.aprintf("%s/%s%s", OUT_DIR, name, "-windowed" if args.windowed else ""),
+		out_dir     = fmt.aprintf("%s/%s%s", OUT_DIR, name, "-windowed" if args.windowed else ""),
+		idle_window = IDLE_WINDOW,
 	}
 	report := uitest.run(name, scenario, host, options)
 	host_destroy(h)

@@ -14,15 +14,19 @@ ui() {
     local vma=shared/odin-vma/vma_windows_x86_64.lib
     [ -e $vma ] || cp "$main/$vma" $vma
     mkdir -p build
-    for package in draw input platform text ui uitest; do
-        odin test src/$package $flags -out:build/t_$package.exe
-    done
-    odin build tools/gallery $flags -o:speed -out:build/gallery.exe
+    # The tools fail without the validation layer. A shell that doesn't set its folder gets the last one that was set.
+    if [ -n "${VK_ADD_LAYER_PATH-}" ]; then
+        echo "$VK_ADD_LAYER_PATH" >"$passes/layer-path"
+    elif [ -e "$passes/layer-path" ]; then
+        export VK_ADD_LAYER_PATH=$(<"$passes/layer-path")
+    fi
+    # The gallery imports every UI package, so one build holds all their tests.
+    odin test tools/gallery $flags -all-packages -out:build/t_all.exe
+    # No -o:speed: those builds take far longer than the runs, and the frame time limits hold without it.
+    local tool
+    for tool in gallery probe_draw probe_text probe_glyphs; do odin build tools/$tool $flags -out:build/$tool.exe; done
     ./build/gallery.exe --check
-    for probe in draw text glyphs ui; do
-        odin build tools/probe_$probe $flags -o:speed -out:build/probe_$probe.exe
-        ./build/probe_$probe.exe
-    done
+    for tool in probe_draw probe_text probe_glyphs; do ./build/$tool.exe; done
 }
 
 # The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
@@ -47,7 +51,7 @@ windows_types() {
     for package in draw input platform text ui uitest; do
         odin check src/$package $flags -target:windows_amd64 -no-entry-point
     done
-    for tool in gallery probe_draw probe_text probe_glyphs probe_ui probe_window probe_present; do
+    for tool in gallery probe_draw probe_text probe_glyphs probe_window probe_present; do
         odin check tools/$tool $flags -target:windows_amd64
     done
 }

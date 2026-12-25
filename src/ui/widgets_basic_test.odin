@@ -1,6 +1,5 @@
 package ui
 
-import "base:intrinsics"
 import "core:testing"
 
 import "../draw"
@@ -43,11 +42,7 @@ prims_of :: proc(r: ^Rig, kind: draw.Prim_Kind) -> int {
 
 @(private = "file")
 wants_frames :: proc(out: Frame_Out) -> bool {
-	when intrinsics.type_has_field(Frame_Out, "ambient") {
-		return out.animating || out.ambient
-	} else {
-		return out.animating
-	}
+	return out.animating || out.ambient
 }
 
 @(private = "file")

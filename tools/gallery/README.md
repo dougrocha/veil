@@ -29,7 +29,7 @@ A scenario is an Odin proc in `scenarios.odin`, listed in `SCENARIOS` in `check.
 
 Roles are the names in `ui.Role` in lower case, such as `text_field`.
 
-A scenario must end with nothing moving, because every run then idles for 10 seconds and allows no frame. End with `uitest.focus(p, false)` when a caret blinks, and with `show_page(p, "Core")` when the page has a spinner.
+A scenario must end with nothing moving, because every run then idles for 3 seconds and allows no frame. End with `uitest.focus(p, false)` when a caret blinks, and with `show_page(p, "Core")` when the page has a spinner.
 
 The frame-time gate skips the frames that first draw a page or a new scale, because they fill the glyph cache.
 

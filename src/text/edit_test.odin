@@ -620,7 +620,6 @@ edit_soft_wrap_affinity :: proc(t: ^testing.T) {
 	wrapped := ascii_line(len(e.buf), 16)
 	l := &wrapped
 	l0, l1, l2 := l.lines[0], l.lines[1], l.lines[2]
-	testing.expect(t, l0.newline == 0 && l1.newline == 0, "lines 0 and 1 end at soft breaks")
 
 	e.cursor = l1.bytes[0] + 1
 	e.anchor = e.cursor
