@@ -1,5 +1,6 @@
 package platform
 
+import "core:slice"
 import "core:testing"
 
 import "../input"
@@ -87,4 +88,18 @@ typed_text_joins_and_outlives_the_source :: proc(t: ^testing.T) {
 	testing.expect_value(t, q.events[0].(input.Text_Event).text, "ab")
 	event_queue_clear(&q)
 	testing.expect_value(t, len(q.events), 0)
+}
+
+@(test)
+a_cleared_queue_keeps_nothing_typed :: proc(t: ^testing.T) {
+	q: Event_Queue
+	testing.expect(t, event_queue_init(&q))
+	defer event_queue_destroy(&q)
+	event_push(&q, input.Key_Event{key = .A, scan = 30, down = true})
+	text_push(&q, "a")
+	events := slice.to_bytes(q.events[:])
+	text := transmute([]u8)q.events[1].(input.Text_Event).text
+	event_queue_clear(&q)
+	testing.expect(t, slice.all_of(events, 0), "the events are still in memory")
+	testing.expect(t, slice.all_of(text, 0), "the text is still in memory")
 }
