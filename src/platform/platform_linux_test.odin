@@ -12,6 +12,7 @@ import "core:thread"
 import "core:time"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/ext"
 import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
@@ -564,6 +565,55 @@ an_overlay_that_cannot_be_made_says_why :: proc(t: ^testing.T) {
 	testing.expect(t, w == nil && len(l.system.windows) == 0, "a window was left behind")
 }
 
+@(private = "file")
+lone_lock :: proc(l: ^Lone_Window, locked: bool) -> (lock_id: u32) {
+	registry_listener.global(&l.system, l.registry, 8, "ext_session_lock_manager_v1", SESSION_LOCK_VERSION)
+	_ = session_lock(&l.system)
+	if locked do session_lock_listener.locked(&l.system, l.system.lock)
+	lone_window_sent(l)
+	return wl.proxy_get_id((^wl.proxy)(l.system.lock))
+}
+
+// The wrong one of the two is a protocol error.
+@(test)
+a_finished_lock_is_given_up_with_the_request_for_its_state :: proc(t: ^testing.T) {
+	for locked in ([]bool{false, true}) {
+		l: Lone_Window
+		lone_window_init(&l)
+		defer lone_window_destroy(&l)
+		id := lone_lock(&l, locked)
+		defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+
+		session_lock_listener.finished(&l.system, l.system.lock)
+		testing.expect_value(t, l.system.lock_state, Lock_State.Finished)
+		sent := lone_window_sent(&l)
+		want: u32 = ext.SESSION_LOCK_V1_UNLOCK_AND_DESTROY if locked else ext.SESSION_LOCK_V1_DESTROY
+		right := len(sent) == 1 && sent[0].object == id && sent[0].opcode == want
+		testing.expectf(t, right, "locked %v: want request %d: %v", locked, want, sent)
+	}
+}
+
+@(test)
+shutdown_and_a_pending_lock_never_unlock :: proc(t: ^testing.T) {
+	for locked in ([]bool{false, true}) {
+		l: Lone_Window
+		lone_window_init(&l)
+		defer lone_window_destroy(&l)
+		id := lone_lock(&l, locked)
+		defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+
+		if !locked do testing.expect(t, !session_unlock(&l.system), "unlocked before the lock held")
+		session_lock_abandon(&l.system)
+		sent := lone_window_sent(&l)
+		if locked {
+			testing.expectf(t, len(sent) == 0, "a locked session is left alone: %v", sent)
+		} else {
+			destroyed := len(sent) == 1 && sent[0].object == id && sent[0].opcode == ext.SESSION_LOCK_V1_DESTROY
+			testing.expectf(t, destroyed, "want only a destroy: %v", sent)
+		}
+	}
+}
+
 // libwayland aborts on an event whose listener proc is nil, and a system update can add events.
 @(test)
 listeners_set_every_proc :: proc(t: ^testing.T) {
@@ -581,6 +631,8 @@ listeners_set_every_proc :: proc(t: ^testing.T) {
 		{surface_listener, wl.surface_interface, COMPOSITOR_VERSION},
 		{fractional_scale_listener, wp.fractional_scale_v1_interface, FRACTIONAL_SCALE_VERSION},
 		{layer_surface_listener, wlr.layer_surface_v1_interface, LAYER_SHELL_VERSION},
+		{session_lock_listener, ext.session_lock_v1_interface, SESSION_LOCK_VERSION},
+		{lock_surface_listener, ext.session_lock_surface_v1_interface, SESSION_LOCK_VERSION},
 		{output_listener, wl.output_interface, OUTPUT_VERSION},
 		{seat_listener, wl.seat_interface, SEAT_VERSION},
 		{pointer_listener, wl.pointer_interface, SEAT_VERSION},
