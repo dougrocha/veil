@@ -325,12 +325,14 @@ cursor_wanted :: proc(c: ^Context) -> input.Cursor {
 @(private = "file")
 caption_rects :: proc(c: ^Context) -> []Region_Rect {
 	if !c.has_caption do return nil
+	captions := make([dynamic]Rect, c.allocator)
+	for h in c.hits do if h.region == .Caption do append(&captions, h.visible)
 	out := make([dynamic]Region_Rect, c.allocator)
 	for h in c.hits {
 		if rect_empty(h.visible) do continue
 		region := h.region
 		if region == .None {
-			if h.flags & INTERACTIVE == {} || !over_caption(c, h.visible) do continue
+			if h.flags & INTERACTIVE == {} || !over_caption(captions[:], h.visible) do continue
 			region = .Client
 		}
 		append(&out, Region_Rect{region, h.visible})
@@ -339,10 +341,8 @@ caption_rects :: proc(c: ^Context) -> []Region_Rect {
 }
 
 @(private = "file")
-over_caption :: proc(c: ^Context, r: Rect) -> bool {
-	for h in c.hits {
-		if h.region == .Caption && !rect_empty(rect_intersect(h.visible, r)) do return true
-	}
+over_caption :: proc(captions: []Rect, r: Rect) -> bool {
+	for caption in captions do if !rect_empty(rect_intersect(caption, r)) do return true
 	return false
 }
 
