@@ -3,11 +3,13 @@ package graphics
 import "core:fmt"
 import "core:log"
 import "core:mem/virtual"
+import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
 import "../shaderc"
+import "../shadercache"
 import "../watcher"
 import "backend"
 
@@ -19,6 +21,7 @@ COMPUTE_MAIN :: "compute_main"
 ShaderSystem :: struct {
 	arena:                  virtual.Arena,
 	compiler:               shaderc.Compiler,
+	cache:                  shadercache.Cache,
 	bindless_texture_count: u32,
 	loaded:                 map[string]LoadedShader,
 	fw:                     watcher.Watcher,
@@ -32,23 +35,13 @@ LoadedShader :: struct {
 shader_options :: proc(ss: ^ShaderSystem) -> shaderc.Options {
 	macros := make([]shaderc.Macro, 1, context.temp_allocator)
 	macros[0] = {"BINDLESS_TEXTURE_COUNT", fmt.tprintf("%d", ss.bindless_texture_count)}
-	search_paths := make([]string, 1, context.temp_allocator)
-	search_paths[0] = "shaders"
-	return {
-		search_paths = search_paths,
-		macros = macros,
-		layout_check = gpu_layout_check when GPU_LAYOUT_CHECK else nil,
-	}
+	return {source_dir = "shaders", macros = macros, layout_check = gpu_layout_check when GPU_LAYOUT_CHECK else nil}
 }
 
 shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool {
 	ss := &self.shader_system
 	assert(backend.shader_target(&self.vk_ctx) == .SPIRV, "shader_system_create: only SPIR-V output is supported")
-	shaderc.compiler_init(&ss.compiler) or_return
 	ss.bindless_texture_count = bindless_texture_count
-
-	session := shaderc.session_create(&ss.compiler, shader_options(ss)) or_return
-	session->release()
 
 	if err := virtual.arena_init_growing(&ss.arena); err != nil {
 		log.errorf("Failed to create shader system arena: %v", err)
@@ -56,9 +49,30 @@ shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool
 	}
 	ss.loaded = make(map[string]LoadedShader, virtual.arena_allocator(&ss.arena))
 
+	// Before the cache reads the files: an edit after that read must give an event.
 	watcher.init(&ss.fw, "shaders")
+	// The layout check reads Slang's reflection, which the cache doesn't have, so those builds always compile.
+	when !GPU_LAYOUT_CHECK do shader_cache_open(ss)
 
 	return true
+}
+
+@(private = "file")
+shader_cache_open :: proc(ss: ^ShaderSystem) {
+	allocator := virtual.arena_allocator(&ss.arena)
+	dir, ok := shadercache.user_dir(allocator)
+	if !ok do return
+
+	options := shader_options(ss)
+	settings := make([dynamic]string, context.temp_allocator)
+	append(&settings, string(shaderc.build_tag()), shaderc.SOURCE)
+	for macro in options.macros do append(&settings, macro.name, macro.value)
+	when ODIN_OS != .Windows {
+		if glslang, err := os.stat(shaderc.GLSLANG, context.temp_allocator); err == nil {
+			append(&settings, fmt.tprintf("%d %d", glslang.size, glslang.modification_time._nsec))
+		}
+	}
+	shadercache.open(&ss.cache, dir, options.source_dir, settings[:], allocator)
 }
 
 shader_system_destroy :: proc(self: ^Engine) {
@@ -80,14 +94,23 @@ shader_load :: proc(
 	ss := &self.shader_system
 	entry_names := make([]string, len(entry_points), context.temp_allocator)
 	for entry, i in entry_points do entry_names[i] = entry.name
-	code := shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
+	loaded, exists := ss.loaded[module_name]
+	code: []byte
+	// The cache knows the files as they were at launch, so a reload always compiles.
+	if !exists do code, _ = shadercache.load(&ss.cache, module_name, entry_names)
+	if code == nil {
+		if ss.compiler.global_session == nil do shaderc.compiler_init(&ss.compiler) or_return
+		cacheable: bool
+		code, cacheable = shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
+		if cacheable && !exists do shadercache.store(&ss.cache, module_name, entry_names, code)
+	}
 	defer delete(code)
 	desc := backend.ShaderDesc {
 		code         = code,
 		entry_points = entry_points,
 	}
 
-	if loaded, exists := ss.loaded[module_name]; exists {
+	if exists {
 		backend.shader_replace(&self.vk_ctx, loaded.shader, desc)
 		return loaded.shader, true
 	}
