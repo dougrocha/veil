@@ -11,7 +11,7 @@ import "core:unicode"
 
 import "veil:uitest"
 
-MAX_WORKERS :: 8
+MAX_WORKERS :: 12
 
 Named_Scenario :: struct {
 	name: string,
