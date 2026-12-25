@@ -226,6 +226,11 @@ wayland:
     echo "$sources" >"$tmp/stamp"
     mv "$tmp/stamp" $stamp
 
+[private]
+session-lock-build: vma wayland
+    mkdir -p build
+    odin build tools/session_lock {{check_flags}} -vet-unused -vet-packages:session_lock -out:build/session_lock
+
 # List the compositor's globals, with the version each one binds at. Linux only.
 wayland-globals: wayland-globals-build
     ./build/wayland_globals

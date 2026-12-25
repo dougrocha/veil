@@ -44,7 +44,7 @@ renderer() {
 
 wayland() {
     # Builds the tools, which compile every binding and the window layer, but doesn't run them: that needs a compositor.
-    just wayland-globals-build probe-wayland-build
+    just wayland-globals-build probe-wayland-build session-lock-build
 }
 
 # Type-checks what Windows builds, so a shared change that breaks it fails here too.
