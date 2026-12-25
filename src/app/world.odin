@@ -154,7 +154,7 @@ world_extract :: proc(w: ^World, allocator := context.temp_allocator) -> gfx.Fra
 	return {
 		time = w.time,
 		delta_time = w.delta_time,
-		draws = w.draws,
+		draws = world_draws(w),
 		changed = changed[:],
 		camera = world_camera(w),
 		lights = &w.lights,
@@ -162,9 +162,13 @@ world_extract :: proc(w: ^World, allocator := context.temp_allocator) -> gfx.Fra
 	}
 }
 
+world_draws :: proc(w: ^World) -> []gfx.Draw {
+	return w.draws[:w.entities.high_water - 1]
+}
+
 // Compares every draw with its entity: false when world_extract missed one that changed.
 world_draws_match :: proc(w: ^World) -> bool {
-	for &kept, id in w.draws {
+	for &kept, id in world_draws(w) {
 		draw := entity_draw(w, handles.Index(id + 1))
 		if draw.model != kept.model || draw.casts_shadow != kept.casts_shadow do return false
 		if mem.compare_ptrs(&draw.world, &kept.world, size_of(draw.world)) != 0 do return false

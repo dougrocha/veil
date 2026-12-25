@@ -1149,6 +1149,14 @@ check_history_sync :: proc() {
 	gfx.draw_history_sync(&history, &models, draws[:], {3})
 	assert(len(history.changes) == 1 && history.changes[0].kind == .Despawn && history.changes[0].id == 3)
 	assert(history.records[3].model == gfx.INVALID_MODEL)
+
+	assert(gfx.draw_history_matches(&history, draws[:]))
+	assert(!gfx.draw_history_matches(&history, draws[:0]))
+	longer: [6]gfx.Draw
+	longer[0] = draws[0]
+	assert(gfx.draw_history_matches(&history, longer[:]))
+	longer[5] = draws[0]
+	assert(!gfx.draw_history_matches(&history, longer[:]))
 }
 
 check_shadow_casters_sync :: proc() {

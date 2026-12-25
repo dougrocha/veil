@@ -72,13 +72,27 @@ def configure(source, scene, replay):
         injected = f'''
         packet.time = 0
         packet.delta_time = 1.0 / 60.0
-        if verify_tick >= 3 do packet.draws[5].world[0, 3] += 0.15
+        if verify_tick >= 3 {{
+            verify_draws := make([]gfx.Draw, len(packet.draws), context.temp_allocator)
+            copy(verify_draws, packet.draws)
+            verify_draws[5].world[0, 3] += 0.15
+            packet.draws = verify_draws
+        }}
         if verify_tick == 2 {{
             {settings}.gpu_cull = false
             {settings}.shadows = false
         }}
         if verify_tick == 5 do {settings}.shadows = true
         if verify_tick == 6 do {settings}.gpu_cull = true
+'''
+        if 'changed:' in next(source.parents[1].rglob('frame_packet.odin')).read_text():
+            injected += '''
+        if verify_tick == 3 {
+            verify_changed := make([dynamic]u32, context.temp_allocator)
+            append(&verify_changed, ..packet.changed)
+            append(&verify_changed, 5)
+            packet.changed = verify_changed[:]
+        }
 '''
         if modern:
             injected += f'\t\tpacket.settings = {settings}\n'
