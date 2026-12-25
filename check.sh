@@ -14,7 +14,7 @@ ui() {
     local vma=shared/odin-vma/vma_windows_x86_64.lib
     [ -e $vma ] || cp "$main/$vma" $vma
     mkdir -p build
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shadercache text ui uitest; do
         odin test src/$package $flags -out:build/t_$package.exe
     done
     odin build tools/gallery $flags -o:speed -out:build/gallery.exe
@@ -25,10 +25,10 @@ ui() {
     done
 }
 
-# The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
+# The UI packages and the shader cache, which build everywhere. The package name is added to the tests that print SKIPPED.
 ui_core() {
     mkdir -p build
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shadercache text ui uitest; do
         odin test src/$package $flags -out:build/t_$package 2>&1 | sed "s/SKIPPED /SKIPPED $package./"
     done
 }
@@ -44,7 +44,7 @@ wayland() {
 
 # Type-checks what Windows builds, so a shared change that breaks it fails here too.
 windows_types() {
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shadercache text ui uitest; do
         odin check src/$package $flags -target:windows_amd64 -no-entry-point
     done
     for tool in gallery probe_draw probe_text probe_glyphs probe_ui probe_window probe_present; do
