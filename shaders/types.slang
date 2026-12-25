@@ -6,6 +6,12 @@ static const uint CLUSTER_Z = 24;
 static const uint CLUSTER_COUNT = ((CLUSTER_X * CLUSTER_Y) * CLUSTER_Z);
 static const uint CLUSTER_INDEX_CAPACITY = 131072;
 static const uint CLUSTER_OVERFLOW_BIT = 0x80000000;
+static const uint CLUSTER_BLOCK_X = 8;
+static const uint CLUSTER_BLOCK_Y = 9;
+static const uint CLUSTER_BLOCKS_X = (CLUSTER_X / CLUSTER_BLOCK_X);
+static const uint CLUSTER_BLOCKS_Y = (CLUSTER_Y / CLUSTER_BLOCK_Y);
+static const uint CLUSTER_BLOCK_COUNT = ((CLUSTER_BLOCKS_X * CLUSTER_BLOCKS_Y) * CLUSTER_Z);
+static const uint CLUSTER_LIGHT_WORDS = ((((MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS) + 31)) / 32);
 static const uint FRUSTUM_NEAR_PLANE = 0;
 static const uint SAMPLER_LINEAR_REPEAT = 0;
 static const uint SAMPLER_LINEAR_CLAMP = 1;
@@ -142,6 +148,8 @@ struct ClusterPushConstants {
     ClusterHeader* clusters;
     uint* indices;
     uint* counter;
+    uint* block_lights;
+    uint mark_blocks;
 };
 
 struct DebugViewPushConstants {

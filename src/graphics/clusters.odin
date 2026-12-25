@@ -17,6 +17,19 @@ CLUSTER_COUNT :: CLUSTER_X * CLUSTER_Y * CLUSTER_Z
 CLUSTER_INDEX_CAPACITY :: 131072
 @(shader_shared)
 CLUSTER_OVERFLOW_BIT :: 0x80000000
+// Cells in a block, which shares one mask of the lights that touch it. They must divide CLUSTER_X and CLUSTER_Y.
+@(shader_shared)
+CLUSTER_BLOCK_X :: 8
+@(shader_shared)
+CLUSTER_BLOCK_Y :: 9
+@(shader_shared)
+CLUSTER_BLOCKS_X :: CLUSTER_X / CLUSTER_BLOCK_X
+@(shader_shared)
+CLUSTER_BLOCKS_Y :: CLUSTER_Y / CLUSTER_BLOCK_Y
+@(shader_shared)
+CLUSTER_BLOCK_COUNT :: CLUSTER_BLOCKS_X * CLUSTER_BLOCKS_Y * CLUSTER_Z
+@(shader_shared)
+CLUSTER_LIGHT_WORDS :: (MAX_POINT_LIGHTS + MAX_SPOT_LIGHTS + 31) / 32
 
 @(shader_shared)
 ClusterHeader :: struct #max_field_align(16) {
@@ -36,16 +49,19 @@ cluster_has :: proc(headers: []ClusterHeader, indices: []u32, cluster: int, item
 
 @(shader_shared)
 ClusterPushConstants :: struct #max_field_align(16) {
-	scene_data: backend.GPUPtr(SceneData),
-	clusters:   backend.GPUPtr(ClusterHeader),
-	indices:    backend.GPUPtr(u32),
-	counter:    backend.GPUPtr(u32),
+	scene_data:   backend.GPUPtr(SceneData),
+	clusters:     backend.GPUPtr(ClusterHeader),
+	indices:      backend.GPUPtr(u32),
+	counter:      backend.GPUPtr(u32),
+	block_lights: backend.GPUPtr(u32),
+	mark_blocks:  u32,
 }
 
 ClusterBuffers :: struct {
 	headers:          backend.Buffer(ClusterHeader),
 	indices:          backend.Buffer(u32),
 	counter:          backend.Buffer(u32),
+	block_lights:     backend.Buffer(u32),
 	readback_headers: backend.Buffer(ClusterHeader),
 	readback_indices: backend.Buffer(u32),
 	readback_counter: backend.Buffer(u32),
@@ -73,6 +89,13 @@ cluster_buffers_create :: proc(engine: ^Engine) {
 			&engine.vk_ctx,
 			1,
 			{.Storage, .Transfer_Dst, .Transfer_Src},
+			.Gpu,
+		)
+		engine.frame_data[i].clusters.block_lights = backend.buffer_create(
+			u32,
+			&engine.vk_ctx,
+			CLUSTER_BLOCK_COUNT * CLUSTER_LIGHT_WORDS,
+			{.Storage},
 			.Gpu,
 		)
 		when ODIN_DEBUG {
@@ -115,6 +138,7 @@ cluster_buffers_destroy :: proc(engine: ^Engine) {
 		backend.buffer_destroy(&engine.vk_ctx, frame.clusters.headers)
 		backend.buffer_destroy(&engine.vk_ctx, frame.clusters.indices)
 		backend.buffer_destroy(&engine.vk_ctx, frame.clusters.counter)
+		backend.buffer_destroy(&engine.vk_ctx, frame.clusters.block_lights)
 		when ODIN_DEBUG {
 			backend.buffer_destroy(&engine.vk_ctx, frame.clusters.debug_counter)
 		}
@@ -152,14 +176,20 @@ clusters_pass_build :: proc(camera: Camera, enabled: bool) -> (p: ClustersPass, 
 record_clusters :: proc(r: ^Recorder, p: ^ClustersPass) {
 	frame := r.frame
 	pc := ClusterPushConstants {
-		scene_data = backend.buffer_address(r.ctx, frame.scene_data_buffer),
-		clusters   = backend.buffer_address(r.ctx, frame.clusters.headers),
-		indices    = backend.buffer_address(r.ctx, frame.clusters.indices),
-		counter    = backend.buffer_address(r.ctx, frame.clusters.counter),
+		scene_data   = backend.buffer_address(r.ctx, frame.scene_data_buffer),
+		clusters     = backend.buffer_address(r.ctx, frame.clusters.headers),
+		indices      = backend.buffer_address(r.ctx, frame.clusters.indices),
+		counter      = backend.buffer_address(r.ctx, frame.clusters.counter),
+		block_lights = backend.buffer_address(r.ctx, frame.clusters.block_lights),
+		mark_blocks  = 1,
 	}
 	backend.cmd_fill_u32(r.cmd, frame.clusters.counter, 0)
 	encoder := backend.begin_compute_pass(r.cmd)
 	backend.pipeline_bind_compute(encoder, rec_pipeline(r, .Clusters))
+	backend.pipeline_push_compute(encoder, &pc)
+	backend.cmd_dispatch(encoder, (CLUSTER_BLOCK_COUNT * CLUSTER_LIGHT_WORDS + 63) / 64, 1, 1)
+	backend.cmd_barrier_compute_write_to_compute_read(encoder)
+	pc.mark_blocks = 0
 	backend.pipeline_push_compute(encoder, &pc)
 	backend.cmd_dispatch(encoder, p.groups, 1, 1)
 	backend.cmd_barrier_compute_write_to_fragment_read(encoder)

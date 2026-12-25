@@ -54,7 +54,9 @@ GPU_SHARED_TYPES := [?]GpuSharedType {
 #assert(offset_of(ClusterPushConstants, clusters) == 8)
 #assert(offset_of(ClusterPushConstants, indices) == 16)
 #assert(offset_of(ClusterPushConstants, counter) == 24)
-#assert(size_of(ClusterPushConstants) == 32)
+#assert(offset_of(ClusterPushConstants, block_lights) == 32)
+#assert(offset_of(ClusterPushConstants, mark_blocks) == 40)
+#assert(size_of(ClusterPushConstants) == 48)
 
 #assert(offset_of(DebugViewPushConstants, mode) == 0)
 #assert(offset_of(DebugViewPushConstants, index) == 4)
