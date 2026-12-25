@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:math/linalg"
 import "core:strings"
 import "core:sync"
+import "core:thread"
 import gfx "veil:graphics"
 import "veil:handles"
 
@@ -34,8 +35,9 @@ main :: proc() {
 	check_shadow_atlas_growth()
 	check_gpu_cull_compare()
 	check_image_decode()
+	check_image_cancel()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, shadow atlas growth",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, shadow atlas growth",
 	)
 }
 
@@ -1343,5 +1345,30 @@ check_image_decode :: proc() {
 			}
 			gfx.decode_stop(&queue)
 		}
+	}
+}
+
+check_image_cancel :: proc() {
+	pixel := transmute([]byte)string("P6 1 1 255\nabc")
+	for workers in ([]int{0, 1, 8}) {
+		queue := gfx.DecodeQueue {
+			max_bytes = 4,
+		}
+		images: [20]gfx.ImageDecode
+		for &image in images {
+			image = {
+				data  = pixel,
+				bytes = 4,
+			}
+			gfx.decode_add(&queue, &image, workers)
+		}
+		// No worker can have started these: there is only room for the first.
+		for &image in images[10:] do gfx.decode_cancel(&queue, &image)
+		for &image, i in images {
+			for !gfx.decode_ready(&queue, &image) do thread.yield()
+			assert((image.image.pixels != nil) == (i < 10))
+			gfx.decode_release(&queue, &image)
+		}
+		gfx.decode_stop(&queue)
 	}
 }
