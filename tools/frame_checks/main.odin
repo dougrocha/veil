@@ -866,34 +866,33 @@ check_history_sync :: proc() {
 	identity := gfx.Mat4x4(1)
 	moved := linalg.matrix4_translate_f32({5, 0, 0})
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
-	)
+	draws: [4]gfx.Draw
+	draws[0] = {
+		model = a,
+		world = identity,
+	}
+	draws[3] = draws[0]
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
 	assert(len(history.changes) == 2 && history.changes[0].kind == .Spawn && history.high == 4)
 	assert(history.records[3].bounds.radius == 1)
 	for slot in history.dirty do assert(slot[0] == 0b1001)
 	clear(&history.changes)
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
-	)
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
 	assert(len(history.changes) == 0)
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = moved}, {id = 3, model = b, world = identity}},
-	)
+	draws[0].world = moved
+	draws[3].model = b
+	assert(!gfx.draw_history_matches(&history, draws[:]))
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
+	assert(gfx.draw_history_matches(&history, draws[:]))
 	assert(len(history.changes) == 2)
 	assert(history.changes[0].kind == .Update && history.changes[0].new.bounds.center == {5, 0, 0})
 	assert(history.changes[1].kind == .Replace && history.records[3].bounds.radius == 2)
 	clear(&history.changes)
 
-	gfx.draw_history_sync(&history, &models, {{id = 0, model = a, world = moved}})
+	draws[3] = {}
+	gfx.draw_history_sync(&history, &models, draws[:], {3})
 	assert(len(history.changes) == 1 && history.changes[0].kind == .Despawn && history.changes[0].id == 3)
 	assert(history.records[3].model == gfx.INVALID_MODEL)
 }
@@ -925,16 +924,17 @@ check_shadow_casters_sync :: proc() {
 		model: gfx.ModelHandle,
 		xs: []f32,
 	) {
-		draws := make([]gfx.Draw, len(xs), context.temp_allocator)
+		draws := make([]gfx.Draw, max(len(xs), history.high), context.temp_allocator)
+		changed := make([]u32, len(draws), context.temp_allocator)
+		for &id, i in changed do id = u32(i)
 		for x, i in xs {
 			draws[i] = {
-				id           = u32(i),
 				model        = model,
 				world        = linalg.matrix4_translate_f32({x, 0, 0}),
 				casts_shadow = true,
 			}
 		}
-		gfx.draw_history_sync(history, models, draws)
+		gfx.draw_history_sync(history, models, draws, changed)
 		view := gfx.DrawInput {
 			draws     = gfx.draw_history_live(history),
 			models    = models,

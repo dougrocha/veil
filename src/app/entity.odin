@@ -60,6 +60,7 @@ entity_spawn :: proc(w: ^World, desc: EntityDesc, parent := INVALID_ENTITY) -> E
 	e.global_transform = parent_global * gfx.transform_to_matrix(e.local_transform)
 	handle := handles.pool_alloc(&w.entities, e)
 	if parent != INVALID_ENTITY do entity_get(w, parent).first_child = handle
+	entity_draw_changed(w, handle)
 	return handle
 }
 
@@ -107,6 +108,7 @@ entity_queue_destroy :: proc(w: ^World, h: EntityHandle) {
 	if !entity_alive(w, h) do return
 	entity_get(w, h).flags += {.Pending_Destroy}
 	append(&w.pending, h)
+	entity_draw_changed(w, h)
 }
 
 // The world transforms of the entity and everything below it follow in the next world_update.
@@ -129,6 +131,7 @@ entity_set_world_transform :: proc(w: ^World, h: EntityHandle, world: gfx.Transf
 	}
 	entity_set_local_transform(w, h, local)
 	e.global_transform = world_matrix
+	entity_draw_changed(w, h)
 	for c := e.first_child; c != INVALID_ENTITY; c = entity_get(w, c).next_sibling {
 		entity_propagate(w, c, e.global_transform)
 	}

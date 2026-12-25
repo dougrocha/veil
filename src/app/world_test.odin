@@ -162,3 +162,65 @@ test_transform_check_finds_a_direct_write :: proc(t: ^testing.T) {
 	entity_get(&w, child).local_transform.translation.x = 11
 	testing.expect(t, !world_transforms_match(&w))
 }
+
+// Extracts and returns what the renderer is told: the changed ids. The kept draws must match the entities.
+@(private = "file")
+extract :: proc(t: ^testing.T, w: ^World, loc := #caller_location) -> []u32 {
+	packet := world_extract(w)
+	testing.expect(t, world_draws_match(w), loc = loc)
+	return packet.changed
+}
+
+@(test)
+test_extract_passes_only_changed_draws :: proc(t: ^testing.T) {
+	w: World
+	world_create(&w)
+	defer world_destroy(&w)
+	MODELS := [2]gfx.ModelHandle{{1, 1}, {2, 1}}
+	parent := entity_spawn(&w, {local_transform = at(1)})
+	child := entity_spawn_model(&w, MODELS[0], at(10), parent = parent)
+	other := entity_spawn_model(&w, MODELS[0], at(20))
+	id :: proc(h: EntityHandle) -> u32 {return entity_draw_id(h.index)}
+	world_update(&w, 0)
+	testing.expect_value(t, len(extract(t, &w)), 3)
+	testing.expect(t, w.draws[id(parent)].model == gfx.INVALID_MODEL)
+	testing.expect(t, w.draws[id(child)].model == MODELS[0] && w.draws[id(child)].casts_shadow)
+
+	world_update(&w, 0)
+	testing.expect_value(t, len(extract(t, &w)), 0)
+
+	entity_set_local_transform(&w, parent, at(2))
+	world_update(&w, 0)
+	changed := extract(t, &w)
+	testing.expect(t, len(changed) == 2 && changed[0] == id(parent) && changed[1] == id(child))
+	testing.expect_value(t, gfx.matrix_translation(w.draws[id(child)].world).x, 12)
+
+	// Set between the update and the extract, as code that runs late in a frame does.
+	entity_set_world_transform(&w, parent, at(3))
+	testing.expect_value(t, len(extract(t, &w)), 2)
+	testing.expect_value(t, gfx.matrix_translation(w.draws[id(child)].world).x, 13)
+	world_update(&w, 0)
+	extract(t, &w)
+
+	// Destroyed: gone from the draws at once, before the flush frees the slot.
+	entity_queue_destroy(&w, other)
+	changed = extract(t, &w)
+	testing.expect(t, len(changed) == 1 && changed[0] == id(other))
+	testing.expect(t, w.draws[id(other)].model == gfx.INVALID_MODEL)
+
+	// Respawned into the same slot with another model.
+	world_flush(&w)
+	again := entity_spawn_model(&w, MODELS[1], at(30), casts_shadow = false)
+	testing.expect(t, again.index == other.index)
+	world_update(&w, 0)
+	changed = extract(t, &w)
+	testing.expect(t, len(changed) == 1 && changed[0] == id(other))
+	testing.expect(t, w.draws[id(again)].model == MODELS[1] && !w.draws[id(again)].casts_shadow)
+
+	// Destroying a parent takes the children's draws with it.
+	entity_queue_destroy(&w, parent)
+	world_flush(&w)
+	world_update(&w, 0)
+	testing.expect_value(t, len(extract(t, &w)), 2)
+	testing.expect(t, w.draws[id(child)].model == gfx.INVALID_MODEL)
+}
