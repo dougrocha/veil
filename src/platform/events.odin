@@ -1,5 +1,6 @@
 package platform
 
+import "core:mem"
 import "core:mem/virtual"
 import "core:strings"
 
@@ -18,13 +19,16 @@ event_queue_init :: proc(q: ^Event_Queue) -> bool {
 
 @(private)
 event_queue_destroy :: proc(q: ^Event_Queue) {
+	event_queue_clear(q)
 	delete(q.events)
 	virtual.arena_destroy(&q.text_arena)
 }
 
-// Frees the events and their strings together, so no event can outlive its text.
+// Frees the events and their strings together, so no event can outlive its text. Both are zeroed, which
+// the arena does itself: they can hold a typed password.
 @(private)
 event_queue_clear :: proc(q: ^Event_Queue) {
+	mem.zero_explicit(raw_data(q.events), len(q.events) * size_of(input.Event))
 	clear(&q.events)
 	virtual.arena_free_all(&q.text_arena)
 }
