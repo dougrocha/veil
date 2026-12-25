@@ -70,7 +70,6 @@ window_create :: proc(p: ^Platform, desc: Window_Desc) -> ^Window {
 	app_id := strings.clone_to_cstring(filepath.base(os.args[0]), context.temp_allocator)
 	xdg.toplevel_set_app_id(w.toplevel, app_id)
 	xdg.toplevel_set_min_size(w.toplevel, desc.min_size.x, desc.min_size.y)
-	wl.surface_commit(w.surface)
 	if !window_await_configure(w) {
 		window_destroy(w)
 		return nil
@@ -92,8 +91,10 @@ window_new :: proc(p: ^Platform) -> ^Window {
 	return w
 }
 
+// Commits the role and waits for the compositor's first answer to it. False when the connection is gone.
 @(private)
 window_await_configure :: proc(w: ^Window) -> bool {
+	wl.surface_commit(w.surface)
 	append(&w.platform.windows, w)
 	for !w.configured && !w.closed {
 		if wl.display_dispatch(w.platform.display) < 0 do return false
@@ -138,7 +139,7 @@ window_show :: proc(w: ^Window, activate: bool) {
 // False from a present until the compositor asks for the next frame. A second frame before that
 // blocks in vkAcquireNextImageKHR for as long as the window is hidden.
 window_can_draw :: proc(w: ^Window) -> bool {
-	return w.visible && !w.waiting && !w.closed
+	return w.configured && w.visible && !w.waiting && !w.closed
 }
 
 // A present that failed leaves its request on the surface for the next one.

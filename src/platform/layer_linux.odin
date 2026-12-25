@@ -46,7 +46,6 @@ window_create_overlay :: proc(p: ^Platform, output: u32, namespace: string) -> (
 	wl.region_add(region, 0, 0, max(i32), max(i32))
 	wl.surface_set_opaque_region(w.surface, region)
 	wl.region_destroy(region)
-	wl.surface_commit(w.surface)
 
 	// An output that goes before the compositor reads the request still gets a configure: the window is
 	// put on another output, and never closed. Its global_remove comes first, so look again.

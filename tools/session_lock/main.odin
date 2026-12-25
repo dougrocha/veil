@@ -121,10 +121,8 @@ screens_match_outputs :: proc() -> (problem: string) {
 		screen_close(&s)
 		ordered_remove(&screens, i)
 	}
-	ids := make([]u32, len(system.outputs), context.temp_allocator)
-	for o, i in system.outputs do ids[i] = o.id
-	for id in ids {
-		window, err := platform.window_create_lock(&system, id)
+	for o in system.outputs {
+		window, err := platform.window_create_lock(&system, o.id)
 		switch err {
 		case .None:
 		case .Has_Window, .No_Output, .No_Lock:
@@ -134,20 +132,8 @@ screens_match_outputs :: proc() -> (problem: string) {
 		}
 		surface, surface_ok := backend.surface_create_wayland(&gpu, system.display, window.surface)
 		if !surface_ok do return "cannot create a Vulkan surface"
-		swapchain, swapchain_ok := backend.swapchain_create(
-			&gpu,
-			surface,
-			{
-				width = u32(window.client.x),
-				height = u32(window.client.y),
-				format = FORMAT,
-				present_mode = .Fifo,
-				direct = true,
-			},
-		)
-		if !swapchain_ok do return "cannot create a swapchain"
 		platform.window_show(window, activate = true)
-		append(&screens, Screen{output = id, window = window, surface = surface, swapchain = swapchain})
+		append(&screens, Screen{output = o.id, window = window, surface = surface})
 	}
 	return
 }
@@ -157,6 +143,16 @@ screen_draw :: proc(s: ^Screen) -> (drawn: bool) {
 	events, _ := platform.window_begin_frame(w)
 	for event in events {
 		if key, is_key := event.(input.Key_Event); is_key && key.down do fmt.println("key", key.key)
+	}
+	if len(s.swapchain.images) == 0 {
+		desc := backend.SwapchainDesc {
+			width        = u32(w.client.x),
+			height       = u32(w.client.y),
+			format       = FORMAT,
+			present_mode = .Fifo,
+			direct       = true,
+		}
+		s.swapchain = backend.swapchain_create(&gpu, s.surface, desc) or_return
 	}
 	cmd := backend.frame_begin(&gpu, &s.swapchain, u32(w.client.x), u32(w.client.y)) or_return
 	color := backend.AttachmentInfo {
@@ -170,7 +166,7 @@ screen_draw :: proc(s: ^Screen) -> (drawn: bool) {
 
 screen_close :: proc(s: ^Screen) {
 	backend.device_wait_idle(&gpu)
-	backend.swapchain_destroy(&gpu, &s.swapchain)
+	if len(s.swapchain.images) > 0 do backend.swapchain_destroy(&gpu, &s.swapchain)
 	backend.surface_destroy(&gpu, s.surface)
 	platform.window_destroy(s.window)
 }
