@@ -59,14 +59,20 @@ swapchain_create :: proc(ctx: ^Context, surface: Surface, desc: SwapchainDesc) -
 		readable        = desc.readable,
 		first_use_stage = {.COLOR_ATTACHMENT_OUTPUT} if desc.direct else {.TRANSFER},
 	}
-	swapchain_build(ctx, &swapchain, desc.width, desc.height, 0)
+	if !swapchain_build(ctx, &swapchain, desc.width, desc.height, 0) {
+		log.errorf("the surface has no area to present to")
+		return {}, false
+	}
 	return swapchain, true
 }
 
-swapchain_recreate :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) {
+// False when the surface has no area. The swapchain is then unchanged, and the next frame tries again.
+@(require_results)
+swapchain_recreate :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32) -> (ok: bool) {
 	old := swapchain^
-	swapchain_build(ctx, swapchain, width, height, old.handle)
+	swapchain_build(ctx, swapchain, width, height, old.handle) or_return
 	release_deferred(ctx, swapchain_retire(ctx, &old))
+	return true
 }
 
 @(private = "file")
@@ -112,14 +118,23 @@ surface_format_supported :: proc(ctx: ^Context, surface: Surface, format: Format
 }
 
 @(private = "file")
-swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32, old_handle: vk.SwapchainKHR) {
+swapchain_build :: proc(
+	ctx: ^Context,
+	swapchain: ^Swapchain,
+	width, height: u32,
+	old_handle: vk.SwapchainKHR,
+) -> (
+	ok: bool,
+) {
+	surface_caps: vk.SurfaceCapabilitiesKHR
+	vk_check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical_device, swapchain.surface.handle, &surface_caps))
+	// A minimized window on Windows is 0x0, and no swapchain or image can be.
+	if surface_caps.currentExtent.width == 0 || surface_caps.currentExtent.height == 0 do return false
+
 	swapchain.requested = {width, height}
 	swapchain.require_recreate = false
 	swapchain.current_image_index = 0
 	present_mode := swapchain.present_mode
-
-	surface_caps: vk.SurfaceCapabilitiesKHR
-	vk_check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physical_device, swapchain.surface.handle, &surface_caps))
 
 	// A defined currentExtent must be used as-is; 0xFFFFFFFF means the surface takes our size.
 	if surface_caps.currentExtent.width != max(u32) {
@@ -184,6 +199,7 @@ swapchain_build :: proc(ctx: ^Context, swapchain: ^Swapchain, width, height: u32
 			backbuffer = image_adopt(ctx, swapchain.images[i], desc)
 		}
 	}
+	return true
 }
 
 swapchain_destroy :: proc(ctx: ^Context, swapchain: ^Swapchain) {
