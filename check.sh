@@ -78,7 +78,7 @@ files_now() {
 # A pass must not outlive what a build reads from outside the commit: Odin, and the bindings generated from the
 # system's Wayland protocol files.
 toolchain() {
-    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr}/*.odin}; }
+    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr,ext}/*.odin}; }
 }
 
 pass_for() {
