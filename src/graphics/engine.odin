@@ -151,12 +151,15 @@ renderer_destroy :: proc(engine: ^Engine) {
 // the swapchain must be recreated.
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
-	defer free_all(context.temp_allocator)
-	defer stats_memory_sample(engine)
+	defer { t:=time.tick_now(); free_all(context.temp_allocator); prof_add(.engine_free_all, t) }
+	defer { t:=time.tick_now(); stats_memory_sample(engine); prof_add(.mem_sample, t) }
 	frame_ms: f64
 	if engine.last_render != {} do frame_ms = tick_ms(engine.last_render)
 	engine.last_render = time.tick_now()
-	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws)
+	t_sync:=time.tick_now()
+	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws, packet.changed[:])
+	clear(packet.changed)
+	prof_add(.history_sync, t_sync)
 
 	wait_start := time.tick_now()
 	cmd, ok := render_targets_begin_frame(engine, width, height)
@@ -170,8 +173,13 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 
 	shader_poll_hotreload(engine)
 	build_start := time.tick_now()
+	retained_sync(&engine.prev_draws.retained, draw_input(engine), engine.prev_draws.changes[:])
 	shadow_casters_sync(&engine.shadows.casters, draw_input(engine), engine.prev_draws.changes[:])
+	prof_add(.casters_sync, build_start)
+	t_fb:=time.tick_now()
+	retained_pack(&engine.prev_draws.retained, &engine.shadows.casters)
 	passes, uploads, shadow_plan := frame_build(frame_input(engine, packet))
+	prof_add(.frame_build, t_fb)
 	counters := passes_counters(passes, &shadow_plan, &uploads.layout)
 	if uploads.layout.dropped_runs > 0 {
 		if !engine.instance_overflow_warned do log.errorf("instance id list full (%d); dropping draws", MAX_INSTANCE_IDS)
@@ -201,8 +209,10 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 		submit = tick_ms(submit_start),
 	}
 	stats_add_timings(engine, timings)
+	prof_on = bench_measuring(&engine.bench)
 	if bench_add_frame(&engine.bench, timings, counters) {
 		log.info(bench_report(&engine.bench, context.temp_allocator))
+		prof_report(engine.bench.frames)
 		quit := sdl.Event {
 			type = .QUIT,
 		}

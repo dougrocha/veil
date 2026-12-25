@@ -11,6 +11,7 @@ EntityFlag :: enum {
 	Casts_Shadow,
 	Camera,
 	Pending_Destroy,
+	Moved,
 }
 
 Entity :: struct {
@@ -59,6 +60,7 @@ entity_spawn :: proc(w: ^World, desc: EntityDesc, parent := INVALID_ENTITY) -> E
 	e.global_transform = parent_global * gfx.transform_to_matrix(e.local_transform)
 	handle := handles.pool_alloc(&w.entities, e)
 	if parent != INVALID_ENTITY do entity_get(w, parent).first_child = handle
+	append(&w.changed, u32(handle.index) - 1)
 	return handle
 }
 
@@ -106,6 +108,7 @@ entity_queue_destroy :: proc(w: ^World, h: EntityHandle) {
 	if !entity_alive(w, h) do return
 	entity_get(w, h).flags += {.Pending_Destroy}
 	append(&w.pending, h)
+	append(&w.changed, u32(h.index) - 1)
 }
 
 entity_world_transform :: proc(w: ^World, h: EntityHandle) -> gfx.Transform {
@@ -121,9 +124,17 @@ entity_set_world_transform :: proc(w: ^World, h: EntityHandle, world: gfx.Transf
 		e.local_transform = gfx.transform_from_matrix(linalg.inverse(parent_global) * world_matrix)
 	}
 	e.global_transform = world_matrix
+	append(&w.changed, u32(h.index) - 1)
 	for c := e.first_child; c != INVALID_ENTITY; {
 		child := entity_get(w, c)
 		entity_propagate(w, child, e.global_transform)
 		c = child.next_sibling
 	}
+}
+
+entity_mark_moved :: proc(w: ^World, h: EntityHandle) {
+	e := entity_get(w, h)
+	if .Moved in e.flags do return
+	e.flags += {.Moved}
+	append(&w.moved, h)
 }

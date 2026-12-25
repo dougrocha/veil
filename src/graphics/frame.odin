@@ -82,6 +82,8 @@ rec_scene_data :: #force_inline proc(r: ^Recorder) -> backend.GPUPtr(SceneData) 
 frame_build :: proc(input: FrameInput) -> (passes: []Pass, uploads: FrameUploads, shadow_plan: ShadowPlan) {
 	if input.packet.settings.gpu_cull {
 		cull := cull_builder_make(input.budget)
+		cull.candidates = input.history.retained.candidates
+		cull.casters = input.history.retained.casters_first
 		passes, uploads, shadow_plan = frame_build_passes(input, &cull)
 		if !cull.overflow do return
 	}

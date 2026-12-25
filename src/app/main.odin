@@ -76,7 +76,7 @@ main :: proc() {
 	gfx.render_settings_from_env(&app.settings)
 
 	main_loop: for {
-		defer free_all(context.temp_allocator)
+		defer { t:=time.tick_now(); free_all(context.temp_allocator); gfx.prof_add(.app_free_all, t) }
 
 		ev: sdl.Event
 		assert(entity_alive(&world, world.active_camera), "active camera was destroyed")
@@ -131,20 +131,29 @@ main :: proc() {
 		if bench_move do held += {.Right}
 		camera_apply_movement(active_cam, held, delta_time)
 
+		t := time.tick_now()
+		prof_script(&world)
+		gfx.prof_add(.script, t); t = time.tick_now()
 		world_flush(&world)
+		gfx.prof_add(.flush, t); t = time.tick_now()
 		world_update(&world, delta_time)
+		gfx.prof_add(.update, t); t = time.tick_now()
 		packet := world_extract(&world)
+		gfx.prof_add(.extract, t); t = time.tick_now()
 
 		overlay := gfx.overlay_make()
 		packet.settings = app.settings
 		packet.overlay = &overlay
 		gizmo_draw(&app.gizmo, &overlay, &world, packet.camera, entity_bounds(&engine, &world, world.selected))
+		gfx.prof_add(.gizmo, t); t = time.tick_now()
 		if app.show_stats {
 			post := packet.camera.post
 			post_line := post_control_line(post, app.post_control, gfx.bloom_levels(&engine, post.bloom_max_levels))
 			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
 		}
 
+		gfx.prof_add(.stats_text, t); t = time.tick_now()
 		gfx.engine_render(&engine, &packet, width, height)
+		gfx.prof_add(.engine_render, t)
 	}
 }

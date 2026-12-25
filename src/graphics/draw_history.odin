@@ -11,6 +11,7 @@ DrawHistory :: struct {
 	high:    int,
 	seen:    []u64,
 	changes: [dynamic]DrawChange,
+	retained: Retained,
 	dirty:   [backend.MAX_FRAMES_IN_FLIGHT][MAX_DRAWS / 64]u64,
 }
 
@@ -55,17 +56,17 @@ draw_history_live :: proc(history: ^DrawHistory) -> []DrawRecord {
 	return history.records[:history.high]
 }
 
-draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []Draw) {
-	for &word in history.seen do word = 0
-	for draw in draws {
-		if draw.id >= MAX_DRAWS || draw.model == INVALID_MODEL {
-			log.errorf("draw %d: id out of range or no model; skipped", draw.id)
+draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []Draw, changed: []u32) {
+	for id in changed {
+		draw := &draws[id]
+		if draw.model == INVALID_MODEL {
+			prev := &history.records[id]
+			if prev.model != INVALID_MODEL {
+				draw_change(history, .Despawn, id, prev^, {})
+				prev^ = {}
+			}
 			continue
 		}
-		word, bit := draw.id / 64, draw.id % 64
-		assert(history.seen[word] & (1 << bit) == 0, "draw id appears twice in one packet")
-		history.seen[word] |= 1 << bit
-
 		prev := &history.records[draw.id]
 		if prev.model == draw.model && prev.world == draw.world && prev.casts_shadow == draw.casts_shadow do continue
 		next := DrawRecord {
@@ -87,11 +88,6 @@ draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []
 		draw_change(history, kind, draw.id, prev^, next)
 		prev^ = next
 		history.high = max(history.high, int(draw.id) + 1)
-	}
-	for &prev, id in draw_history_live(history) {
-		if prev.model == INVALID_MODEL || history.seen[id / 64] & (1 << (uint(id) % 64)) != 0 do continue
-		draw_change(history, .Despawn, u32(id), prev, {})
-		prev = {}
 	}
 }
 

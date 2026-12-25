@@ -1,12 +1,18 @@
 package graphics
 
 import "core:slice"
+import "core:time"
+
+CasterEntry :: struct { index: u32, mesh: ^Mesh }
 
 ShadowCasters :: struct {
 	built:  bool,
 	runs:   [dynamic]DrawRun,
 	ids:    [dynamic]u32,
 	bounds: [dynamic]CasterBounds,
+	offsets: [dynamic]u32, // entries of draw id: entries[offsets[id]:offsets[id+1]]
+	entries: [dynamic]CasterEntry,
+	rebuilt: bool,
 }
 
 CasterBounds :: struct {
@@ -22,10 +28,18 @@ shadow_casters_destroy :: proc(casters: ^ShadowCasters) {
 
 shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: []DrawChange) {
 	if casters.built && !caster_set_changed(changes) {
-		shadow_casters_update_bounds(casters, view.draws)
+		casters.rebuilt = false
+		for change in changes {
+			record := &view.draws[change.id]
+			sphere := sphere_to_global(record.bounds, record.world)
+			for entry in casters.entries[casters.offsets[change.id]:casters.offsets[change.id + 1]] {
+				casters.bounds[entry.index] = {sphere, aabb_to_global(entry.mesh.bounds, record.world)}
+			}
+		}
 		return
 	}
 	casters.built = true
+	casters.rebuilt = true
 
 	items := make([dynamic]DrawItem, context.temp_allocator)
 	for record, id in view.draws {
@@ -37,7 +51,21 @@ shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: [
 			append(&items, DrawItem{mesh = &mesh, id = u32(id), kind = kind})
 		}
 	}
+	resize(&casters.offsets, len(view.draws) + 1)
+	resize(&casters.entries, len(items))
+	for &o in casters.offsets do o = 0
+	for item in items do casters.offsets[item.id + 1] += 1
+	for i in 1 ..< len(casters.offsets) do casters.offsets[i] += casters.offsets[i - 1]
+	t_sort := time.tick_now()
 	slice.sort_by(items[:], draw_item_less)
+	prof_add(.casters_sort, t_sort)
+	{
+		next := slice.clone(casters.offsets[:], context.temp_allocator)
+		for item, i in items {
+			casters.entries[next[item.id]] = {u32(i), item.mesh}
+			next[item.id] += 1
+		}
+	}
 
 	clear(&casters.runs)
 	resize(&casters.ids, len(items))

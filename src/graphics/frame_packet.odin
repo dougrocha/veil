@@ -10,6 +10,7 @@ FramePacket :: struct {
 	time:       f32, // game time in seconds; the game decides pause, slow motion and fixed steps
 	delta_time: f32,
 	draws:      []Draw,
+	changed:    ^[dynamic]u32,
 	camera:     Camera, // world space: position, front, up and right are final
 	lights:     ^LightData,
 	background: Background,

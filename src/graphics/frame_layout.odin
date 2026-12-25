@@ -301,7 +301,7 @@ cull_push_casters :: proc(b: ^CullBuilder, casters: ^ShadowCasters) -> u32 {
 }
 
 cull_push_main :: proc(b: ^CullBuilder, runs: []DrawRun, frustum: Frustum) -> CullDraws {
-	assert(len(b.runs) == 0 && len(b.candidates) == 0 && len(b.views) == 0, "main culls first")
+	assert(len(b.runs) == 0 && len(b.views) == 0, "main culls first")
 	view := cull_push_view(b, frustum, false)
 	return cull_push_runs(b, runs, view, nil, nil)
 }
@@ -325,7 +325,9 @@ cull_push_runs :: proc(
 		}
 		mesh := run.mesh
 		first_candidate := shared_next
-		if shared == nil {
+		if own, ok := run.first.?; ok && shared == nil {
+			first_candidate = own
+		} else if shared == nil {
 			first_candidate = u32(len(b.candidates))
 			for id in run.ids do append(&b.candidates, instance_id_pack(id, mesh.material))
 		}

@@ -19,6 +19,7 @@ DrawRun :: struct {
 	mesh: ^Mesh,
 	kind: PipelineKind,
 	ids:  []u32,
+	first: Maybe(u32),
 }
 
 DrawList :: struct {
@@ -156,7 +157,6 @@ draw_runs_front_to_back :: proc(items: []DrawItem, draws: []DrawRecord, camera_p
 
 // Stable counting sort on the mesh sort_key, which is unique per mesh and dense from 1, so each mesh's
 // items stay contiguous and keep their id order. Falls back to a comparison sort when the key range is sparse.
-@(private = "file")
 items_group_by_mesh :: proc(items: []DrawItem) -> []DrawItem {
 	if len(items) < 2 do return items
 	lo, hi := items[0].mesh.sort_key, items[0].mesh.sort_key

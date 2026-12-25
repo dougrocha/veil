@@ -16,6 +16,9 @@ World :: struct {
 	lights:        gfx.LightData,
 	light_links:   [dynamic]LightLink,
 	background:    gfx.Background,
+	moved: [dynamic]EntityHandle,
+	changed: [dynamic]u32,
+	table: []gfx.Draw,
 	time:          f32,
 	delta_time:    f32,
 }
@@ -25,6 +28,9 @@ world_create :: proc(w: ^World) {
 	allocator := virtual.arena_allocator(&w.arena)
 	w.entities = handles.pool_init(MAX_ENTITIES, Entity, allocator)
 	w.pending = make([dynamic]EntityHandle, allocator)
+	w.moved = make([dynamic]EntityHandle, 0, MAX_ENTITIES, allocator)
+	w.changed = make([dynamic]u32, 0, 2 * MAX_ENTITIES, allocator)
+	w.table = make([]gfx.Draw, MAX_ENTITIES, allocator)
 	w.light_links = make([dynamic]LightLink, allocator)
 	w.background = gfx.Vec4{0, 0, 0, 1}
 	w.lights.ambient_light = {
@@ -45,15 +51,21 @@ world_update :: proc(w: ^World, dt: f32) {
 		cam := entity_get(w, w.active_camera)
 		cam.local_transform = camera_rig_transform(cam.camera)
 	}
-	for &e, i in w.entities.values[:w.entities.high_water] {
-		if !handles.pool_is_alive(&w.entities, handles.Index(i)) || e.parent != INVALID_ENTITY do continue
-		entity_propagate(w, &e, linalg.MATRIX4F32_IDENTITY)
+	if entity_alive(w, w.active_camera) do entity_mark_moved(w, w.active_camera)
+	for h in w.moved {
+		if !handles.pool_is_valid(&w.entities, h) do continue
+		e := entity_get(w, h)
+		e.flags -= {.Moved}
+		parent_global := entity_get(w, e.parent).global_transform if e.parent != INVALID_ENTITY else linalg.MATRIX4F32_IDENTITY
+		entity_propagate(w, e, parent_global)
 	}
+	clear(&w.moved)
 	lights_follow(w)
 }
 
 entity_propagate :: proc(w: ^World, e: ^Entity, parent_global: gfx.Mat4x4) {
 	e.global_transform = parent_global * gfx.transform_to_matrix(e.local_transform)
+	append(&w.changed, u32((uintptr(e) - uintptr(raw_data(w.entities.values))) / size_of(Entity)) - 1)
 	for c := e.first_child; c != INVALID_ENTITY; {
 		child := entity_get(w, c)
 		entity_propagate(w, child, e.global_transform)
@@ -87,27 +99,24 @@ entity_free_tree :: proc(w: ^World, h: EntityHandle) {
 		c = next
 	}
 	handles.pool_free(&w.entities, h)
+	append(&w.changed, u32(h.index) - 1)
 }
 
 world_extract :: proc(w: ^World, allocator := context.temp_allocator) -> gfx.FramePacket {
-	draws := make([dynamic]gfx.Draw, 0, handles.pool_live_count(&w.entities), allocator)
-	for e, i in w.entities.values[:w.entities.high_water] {
-		if !handles.pool_is_alive(&w.entities, handles.Index(i)) do continue
-		if .Renderable not_in e.flags || .Pending_Destroy in e.flags do continue
-		append(
-			&draws,
-			gfx.Draw {
-				id = entity_draw_id(handles.Index(i)),
-				model = e.model,
-				world = e.global_transform,
-				casts_shadow = .Casts_Shadow in e.flags,
-			},
-		)
+	for id in w.changed {
+		slot := handles.Index(id + 1)
+		e := &w.entities.values[slot]
+		if !handles.pool_is_alive(&w.entities, slot) || .Renderable not_in e.flags || .Pending_Destroy in e.flags {
+			w.table[id] = {id = id}
+			continue
+		}
+		w.table[id] = {id = id, model = e.model, world = e.global_transform, casts_shadow = .Casts_Shadow in e.flags}
 	}
 	return {
 		time = w.time,
 		delta_time = w.delta_time,
-		draws = draws[:],
+		draws = w.table,
+		changed = &w.changed,
 		camera = world_camera(w),
 		lights = &w.lights,
 		background = w.background,
