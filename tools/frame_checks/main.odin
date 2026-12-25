@@ -26,9 +26,10 @@ main :: proc() {
 	check_pick_ray()
 	check_runs_front_to_back()
 	check_cascade_cache()
+	check_shadow_atlas_growth()
 	check_gpu_cull_compare()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache, shadow atlas growth",
 	)
 }
 
@@ -822,6 +823,56 @@ check_cascade_cache :: proc() {
 
 	camera.position += {40, 0, 0}
 	assert(len(plan_views(&lights, nil, camera, &cache).views) == gfx.SHADOW_MAP_CASCADE_COUNT)
+}
+
+check_shadow_atlas_growth :: proc() {
+	lights: gfx.LightData
+	for &light in lights.directional_lights do light.direction = {0, -1, 0}
+	for &light in lights.spot_lights do light = {direction = {0, -1, 0}, range = 5, shadow_near = 0.1, outer_cutoff = 0.7}
+	for &light in lights.point_lights do light = {range = 5, shadow_near = 0.1}
+	camera := gfx.camera_create()
+	most := [gfx.ShadowAtlasKind]u32 {
+		.Atlas_2D = gfx.MAX_SHADOW_2D_SLOTS,
+		.Cube     = gfx.MAX_POINT_SHADOW_LIGHTS * 6,
+	}
+
+	assert(gfx.shadow_layers_needed(&lights, gfx.LIGHT_TYPES_ALL) == {}, "no lights need no layers")
+
+	// Lights appear one at a time, past every maximum.
+	have: [gfx.ShadowAtlasKind]u32
+	grown: [gfx.ShadowAtlasKind]int
+	for i in 0 ..= u32(gfx.MAX_POINT_LIGHTS) {
+		lights.directional_light_count = min(i, gfx.MAX_DIRECTIONAL_LIGHTS)
+		lights.spot_light_count = min(i, gfx.MAX_SPOT_LIGHTS)
+		lights.point_light_count = i
+		need := gfx.shadow_layers_needed(&lights, gfx.LIGHT_TYPES_ALL)
+		cache: gfx.ShadowCache
+		plan := gfx.shadow_plan(&lights, nil, camera, 1, &cache, gfx.LIGHT_TYPES_ALL)
+		last: [gfx.ShadowAtlasKind]u32
+		for view in plan.views do last[view.atlas] = max(last[view.atlas], view.layer + 1)
+		assert(last == need, "the needed layers must end at the last planned view")
+		for kind in gfx.ShadowAtlasKind {
+			layers := gfx.shadow_atlas_grown_layers(have[kind], need[kind], most[kind])
+			assert(layers >= need[kind] && layers >= have[kind] && layers <= most[kind])
+			if layers != have[kind] do grown[kind] += 1
+			have[kind] = layers
+		}
+	}
+	assert(have == most && grown[.Atlas_2D] <= 4 && grown[.Cube] <= 4, "one light at a time must not grow every time")
+
+	assert(gfx.shadow_layers_needed(&lights, {}) == {}, "shadows off need no layers")
+	only_sun := gfx.shadow_layers_needed(&lights, {.Directional})
+	assert(only_sun[.Atlas_2D] == gfx.MAX_DIRECTIONAL_LIGHTS * gfx.SHADOW_MAP_CASCADE_COUNT && only_sun[.Cube] == 0)
+	for kind in gfx.ShadowAtlasKind {
+		assert(gfx.shadow_atlas_grown_layers(have[kind], 0, most[kind]) == have[kind], "an atlas never shrinks")
+	}
+
+	cache: gfx.ShadowCache
+	cache.cascade[0].valid, cache.spot[0].valid, cache.point[0].valid = true, true, true
+	gfx.shadow_cache_invalidate_atlas(&cache, .Atlas_2D)
+	assert(!cache.cascade[0].valid && !cache.spot[0].valid && cache.point[0].valid, "only the grown atlas loses its maps")
+	gfx.shadow_cache_invalidate_atlas(&cache, .Cube)
+	assert(!cache.point[0].valid)
 }
 
 check_pool_nil :: proc() {
