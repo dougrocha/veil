@@ -148,6 +148,13 @@ buffer_destroy :: proc(ctx: ^Context, buf: Buffer($T)) {
 	handles.pool_free(&ctx.buffers, buf.handle)
 }
 
+// Frees the memory at once instead of when the current frame completes. Only for a buffer the GPU is done with,
+// such as one used by nothing but an immediate_submit whose scope has ended.
+buffer_destroy_now :: proc(ctx: ^Context, buf: Buffer($T)) {
+	buffer_slot_release(ctx, buffer_slot(ctx, buf)^)
+	handles.pool_free(&ctx.buffers, buf.handle)
+}
+
 @(private)
 buffer_slot_release :: proc(ctx: ^Context, slot: BufferSlot) {
 	vma.destroy_buffer(ctx.vma_allocator, slot.buffer, slot.alloc)
@@ -258,7 +265,7 @@ buffer_read :: proc(ctx: ^Context, buf: Buffer($T), out: []T, first := 0, loc :=
 
 buffer_upload :: proc(ctx: ^Context, data: []$T, usage: BufferUsageFlags) -> Buffer(T) {
 	staging := buffer_create(T, ctx, len(data), {.Transfer_Src}, .Upload)
-	defer buffer_destroy(ctx, staging)
+	defer buffer_destroy_now(ctx, staging)
 	buffer_write(ctx, staging, data)
 
 	dest := buffer_create(T, ctx, len(data), usage + {.Transfer_Dst}, .Gpu)
@@ -283,7 +290,7 @@ buffer_upload_range :: proc(ctx: ^Context, buf: Buffer($T), data: []T, first: in
 		loc = loc,
 	)
 	staging := buffer_create(T, ctx, len(data), {.Transfer_Src}, .Upload)
-	defer buffer_destroy(ctx, staging)
+	defer buffer_destroy_now(ctx, staging)
 	buffer_write(ctx, staging, data)
 
 	cmd := immediate_submit(ctx)
