@@ -89,9 +89,22 @@ stats_track_heap :: proc(engine: ^Engine, tracker: ^mem.Tracking_Allocator) {
 	engine.stats.heap_prev = {tracker.total_allocation_count, tracker.total_memory_allocated}
 }
 
-// The time until the next frame is not a frame time: the app is waiting for something to draw.
+// The time until the next frame is not a frame time: the app is waiting for something to draw. The averages start over,
+// or the GPU times of all frames drawn between waits would count in the first window after them.
 stats_pause :: proc(engine: ^Engine) {
 	engine.last_render = {}
+	stats_window_restart(&engine.stats)
+}
+
+@(private = "file")
+stats_window_restart :: proc(s: ^Stats) {
+	for &g in s.gpu[:s.gpu_count] {
+		g.sum = 0
+		g.samples = 0
+	}
+	s.sum = {}
+	s.window_count = 0
+	s.window_time = 0
 }
 
 stats_memory_sample :: proc(engine: ^Engine) {
@@ -147,12 +160,8 @@ stats_add_timings :: proc(engine: ^Engine, t: CpuTimings) {
 	s.fps = n / s.window_time
 	for &g in s.gpu[:s.gpu_count] {
 		g.avg = g.sum / f64(g.samples) if g.samples > 0 else 0
-		g.sum = 0
-		g.samples = 0
 	}
-	s.sum = {}
-	s.window_count = 0
-	s.window_time = 0
+	stats_window_restart(s)
 }
 
 stats_add_gpu :: proc(engine: ^Engine, name: string, ms: f64) {

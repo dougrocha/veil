@@ -3,6 +3,8 @@ package main
 import "core:testing"
 import "core:time"
 
+import gfx "veil:graphics"
+
 @(test)
 test_redraw_settles_after_time_and_frames :: proc(t: ^testing.T) {
 	r: Redraw
@@ -33,4 +35,20 @@ test_redraw_skipped_frames_settle_and_start_over :: proc(t: ^testing.T) {
 		redraw_frame(&r, true)
 		testing.expect_value(t, redraw_settled(r, later), r.frames >= SETTLE_FRAMES)
 	}
+}
+
+@(test)
+test_stats_leave_out_frames_drawn_while_idle :: proc(t: ^testing.T) {
+	engine := new(gfx.Engine)
+	defer free(engine)
+	for _ in 0 ..< 240 {
+		gfx.stats_pause(engine)
+		gfx.stats_add_gpu(engine, "frame", 100)
+	}
+	gfx.stats_pause(engine)
+	gfx.stats_add_gpu(engine, "frame", 1)
+	gfx.stats_add_timings(engine, {frame = gfx.STATS_WINDOW_SECONDS * 1000})
+
+	testing.expect_value(t, engine.stats.gpu[0].avg, 1)
+	testing.expect_value(t, engine.stats.fps, 1 / gfx.STATS_WINDOW_SECONDS)
 }
