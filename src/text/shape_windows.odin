@@ -1,6 +1,7 @@
 package text
 
 import "base:runtime"
+import "core:slice"
 import win "core:sys/windows"
 
 import "dwrite"
@@ -49,6 +50,7 @@ DWrite_Shaper :: struct {
 	line_metrics:    [dynamic]dwrite.LINE_METRICS,
 	cluster_metrics: [dynamic]dwrite.CLUSTER_METRICS,
 	baselines:       [dynamic]f32,
+	ascending:       bool, // baselines can be searched. Hidden lines have no height, so theirs can go back
 	edges:           [dynamic][2]f32,
 	drawn:           [dynamic]bool,
 	glyphs:          [dynamic]Placed_Glyph,
@@ -371,8 +373,10 @@ dwrite_collect :: proc(
 	resize(&s.baselines, len(s.line_metrics))
 	{
 		y: f32
+		s.ascending = true
 		for m, i in s.line_metrics {
 			s.baselines[i] = y + m.baseline
+			if i > 0 && s.baselines[i] <= s.baselines[i - 1] do s.ascending = false
 			y += m.height
 		}
 	}
@@ -610,6 +614,11 @@ dwrite_hidden_x :: proc(clusters: []Cluster, line: Line, inlines: []DWrite_Inlin
 
 @(private = "file")
 dwrite_line_for :: proc(s: ^DWrite_Shaper, baseline: f32) -> int {
+	if s.ascending {
+		at, _ := slice.binary_search(s.baselines[:], baseline)
+		if at == len(s.baselines) || at > 0 && baseline - s.baselines[at - 1] <= s.baselines[at] - baseline do at -= 1
+		return at
+	}
 	best := 0
 	distance := max(f32)
 	for b, i in s.baselines {
