@@ -49,10 +49,32 @@ shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 			SHADOW_DEPTH_FORMAT,
 		)
 	}
-	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, MAX_POINT_SHADOW_LIGHTS * 6, cube = true)
-	backend.bindless_write_fixed(ctx, .Depth_Cube_Array, shadows.point_atlas.image, shadows.point_atlas.sampler)
-	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, MAX_SHADOW_2D_SLOTS, cube = false)
-	backend.bindless_write_fixed(ctx, .Depth_2D_Array, shadows.atlas_2d.image, shadows.atlas_2d.sampler)
+	shadows.point_atlas = shadow_atlas_create(ctx, .Cube)
+	shadows.atlas_2d = shadow_atlas_create(ctx, .Atlas_2D)
+}
+
+// Grows the atlases to hold every light that casts a shadow in packet. Call between frames, before planning the
+// next one. The old image is freed before the new one is allocated, so memory never peaks above the final size;
+// its cached maps go with it and render again this frame.
+shadows_fit :: proc(ctx: ^backend.Context, shadows: ^Shadows, packet: ^FramePacket) {
+	need := shadow_layers_needed(packet.lights, packet_shadow_lights(packet))
+	layers_2d := shadow_atlas_grown_layers(shadows.atlas_2d.layers, need[.Atlas_2D], MAX_SHADOW_2D_SLOTS)
+	layers_cube := shadow_atlas_grown_layers(shadows.point_atlas.layers, need[.Cube], MAX_POINT_SHADOW_LIGHTS * 6)
+	grow_2d := layers_2d != shadows.atlas_2d.layers
+	grow_cube := layers_cube != shadows.point_atlas.layers
+	if !grow_2d && !grow_cube do return
+
+	if grow_2d do backend.image_destroy(ctx, shadows.atlas_2d.image)
+	if grow_cube do backend.image_destroy(ctx, shadows.point_atlas.image)
+	backend.device_drain(ctx)
+	if grow_2d {
+		shadow_atlas_image_create(ctx, &shadows.atlas_2d, .Atlas_2D, layers_2d)
+		shadow_cache_invalidate_atlas(&shadows.cache, .Atlas_2D)
+	}
+	if grow_cube {
+		shadow_atlas_image_create(ctx, &shadows.point_atlas, .Cube, layers_cube)
+		shadow_cache_invalidate_atlas(&shadows.cache, .Cube)
+	}
 }
 
 shadows_destroy :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
@@ -204,9 +226,15 @@ shadow_passes_build :: proc(
 	plan: ShadowPlan,
 ) {
 	packet := input.packet
-	shadow_lights := packet.settings.lights if packet.settings.shadows else LightTypes{}
 	aspect := extent_aspect(input.targets.extent)
-	plan = shadow_plan(packet.lights, input.history.changes[:], packet.camera, aspect, input.cache, shadow_lights)
+	plan = shadow_plan(
+		packet.lights,
+		input.history.changes[:],
+		packet.camera,
+		aspect,
+		input.cache,
+		packet_shadow_lights(packet),
+	)
 	for kind in ShadowAtlasKind {
 		views := make([dynamic]ShadowPassView, context.temp_allocator)
 		p := ShadowPass {
