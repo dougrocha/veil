@@ -156,7 +156,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	frame_ms: f64
 	if engine.last_render != {} do frame_ms = tick_ms(engine.last_render)
 	engine.last_render = time.tick_now()
-	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws)
+	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws, packet.changed)
 
 	wait_start := time.tick_now()
 	cmd, ok := render_targets_begin_frame(engine, width, height)
