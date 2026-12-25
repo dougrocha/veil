@@ -10,7 +10,7 @@ Background :: union #no_nil {
 FramePacket :: struct {
 	time:       f32, // game time in seconds; the game decides pause, slow motion and fixed steps
 	delta_time: f32,
-	draws:      []Draw, // by draw id, at most MAX_DRAWS; an id without a model draws nothing
+	draws:      []Draw, // by draw id, at most MAX_DRAWS; an id without a model, or past the end, draws nothing
 	changed:    []u32, // the ids whose draw may differ from the last packet, each once
 	camera:     Camera, // world space: position, front, up and right are final
 	lights:     ^LightData,

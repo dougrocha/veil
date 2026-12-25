@@ -224,3 +224,35 @@ test_extract_passes_only_changed_draws :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(extract(t, &w)), 2)
 	testing.expect(t, w.draws[id(child)].model == gfx.INVALID_MODEL)
 }
+
+@(test)
+test_draw_check_finds_a_direct_write :: proc(t: ^testing.T) {
+	w: World
+	world_create(&w)
+	defer world_destroy(&w)
+	MODEL :: gfx.ModelHandle{1, 1}
+	first := entity_spawn_model(&w, MODEL, at(1))
+	last := entity_spawn_model(&w, MODEL, at(2))
+	world_update(&w, 0)
+	testing.expect_value(t, len(world_extract(&w).draws), 2)
+	testing.expect(t, world_draws_match(&w))
+
+	for h in ([2]EntityHandle{first, last}) {
+		entity_get(&w, h).flags -= {.Casts_Shadow}
+		testing.expect(t, !world_draws_match(&w))
+		entity_get(&w, h).flags += {.Casts_Shadow}
+		testing.expect(t, world_draws_match(&w))
+	}
+
+	entity_queue_destroy(&w, first)
+	world_flush(&w)
+	testing.expect_value(t, len(world_extract(&w).draws), 2)
+	testing.expect(t, world_draws_match(&w))
+	entity_get(&w, last).flags -= {.Casts_Shadow}
+	testing.expect(t, !world_draws_match(&w))
+	entity_get(&w, last).flags += {.Casts_Shadow}
+
+	entity_spawn_model(&w, MODEL, at(3))
+	entity_spawn_model(&w, MODEL, at(4))
+	testing.expect(t, !world_draws_match(&w))
+}

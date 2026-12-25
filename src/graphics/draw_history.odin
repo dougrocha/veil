@@ -88,7 +88,7 @@ draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []
 
 // Compares every draw: false when draw_history_sync was not told about one that changed.
 draw_history_matches :: proc(history: ^DrawHistory, draws: []Draw) -> bool {
-	for &record, id in history.records {
+	for &record, id in history.records[:max(history.high, len(draws))] {
 		draw := draws[id] if id < len(draws) else {}
 		if record.model != draw.model || record.casts_shadow != draw.casts_shadow do return false
 		// Bytes as well, because a NaN never equals itself.
