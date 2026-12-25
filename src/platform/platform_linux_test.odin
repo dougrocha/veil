@@ -46,6 +46,7 @@ lone_window_init :: proc(l: ^Lone_Window, fractional := false) {
 	l.platform = &l.system
 	window_scale_init(l)
 	l.visible = true
+	l.configured = true
 	event_queue_init(&l.queue)
 	event_queue_init(&l.taken)
 	lone_window_requests(l)
@@ -590,6 +591,32 @@ a_finished_lock_is_given_up_with_the_request_for_its_state :: proc(t: ^testing.T
 		right := len(sent) == 1 && sent[0].object == id && sent[0].opcode == want
 		testing.expectf(t, right, "locked %v: want request %d: %v", locked, want, sent)
 	}
+}
+
+@(test)
+a_lock_window_is_not_drawn_before_its_configure_or_after_its_output_goes :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	registry_listener.global(&l.system, l.registry, 7, "wl_output", OUTPUT_VERSION)
+	lone_lock(&l, false)
+	defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+	defer session_lock_drop_without_unlocking(&l.system)
+
+	w, err := window_create_lock(&l.system, 7)
+	if !testing.expect_value(t, err, Lock_Window_Error.None) do return
+	defer window_destroy(w)
+	window_show(w, true)
+	for r in lone_window_sent(&l) {
+		testing.expect(t, !is_request(r, w.surface, wl.SURFACE_COMMIT), "committed before the first configure")
+	}
+	testing.expect(t, !window_can_draw(w), "drawn before the compositor gave it a size")
+	lock_surface_listener.configure(w, w.lock_surface, 1, 1280, 800)
+	testing.expect(t, window_wants_frame(w))
+	testing.expect_value(t, w.client, [2]i32{1280, 800})
+
+	registry_listener.global_remove(&l.system, l.registry, 7)
+	testing.expect(t, w.closed && !window_can_draw(w), "drawn on an output that is gone")
 }
 
 @(test)

@@ -60,14 +60,9 @@ window_create_lock :: proc(p: ^Platform, output: u32) -> (w: ^Window, err: Lock_
 	w.lock_output = output
 	w.lock_surface = ext.session_lock_v1_get_lock_surface(p.lock, w.surface, target.handle)
 	ext.session_lock_surface_v1_add_listener(w.lock_surface, &lock_surface_listener, w)
-	// Without a commit, unlike other windows: before the first acknowledged configure it is a protocol error.
-	if !window_await_configure(w) do err = .Failed
-	else if p.lock == nil do err = .No_Lock
-	else if w.closed do err = .No_Output
-	if err != .None {
-		window_destroy(w)
-		return nil, err
-	}
+	// Neither commits nor waits, unlike other windows: a commit before the first acknowledged configure is a
+	// protocol error, and one output that never gets a configure must not hold up the others.
+	append(&p.windows, w)
 	return w, .None
 }
 

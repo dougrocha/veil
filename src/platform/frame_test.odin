@@ -17,6 +17,7 @@ a_frame_takes_only_what_it_can_draw :: proc(t: ^testing.T) {
 	_, ok := window_begin_frame(&w)
 	testing.expect(t, !ok && !window_wants_frame(&w), "a hidden window drew")
 	w.visible = true
+	when ODIN_OS == .Linux do w.configured = true
 	testing.expect(t, window_wants_frame(&w))
 	first, _ := window_begin_frame(&w)
 	testing.expect(t, !window_wants_frame(&w), "the frame left its events behind")
