@@ -23,12 +23,13 @@ main :: proc() {
 	check_overlay_counters()
 	check_pool_nil()
 	check_history_sync()
+	check_shadow_casters_sync()
 	check_pick_ray()
 	check_runs_front_to_back()
 	check_cascade_cache()
 	check_gpu_cull_compare()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
 	)
 }
 
@@ -895,6 +896,63 @@ check_history_sync :: proc() {
 	gfx.draw_history_sync(&history, &models, {{id = 0, model = a, world = moved}})
 	assert(len(history.changes) == 1 && history.changes[0].kind == .Despawn && history.changes[0].id == 3)
 	assert(history.records[3].model == gfx.INVALID_MODEL)
+}
+
+check_shadow_casters_sync :: proc() {
+	history: gfx.DrawHistory
+	gfx.draw_history_create(&history)
+	defer gfx.draw_history_destroy(&history)
+	models := gfx.pool_init(1, gfx.Model)
+	materials := gfx.pool_init(1, gfx.Material)
+	defer gfx.pool_destroy(&models)
+	defer gfx.pool_destroy(&materials)
+	model := gfx.Model {
+		meshes = make([dynamic]gfx.Mesh),
+		bounds = {radius = 2},
+	}
+	defer delete(model.meshes)
+	append(&model.meshes, gfx.Mesh{index_count = 6, bounds = {extents = {1, 1, 1}}})
+	handle := gfx.pool_alloc(&models, model)
+	casters: gfx.ShadowCasters
+	defer gfx.shadow_casters_destroy(&casters)
+
+	// Syncs one frame that draws the model at each x, and checks the caster bounds against those places.
+	frame :: proc(
+		history: ^gfx.DrawHistory,
+		casters: ^gfx.ShadowCasters,
+		models: ^gfx.Pool(gfx.Model),
+		materials: ^gfx.Pool(gfx.Material),
+		model: gfx.ModelHandle,
+		xs: []f32,
+	) {
+		draws := make([]gfx.Draw, len(xs), context.temp_allocator)
+		for x, i in xs {
+			draws[i] = {
+				id           = u32(i),
+				model        = model,
+				world        = linalg.matrix4_translate_f32({x, 0, 0}),
+				casts_shadow = true,
+			}
+		}
+		gfx.draw_history_sync(history, models, draws)
+		view := gfx.DrawInput {
+			draws     = gfx.draw_history_live(history),
+			models    = models,
+			materials = materials,
+		}
+		gfx.shadow_casters_sync(casters, view, history.changes[:])
+		gfx.draw_history_commit(history, 0)
+		assert(len(casters.bounds) == len(xs))
+		for id, i in casters.ids {
+			assert(casters.bounds[i].sphere.center.x == xs[id] && casters.bounds[i].aabb.center.x == xs[id])
+		}
+	}
+	frame(&history, &casters, &models, &materials, handle, {0, 5})
+	frame(&history, &casters, &models, &materials, handle, {0, 5})
+	frame(&history, &casters, &models, &materials, handle, {0, 7})
+	frame(&history, &casters, &models, &materials, handle, {0, 7})
+	frame(&history, &casters, &models, &materials, handle, {3})
+	frame(&history, &casters, &models, &materials, handle, {3, 9})
 }
 
 check_pick_ray :: proc() {
