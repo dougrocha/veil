@@ -102,9 +102,15 @@ device_wait_idle :: proc(ctx: ^Context) {
 	vk.DeviceWaitIdle(ctx.device)
 }
 
-context_destroy :: proc(ctx: ^Context) {
+// Waits for the GPU, then frees everything destroyed so far. Only between frames: a frame being recorded may still
+// use it.
+device_drain :: proc(ctx: ^Context) {
 	device_wait_idle(ctx)
 	release_all(ctx)
+}
+
+context_destroy :: proc(ctx: ^Context) {
+	device_drain(ctx)
 
 	frame_sync_destroy(ctx)
 	vk.DestroyCommandPool(ctx.device, ctx.upload_pool, nil)

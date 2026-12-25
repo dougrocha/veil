@@ -34,9 +34,17 @@ spot_shadow_key :: proc(light: SpotLight) -> SpotShadowKey {
 }
 
 shadow_cache_invalidate :: proc(cache: ^ShadowCache) {
-	for &entry in cache.cascade do entry.valid = false
-	for &entry in cache.point do entry.valid = false
-	for &entry in cache.spot do entry.valid = false
+	for kind in ShadowAtlasKind do shadow_cache_invalidate_atlas(cache, kind)
+}
+
+shadow_cache_invalidate_atlas :: proc(cache: ^ShadowCache, kind: ShadowAtlasKind) {
+	switch kind {
+	case .Atlas_2D:
+		for &entry in cache.cascade do entry.valid = false
+		for &entry in cache.spot do entry.valid = false
+	case .Cube:
+		for &entry in cache.point do entry.valid = false
+	}
 }
 
 shadow_cache_commit :: proc(cache: ^ShadowCache, plan: ^ShadowPlan, lights: ^LightData) {
