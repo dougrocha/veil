@@ -6,6 +6,8 @@
 # Builds and runs build/veil, unless BIN names a program to run instead (on Windows, where `just build` does not work).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Settings from the shell must not change what is compared: without shadows, broken shadow culling passes.
+unset VEIL_NO_SHADOWS VEIL_LIGHTS VEIL_BENCH_MOVE
 out=${1:-build/gpu_cull}
 frames=${2:-3}
 [[ $frames =~ ^[1-9][0-9]{0,2}$ ]] || { echo "frames must be from 1 to 999, got $frames" >&2; exit 1; }
