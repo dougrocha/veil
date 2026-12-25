@@ -1,6 +1,8 @@
 package main
 
+import "core:container/bit_array"
 import "core:math/linalg"
+import "core:mem"
 import "core:mem/virtual"
 import gfx "veil:graphics"
 import "veil:handles"
@@ -13,6 +15,7 @@ World :: struct {
 	active_camera: EntityHandle,
 	selected:      EntityHandle,
 	pending:       [dynamic]EntityHandle,
+	moved:         bit_array.Bit_Array, // slots whose local_transform changed since the last world_update
 	lights:        gfx.LightData,
 	light_links:   [dynamic]LightLink,
 	background:    gfx.Background,
@@ -25,6 +28,7 @@ world_create :: proc(w: ^World) {
 	allocator := virtual.arena_allocator(&w.arena)
 	w.entities = handles.pool_init(MAX_ENTITIES, Entity, allocator)
 	w.pending = make([dynamic]EntityHandle, allocator)
+	bit_array.init(&w.moved, MAX_ENTITIES + 1, allocator = allocator)
 	w.light_links = make([dynamic]LightLink, allocator)
 	w.background = gfx.Vec4{0, 0, 0, 1}
 	w.lights.ambient_light = {
@@ -42,22 +46,51 @@ world_update :: proc(w: ^World, dt: f32) {
 	w.delta_time = dt
 	w.time += dt
 	if entity_alive(w, w.active_camera) {
-		cam := entity_get(w, w.active_camera)
-		cam.local_transform = camera_rig_transform(cam.camera)
+		entity_set_local_transform(w, w.active_camera, camera_rig_transform(entity_get(w, w.active_camera).camera))
 	}
-	for &e, i in w.entities.values[:w.entities.high_water] {
-		if !handles.pool_is_alive(&w.entities, handles.Index(i)) || e.parent != INVALID_ENTITY do continue
-		entity_propagate(w, &e, linalg.MATRIX4F32_IDENTITY)
+	moved := bit_array.make_iterator(&w.moved)
+	for slot in bit_array.iterate_by_set(&moved) {
+		if !handles.pool_is_alive(&w.entities, handles.Index(slot)) do continue
+		// Start at the highest ancestor that moved too, so that every entity is rebuilt once, after its parent.
+		top := EntityHandle{handles.Index(slot), w.entities.generations[slot]}
+		for p := entity_get(w, top).parent; p != INVALID_ENTITY; p = entity_get(w, p).parent {
+			if bit_array.get(&w.moved, p.index) do top = p
+		}
+		parent_global := linalg.MATRIX4F32_IDENTITY
+		if p := entity_get(w, top).parent; p != INVALID_ENTITY do parent_global = entity_get(w, p).global_transform
+		entity_propagate(w, top, parent_global)
 	}
+	bit_array.clear(&w.moved)
+	when ODIN_DEBUG do assert(world_transforms_match(w), "a local_transform changed without entity_set_local_transform")
 	lights_follow(w)
 }
 
-entity_propagate :: proc(w: ^World, e: ^Entity, parent_global: gfx.Mat4x4) {
+// Rebuilds every world transform and compares: false when world_update missed an entity that moved.
+world_transforms_match :: proc(w: ^World) -> bool {
+	matches :: proc(w: ^World, e: ^Entity, parent_global: gfx.Mat4x4) -> bool {
+		global := parent_global * gfx.transform_to_matrix(e.local_transform)
+		// Bytes, because a NaN never equals itself.
+		if mem.compare_ptrs(&global, &e.global_transform, size_of(global)) != 0 do return false
+		for c := e.first_child; c != INVALID_ENTITY; {
+			child := entity_get(w, c)
+			if !matches(w, child, global) do return false
+			c = child.next_sibling
+		}
+		return true
+	}
+	for &e, i in w.entities.values[:w.entities.high_water] {
+		if !handles.pool_is_alive(&w.entities, handles.Index(i)) || e.parent != INVALID_ENTITY do continue
+		if !matches(w, &e, linalg.MATRIX4F32_IDENTITY) do return false
+	}
+	return true
+}
+
+entity_propagate :: proc(w: ^World, h: EntityHandle, parent_global: gfx.Mat4x4) {
+	e := entity_get(w, h)
 	e.global_transform = parent_global * gfx.transform_to_matrix(e.local_transform)
-	for c := e.first_child; c != INVALID_ENTITY; {
-		child := entity_get(w, c)
-		entity_propagate(w, child, e.global_transform)
-		c = child.next_sibling
+	bit_array.unset(&w.moved, h.index)
+	for c := e.first_child; c != INVALID_ENTITY; c = entity_get(w, c).next_sibling {
+		entity_propagate(w, c, e.global_transform)
 	}
 }
 
