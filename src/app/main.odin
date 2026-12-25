@@ -98,7 +98,9 @@ main :: proc() {
 
 		// Drawing slows down when the picture stops changing. An event speeds it up again. Whatever else can change
 		// the picture has to be listed here, or it is only seen every IDLE_WAIT_MS.
-		if draw_always || app.settings.particles || movement_keys() != {} do redraw_request(&redraw, time.tick_now())
+		if draw_always || app.settings.particles || movement_keys() != {} || gfx.textures_loading(&engine) {
+			redraw_request(&redraw, time.tick_now())
+		}
 		waited := redraw_settled(redraw, time.tick_now()) || (!draw_always && .MINIMIZED in sdl.GetWindowFlags(window))
 		if waited {
 			_ = sdl.WaitEventTimeout(nil, IDLE_WAIT_MS)
