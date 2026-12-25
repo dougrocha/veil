@@ -8,6 +8,7 @@ import "core:slice"
 import "core:strings"
 
 import "../shaderc"
+import "../shadercache"
 import "../watcher"
 import "backend"
 
@@ -18,7 +19,8 @@ COMPUTE_MAIN :: "compute_main"
 
 ShaderSystem :: struct {
 	arena:                  virtual.Arena,
-	compiler:               shaderc.Compiler,
+	compiler:               shaderc.Compiler, // started by the first compile
+	cache:                  shadercache.Cache,
 	bindless_texture_count: u32,
 	loaded:                 map[string]LoadedShader,
 	fw:                     watcher.Watcher,
@@ -44,11 +46,7 @@ shader_options :: proc(ss: ^ShaderSystem) -> shaderc.Options {
 shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool {
 	ss := &self.shader_system
 	assert(backend.shader_target(&self.vk_ctx) == .SPIRV, "shader_system_create: only SPIR-V output is supported")
-	shaderc.compiler_init(&ss.compiler) or_return
 	ss.bindless_texture_count = bindless_texture_count
-
-	session := shaderc.session_create(&ss.compiler, shader_options(ss)) or_return
-	session->release()
 
 	if err := virtual.arena_init_growing(&ss.arena); err != nil {
 		log.errorf("Failed to create shader system arena: %v", err)
@@ -57,8 +55,24 @@ shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool
 	ss.loaded = make(map[string]LoadedShader, virtual.arena_allocator(&ss.arena))
 
 	watcher.init(&ss.fw, "shaders")
+	// The layout check reads Slang's reflection, which the cache doesn't have, so those builds always compile.
+	when !GPU_LAYOUT_CHECK do shader_cache_open(ss)
 
 	return true
+}
+
+@(private = "file")
+shader_cache_open :: proc(ss: ^ShaderSystem) {
+	allocator := virtual.arena_allocator(&ss.arena)
+	dir, ok := shadercache.user_dir(allocator)
+	if !ok do return
+
+	options := shader_options(ss)
+	assert(len(options.search_paths) == 1, "the shader cache hashes one folder")
+	settings := make([dynamic]string, context.temp_allocator)
+	append(&settings, string(shaderc.build_tag()), shaderc.SOURCE)
+	for macro in options.macros do append(&settings, macro.name, macro.value)
+	shadercache.open(&ss.cache, dir, options.search_paths[0], settings[:], allocator)
 }
 
 shader_system_destroy :: proc(self: ^Engine) {
@@ -80,14 +94,15 @@ shader_load :: proc(
 	ss := &self.shader_system
 	entry_names := make([]string, len(entry_points), context.temp_allocator)
 	for entry, i in entry_points do entry_names[i] = entry.name
-	code := shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
+	loaded, exists := ss.loaded[module_name]
+	code := shader_code(ss, module_name, entry_names, is_reload = exists) or_return
 	defer delete(code)
 	desc := backend.ShaderDesc {
 		code         = code,
 		entry_points = entry_points,
 	}
 
-	if loaded, exists := ss.loaded[module_name]; exists {
+	if exists {
 		backend.shader_replace(&self.vk_ctx, loaded.shader, desc)
 		return loaded.shader, true
 	}
@@ -99,6 +114,28 @@ shader_load :: proc(
 		entry_points = slice.clone(entry_points, allocator),
 	}
 	return shader, true
+}
+
+@(private = "file")
+shader_code :: proc(
+	ss: ^ShaderSystem,
+	module_name: string,
+	entry_names: []string,
+	is_reload: bool,
+) -> (
+	code: []byte,
+	ok: bool,
+) {
+	// The cache knows the files as they were at launch, so a reload always compiles.
+	if !is_reload {
+		if code, ok = shadercache.load(&ss.cache, module_name, entry_names); ok do return code, true
+	}
+
+	if ss.compiler.global_session == nil do shaderc.compiler_init(&ss.compiler) or_return
+	cacheable: bool
+	code, cacheable = shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
+	if cacheable && !is_reload do shadercache.store(&ss.cache, module_name, entry_names, code)
+	return code, true
 }
 
 shader_reload :: proc(self: ^Engine, module_name: string) {

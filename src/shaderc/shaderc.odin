@@ -1,10 +1,29 @@
 package shaderc
 
 import "core:log"
+import "core:os"
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
 import sp "shared:odin-slang/slang"
+
+when ODIN_OS == .Windows {
+	foreign import libslang "shared:odin-slang/slang/lib/slang.lib"
+} else when ODIN_OS == .Darwin {
+	foreign import libslang "shared:odin-slang/slang/lib/libslang.dylib"
+} else {
+	foreign import libslang "shared:odin-slang/slang/lib/libslang.so"
+}
+
+@(default_calling_convention = "c")
+foreign libslang {
+	@(link_name = "spGetBuildTagString")
+	build_tag :: proc() -> cstring --- // Slang's version. Needs no session.
+}
+
+// This file sets the options that Slang compiles with, so a cache of its output must depend on it.
+SOURCE :: #load("shaderc.odin", string)
 
 Macro :: struct {
 	name:  string,
@@ -80,6 +99,8 @@ session_create :: proc(c: ^Compiler, options: Options) -> (^sp.ISession, bool) {
 	return session, true
 }
 
+// `cacheable` means the same call gives the same code while the files directly in the search paths don't change, and
+// that Slang had nothing to say, which a cached copy would hide.
 compile :: proc(
 	c: ^Compiler,
 	module_name: string,
@@ -88,6 +109,7 @@ compile :: proc(
 	allocator := context.allocator,
 ) -> (
 	code: []byte,
+	cacheable: bool,
 	ok: bool,
 ) {
 	session := session_create(c, options) or_return
@@ -100,8 +122,9 @@ compile :: proc(
 	log_diagnostics(diagnostics, slang_module == nil)
 	if slang_module == nil {
 		log.errorf("Could not load Slang module: %s", module_name)
-		return nil, false
+		return nil, false, false
 	}
+	silent := diagnostics == nil
 
 	entry_handles := make([]^sp.IEntryPoint, len(entry_points), context.temp_allocator)
 	defer for entry in entry_handles {
@@ -111,7 +134,7 @@ compile :: proc(
 		name_cstr := strings.clone_to_cstring(name, context.temp_allocator)
 		if res := slang_module->findEntryPointByName(name_cstr, &entry_handles[i]); sp.FAILED(res) {
 			log.errorf("Could not find Slang entry point: %s", name)
-			return nil, false
+			return nil, false, false
 		}
 	}
 
@@ -130,9 +153,10 @@ compile :: proc(
 	log_diagnostics(link_diagnostics, sp.FAILED(link_res))
 	if sp.FAILED(link_res) {
 		log.errorf("Could not link Slang module: %s", module_name)
-		return nil, false
+		return nil, false, false
 	}
 	defer linked->release()
+	silent &&= link_diagnostics == nil
 
 	if options.layout_check != nil {
 		layout_diagnostics: ^sp.IBlob = nil
@@ -140,7 +164,7 @@ compile :: proc(
 		log_diagnostics(layout_diagnostics, program_layout == nil)
 		if program_layout == nil || !options.layout_check(program_layout, module_name) {
 			log.errorf("Shared GPU struct layout check failed: %s", module_name)
-			return nil, false
+			return nil, false, false
 		}
 	}
 
@@ -150,15 +174,32 @@ compile :: proc(
 	log_diagnostics(code_diagnostics, sp.FAILED(code_res))
 	if sp.FAILED(code_res) {
 		log.errorf("Could not get target code from Slang module: %s", module_name)
-		return nil, false
+		return nil, false, false
 	}
 	defer target_code->release()
+	silent &&= code_diagnostics == nil
 
 	code = slice.clone(
 		slice.bytes_from_ptr(target_code->getBufferPointer(), int(target_code->getBufferSize())),
 		allocator,
 	)
-	return code, true
+	return code, silent && reads_only_search_paths(slang_module, options.search_paths), true
+}
+
+// Slang gives full paths, so the folders are compared as files, not as text.
+@(private = "file")
+reads_only_search_paths :: proc(module: ^sp.IModule, search_paths: []string) -> bool {
+	for i in 0 ..< module->getDependencyFileCount() {
+		dir, err := os.stat(filepath.dir(string(module->getDependencyFilePath(i))), context.temp_allocator)
+		if err != nil do return false
+		found := false
+		for path in search_paths {
+			search_dir, search_err := os.stat(path, context.temp_allocator)
+			found ||= search_err == nil && os.same_file(dir, search_dir)
+		}
+		if !found do return false
+	}
+	return true
 }
 
 @(private = "file")

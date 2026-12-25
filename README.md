@@ -12,7 +12,7 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 - Bloom and tonemapping
 - Particles, lines, text and UI overlay
 - Object picking, selection outlines and gizmos
-- Slang shaders that compile at runtime and hot-reload on save
+- Slang shaders that compile at runtime, stay cached between launches and hot-reload on save
 
 ## Build
 
