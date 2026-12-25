@@ -1,15 +1,14 @@
 package graphics
 
 import "base:intrinsics"
-import "core:log"
 import "core:math/linalg"
+import "core:mem"
 
 import "backend"
 
 DrawHistory :: struct {
 	records: []DrawRecord,
 	high:    int,
-	seen:    []u64,
 	changes: [dynamic]DrawChange,
 	dirty:   [backend.MAX_FRAMES_IN_FLIGHT][MAX_DRAWS / 64]u64,
 }
@@ -42,12 +41,10 @@ DrawChange :: struct {
 
 draw_history_create :: proc(history: ^DrawHistory) {
 	history.records = make([]DrawRecord, MAX_DRAWS)
-	history.seen = make([]u64, MAX_DRAWS / 64)
 }
 
 draw_history_destroy :: proc(history: ^DrawHistory) {
 	delete(history.records)
-	delete(history.seen)
 	delete(history.changes)
 }
 
@@ -55,18 +52,16 @@ draw_history_live :: proc(history: ^DrawHistory) -> []DrawRecord {
 	return history.records[:history.high]
 }
 
-draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []Draw) {
-	for &word in history.seen do word = 0
-	for draw in draws {
-		if draw.id >= MAX_DRAWS || draw.model == INVALID_MODEL {
-			log.errorf("draw %d: id out of range or no model; skipped", draw.id)
+// Takes over the draws whose ids are in changed, and records what is new about each.
+draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []Draw, changed: []u32) {
+	for id in changed {
+		draw := draws[id]
+		prev := &history.records[id]
+		if draw.model == INVALID_MODEL {
+			if prev.model != INVALID_MODEL do draw_change(history, .Despawn, id, prev^, {})
+			prev^ = {}
 			continue
 		}
-		word, bit := draw.id / 64, draw.id % 64
-		assert(history.seen[word] & (1 << bit) == 0, "draw id appears twice in one packet")
-		history.seen[word] |= 1 << bit
-
-		prev := &history.records[draw.id]
 		if prev.model == draw.model && prev.world == draw.world && prev.casts_shadow == draw.casts_shadow do continue
 		next := DrawRecord {
 			model        = draw.model,
@@ -84,15 +79,22 @@ draw_history_sync :: proc(history: ^DrawHistory, models: ^Pool(Model), draws: []
 		case:
 			kind = .Update
 		}
-		draw_change(history, kind, draw.id, prev^, next)
+		draw_change(history, kind, id, prev^, next)
 		prev^ = next
-		history.high = max(history.high, int(draw.id) + 1)
+		history.high = max(history.high, int(id) + 1)
 	}
-	for &prev, id in draw_history_live(history) {
-		if prev.model == INVALID_MODEL || history.seen[id / 64] & (1 << (uint(id) % 64)) != 0 do continue
-		draw_change(history, .Despawn, u32(id), prev, {})
-		prev = {}
+	when ODIN_DEBUG do assert(draw_history_matches(history, draws), "a draw changed and its id is not in FramePacket.changed")
+}
+
+// Compares every draw: false when draw_history_sync was not told about one that changed.
+draw_history_matches :: proc(history: ^DrawHistory, draws: []Draw) -> bool {
+	for &record, id in history.records {
+		draw := draws[id] if id < len(draws) else {}
+		if record.model != draw.model || record.casts_shadow != draw.casts_shadow do return false
+		// Bytes as well, because a NaN never equals itself.
+		if record.world != draw.world && mem.compare_ptrs(&record.world, &draw.world, size_of(Mat4x4)) != 0 do return false
 	}
+	return true
 }
 
 @(private = "file")
