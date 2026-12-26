@@ -13,6 +13,7 @@ compose_table :: struct {}
 compose_state :: struct {}
 
 KEYMAP_FORMAT_TEXT_V1 :: 1
+STATE_MODS_LOCKED :: 1 << 2
 STATE_MODS_EFFECTIVE :: 1 << 3
 
 compose_feed_result :: enum c.int {
