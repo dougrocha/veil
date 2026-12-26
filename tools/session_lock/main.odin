@@ -16,6 +16,7 @@ import "veil:platform"
 FORMAT :: backend.Format.Bgra8_Unorm
 COLOR :: [4]f32{0, 0.5, 0.25, 1}
 RETRY_MS :: 10
+LOCK_RETRY_MS :: 200
 
 Screen :: struct {
 	output:    u32,
@@ -30,9 +31,9 @@ screens: [dynamic]Screen
 stopped: bool
 
 main :: proc() {
-	seconds, ok := seconds_parse(os.args[1:])
+	seconds, retry, ok := args_parse(os.args[1:])
 	if !ok {
-		fmt.eprintln("usage: session_lock SECONDS|never")
+		fmt.eprintln("usage: session_lock SECONDS|never [retry]")
 		os.exit(2)
 	}
 	if !display_is_nested() {
@@ -42,17 +43,19 @@ main :: proc() {
 	context.logger = log.create_console_logger(.Warning)
 	posix.signal(.SIGINT, stop)
 
-	problem := run(seconds)
+	problem := run(seconds, retry)
 	if problem != "" {
 		fmt.println(problem)
 		os.exit(1)
 	}
 }
 
-seconds_parse :: proc(args: []string) -> (seconds: f64, ok: bool) {
-	if len(args) != 1 do return
-	if args[0] == "never" do return math.INF_F64, true
-	return strconv.parse_f64(args[0])
+args_parse :: proc(args: []string) -> (seconds: f64, retry, ok: bool) {
+	if len(args) == 2 && args[1] == "retry" do retry = true
+	else if len(args) != 1 do return
+	if args[0] == "never" do return math.INF_F64, retry, true
+	seconds, ok = strconv.parse_f64(args[0])
+	return
 }
 
 // Must hold before anything connects: the real session's socket is under /run/user.
@@ -66,23 +69,27 @@ display_is_nested :: proc() -> bool {
 	return resolved != nil && !strings.has_prefix(string(resolved), "/run/user/")
 }
 
-run :: proc(seconds: f64) -> (problem: string) {
+run :: proc(seconds: f64, retry: bool) -> (problem: string) {
 	if !platform.init(&system) do return "cannot connect to a Wayland compositor"
 	defer platform.shutdown(&system)
 	if !gpu_open() do return "cannot use a Vulkan GPU"
 	defer backend.context_destroy(&gpu)
 	defer screens_destroy()
 
-	if !platform.session_lock(&system) do return "the compositor has no session lock"
 	state := platform.Lock_State.None
+	lock_at := platform.now()
 	unlock_at := math.INF_F64
 	for !stopped {
+		if system.lock == nil && platform.now() >= lock_at {
+			if !platform.session_lock(&system) do return "the compositor has no session lock"
+			lock_at = platform.now() + LOCK_RETRY_MS / 1000.0
+		}
 		if platform.pump(&system) do return "lost the connection to the compositor"
 		if problem = screens_match_outputs(); problem != "" do return
 		if state != system.lock_state {
 			state = system.lock_state
 			fmt.println("state", state)
-			if state == .Finished do return "the compositor ended the lock"
+			if state == .Finished && !retry do return "the compositor ended the lock"
 			if state == .Locked do unlock_at = platform.now() + seconds
 		}
 		if platform.now() >= unlock_at {
@@ -91,7 +98,7 @@ run :: proc(seconds: f64) -> (problem: string) {
 			return
 		}
 
-		timeout := max(u32)
+		timeout: u32 = LOCK_RETRY_MS if system.lock == nil else max(u32)
 		if unlock_at < math.INF_F64 do timeout = u32(math.ceil((unlock_at - platform.now()) * 1000))
 		for &s in screens {
 			if !platform.window_wants_frame(s.window) do continue
