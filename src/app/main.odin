@@ -54,7 +54,7 @@ main :: proc() {
 	}
 	defer sdl.DestroyWindow(window)
 
-	init_ok := gfx.engine_create(&engine, window, width, height)
+	init_ok := gfx.engine_create(&engine, window, width, height, {app_textures = STATS_TEXTURES})
 	if !init_ok {
 		log.errorf("Failed to initialize the engine")
 		return
@@ -62,9 +62,10 @@ main :: proc() {
 	when ODIN_DEBUG do gfx.stats_track_heap(&engine, &heap_tracker)
 	defer gfx.engine_destroy(&engine)
 
-	ui_font, font_ok := gfx.font_load_default_system(&engine, 20)
-	assert(font_ok, "no default system font found")
-	defer gfx.font_destroy(&engine, &ui_font)
+	stats_overlay: StatsOverlay
+	stats_ok := stats_overlay_create(&stats_overlay, &engine)
+	assert(stats_ok, "could not set up the stats text")
+	defer stats_overlay_destroy(&stats_overlay, &engine)
 
 	world_create(&world)
 	defer world_destroy(&world)
@@ -170,7 +171,10 @@ main :: proc() {
 		if app.show_stats {
 			post := packet.camera.post
 			post_line := post_control_line(post, app.post_control, gfx.bloom_levels(&engine, post.bloom_max_levels))
-			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
+			lines := gfx.stats_lines(&engine)
+			append(&lines, post_line)
+			scale := max(sdl.GetWindowDisplayScale(window), 1)
+			stats_overlay_draw(&stats_overlay, &packet, viewport, scale, lines[:])
 		}
 
 		// Nothing was drawn, so no present holds the loop back. Try again soon, or as soon as an event says why.

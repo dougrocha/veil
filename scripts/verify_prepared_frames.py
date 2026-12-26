@@ -63,7 +63,9 @@ def configure(source, scene, replay):
     if count != 1:
         raise RuntimeError('Cannot locate the stats call')
     # Baselines predate the app-side fixed-size dump window; give both trees the same non-resizable window.
-    text = text.replace('{.VULKAN, .RESIZABLE}', '{.VULKAN}')
+    text, count = re.subn(r'\{\.VULKAN, \.RESIZABLE(?:, \.HIGH_PIXEL_DENSITY)?\}', '{.VULKAN}', text)
+    if count != 1:
+        raise RuntimeError('Cannot locate the window flags')
     if replay:
         modern = 'packet.overlay = &overlay' in text
         settings = 'engine.settings'
@@ -98,7 +100,7 @@ def configure(source, scene, replay):
             injected += f'\t\tpacket.settings = {settings}\n'
             injected += '''
         gfx.overlay_line(packet.overlay, {-0.6, 0.2, 0.5}, {0.6, 0.2, 0.5}, {1, 1, 0, 1}, on_top = true)
-        gfx.overlay_text(packet.overlay, &ui_font, "frame contract", 300, 20, {255, 255, 255, 255})
+        gfx.overlay_text(packet.overlay, &verify_font, "frame contract", 300, 20, {255, 255, 255, 255})
         gfx.overlay_texture_view(packet.overlay, engine.render_targets.hdr_texture, {offset = {-20, 600}, extent = {200, 150}})
 '''
         else:
@@ -120,7 +122,9 @@ def configure(source, scene, replay):
             log.info("verification: resize requested 960x540")
         }
 '''
-        text = text.replace('\tmain_loop: for {', '\tverify_tick := 0\n\tmain_loop: for {\n\t\tverify_tick += 1')
+        # Newer trees draw the stats with the 2D text engine and load no engine font of their own.
+        font = '\tverify_font, _ := gfx.font_load_default_system(&engine, 20)\n' if modern else ''
+        text = text.replace('\tmain_loop: for {', font + '\tverify_tick := 0\n\tmain_loop: for {\n\t\tverify_tick += 1')
         marker = '\t\tgizmo_draw('
         if text.count(marker) != 1:
             raise RuntimeError('Cannot locate the overlay call')
