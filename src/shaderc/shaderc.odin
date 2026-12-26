@@ -6,7 +6,6 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
-import "../shadercache"
 import sp "shared:odin-slang/slang"
 
 when ODIN_OS == .Windows {
@@ -104,7 +103,7 @@ session_create :: proc(c: ^Compiler, options: Options) -> (^sp.ISession, bool) {
 	return session, true
 }
 
-// `cacheable` means the same call gives the same code while the files that shadercache hashes in `source_dir` don't
+// `cacheable` means the same call gives the same code while the files that the cache hashes in `source_dir` don't
 // change, and that Slang had nothing to say, which a cached copy would hide.
 compile :: proc(
 	c: ^Compiler,
@@ -213,7 +212,7 @@ reads_only_hashed_files :: proc(module: ^sp.IModule, source_dir: string) -> bool
 	if source_err != nil do return false
 	for i in 0 ..< module->getDependencyFileCount() {
 		path := string(module->getDependencyFilePath(i))
-		if shadercache.is_editor_file(filepath.base(path)) do return false
+		if is_editor_file(filepath.base(path)) do return false
 		dir, err := os.stat(filepath.dir(path), context.temp_allocator)
 		if err != nil || !os.same_file(dir, source) do return false
 	}

@@ -9,7 +9,6 @@ import "core:slice"
 import "core:strings"
 
 import "../shaderc"
-import "../shadercache"
 import "../watcher"
 import "backend"
 
@@ -21,7 +20,7 @@ COMPUTE_MAIN :: "compute_main"
 ShaderSystem :: struct {
 	arena:                  virtual.Arena,
 	compiler:               shaderc.Compiler,
-	cache:                  shadercache.Cache,
+	cache:                  shaderc.Cache,
 	bindless_texture_count: u32,
 	loaded:                 map[string]LoadedShader,
 	fw:                     watcher.Watcher,
@@ -60,7 +59,7 @@ shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool
 @(private = "file")
 shader_cache_open :: proc(ss: ^ShaderSystem) {
 	allocator := virtual.arena_allocator(&ss.arena)
-	dir, ok := shadercache.user_dir(allocator)
+	dir, ok := shaderc.cache_user_dir(allocator)
 	if !ok do return
 
 	options := shader_options(ss)
@@ -72,7 +71,7 @@ shader_cache_open :: proc(ss: ^ShaderSystem) {
 			append(&settings, fmt.tprintf("%d %d", glslang.size, glslang.modification_time._nsec))
 		}
 	}
-	shadercache.open(&ss.cache, dir, options.source_dir, settings[:], allocator)
+	shaderc.cache_open(&ss.cache, dir, options.source_dir, settings[:], allocator)
 }
 
 shader_system_destroy :: proc(self: ^Engine) {
@@ -97,12 +96,12 @@ shader_load :: proc(
 	loaded, exists := ss.loaded[module_name]
 	code: []byte
 	// The cache knows the files as they were at launch, so a reload always compiles.
-	if !exists do code, _ = shadercache.load(&ss.cache, module_name, entry_names)
+	if !exists do code, _ = shaderc.cache_load(&ss.cache, module_name, entry_names)
 	if code == nil {
 		if ss.compiler.global_session == nil do shaderc.compiler_init(&ss.compiler) or_return
 		cacheable: bool
 		code, cacheable = shaderc.compile(&ss.compiler, module_name, entry_names, shader_options(ss)) or_return
-		if cacheable && !exists do shadercache.store(&ss.cache, module_name, entry_names, code)
+		if cacheable && !exists do shaderc.cache_store(&ss.cache, module_name, entry_names, code)
 	}
 	defer delete(code)
 	desc := backend.ShaderDesc {

@@ -59,7 +59,7 @@ renderer: gpu-types-check prepare renderer-parts
 
 [parallel]
 [private]
-renderer-parts: vet matrix-index-check backend-imports-check shaders-check test frame-checks
+renderer-parts: vet matrix-index-check backend-imports-check shaders-check test shaderc-test frame-checks
 
 # Regenerate shaders/types.slang and the layout asserts from the @(shader_shared) declarations.
 # Runs every build: the tool only rewrites files whose contents change.
@@ -158,6 +158,10 @@ vma:
 # Run the @(test) procs in src/app (game logic: world, entities, app).
 test: prepare
     odin test src/app {{build_flags}} -out:build/veil-test
+
+[private]
+shaderc-test: prepare
+    odin test src/shaderc {{build_flags}} -out:build/shaderc-test
 
 # Exercise the CPU frame build without creating a window or GPU device.
 frame-checks: prepare
