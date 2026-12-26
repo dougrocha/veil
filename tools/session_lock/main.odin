@@ -81,7 +81,13 @@ run :: proc(seconds: f64, retry: bool) -> (problem: string) {
 	unlock_at := math.INF_F64
 	for !stopped {
 		if system.lock == nil && platform.now() >= lock_at {
-			if !platform.session_lock(&system) do return "the compositor has no session lock"
+			switch platform.session_lock(&system) {
+			case .None, .Has_Lock:
+			case .No_Session_Lock:
+				return "the compositor has no session lock"
+			case .Not_Confirmed:
+				return "lost the connection while asking for the lock"
+			}
 			lock_at = platform.now() + LOCK_RETRY_MS / 1000.0
 		}
 		if platform.pump(&system) do return "lost the connection to the compositor"

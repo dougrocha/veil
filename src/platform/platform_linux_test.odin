@@ -567,12 +567,60 @@ an_overlay_that_cannot_be_made_says_why :: proc(t: ^testing.T) {
 }
 
 @(private = "file")
-lone_lock :: proc(l: ^Lone_Window, locked: bool) -> (lock_id: u32) {
+Lone_Answer :: enum {
+	Nothing,
+	Refused,
+	Hung_Up,
+}
+
+// Asks for the lock with the compositor's answer already in the socket: libwayland numbers objects in order, so
+// the lock comes right after the manager and the roundtrip's callback right after the lock.
+@(private = "file")
+lone_lock :: proc(l: ^Lone_Window, answer: Lone_Answer) -> (lock_id: u32, err: Lock_Error) {
+	FINISHED :: 1
 	registry_listener.global(&l.system, l.registry, 8, "ext_session_lock_manager_v1", SESSION_LOCK_VERSION)
-	_ = session_lock(&l.system)
+	lock_id = wl.proxy_get_id((^wl.proxy)(l.system.lock_manager)) + 1
+	finished := [2]u32{lock_id, 8 << 16 | FINISHED}
+	done := [3]u32{lock_id + 1, 12 << 16, 0}
+	if answer == .Refused do linux.send(l.peer, slice.to_bytes(finished[:]), {})
+	if answer == .Hung_Up do linux.shutdown(l.peer, .RDWR)
+	else do linux.send(l.peer, slice.to_bytes(done[:]), {})
+	return lock_id, session_lock(&l.system)
+}
+
+@(private = "file")
+lone_lock_held :: proc(l: ^Lone_Window, locked: bool) -> (lock_id: u32) {
+	lock_id, _ = lone_lock(l, .Nothing)
 	if locked do session_lock_listener.locked(&l.system, l.system.lock)
 	lone_window_sent(l)
-	return wl.proxy_get_id((^wl.proxy)(l.system.lock))
+	return
+}
+
+@(test)
+a_refused_lock_is_known_before_a_window_can_be_asked_for :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	registry_listener.global(&l.system, l.registry, 7, "wl_output", OUTPUT_VERSION)
+	_, err := lone_lock(&l, .Refused)
+	defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+	testing.expect_value(t, err, Lock_Error.None)
+	testing.expect_value(t, l.system.lock_state, Lock_State.Finished)
+	_, window_err := window_create_lock(&l.system, 7)
+	testing.expect_value(t, window_err, Lock_Window_Error.No_Lock)
+}
+
+// The compositor may have locked before the connection went, so it must not read as not locked.
+@(test)
+a_lock_without_an_answer_is_not_taken_for_unlocked :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	_, err := lone_lock(&l, .Hung_Up)
+	defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+	defer session_lock_drop_without_unlocking(&l.system)
+	testing.expect_value(t, err, Lock_Error.Not_Confirmed)
+	testing.expect_value(t, l.system.lock_state, Lock_State.Pending)
 }
 
 @(test)
@@ -581,7 +629,7 @@ a_finished_lock_is_given_up_with_the_request_for_its_state :: proc(t: ^testing.T
 		l: Lone_Window
 		lone_window_init(&l)
 		defer lone_window_destroy(&l)
-		id := lone_lock(&l, locked)
+		id := lone_lock_held(&l, locked)
 		defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
 
 		session_lock_listener.finished(&l.system, l.system.lock)
@@ -599,7 +647,7 @@ a_lock_window_is_not_drawn_before_its_configure_or_after_its_output_goes :: proc
 	lone_window_init(&l)
 	defer lone_window_destroy(&l)
 	registry_listener.global(&l.system, l.registry, 7, "wl_output", OUTPUT_VERSION)
-	lone_lock(&l, false)
+	lone_lock_held(&l, false)
 	defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
 	defer session_lock_drop_without_unlocking(&l.system)
 
@@ -625,7 +673,7 @@ shutdown_and_a_pending_lock_never_unlock :: proc(t: ^testing.T) {
 		l: Lone_Window
 		lone_window_init(&l)
 		defer lone_window_destroy(&l)
-		id := lone_lock(&l, locked)
+		id := lone_lock_held(&l, locked)
 		defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
 
 		if !locked do testing.expect_value(t, session_unlock(&l.system), Unlock_Error.Not_Locked)

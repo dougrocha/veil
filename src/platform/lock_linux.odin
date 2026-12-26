@@ -14,6 +14,13 @@ Lock_State :: enum {
 	Finished,
 }
 
+Lock_Error :: enum {
+	None,
+	No_Session_Lock,
+	Has_Lock,
+	Not_Confirmed,
+}
+
 Unlock_Error :: enum {
 	None,
 	Not_Locked,
@@ -28,14 +35,18 @@ Lock_Window_Error :: enum {
 	Failed,
 }
 
-// Make a window for every output at once, without waiting for .Locked: the compositor may wait for them.
+// p.lock_state says whether the compositor refused. Make a window for every output at once, without waiting for
+// .Locked: the compositor may wait for them.
 @(require_results)
-session_lock :: proc(p: ^Platform) -> (ok: bool) {
-	if p.lock_manager == nil || p.lock != nil do return false
+session_lock :: proc(p: ^Platform) -> Lock_Error {
+	if p.lock_manager == nil do return .No_Session_Lock
+	if p.lock != nil do return .Has_Lock
 	p.lock = ext.session_lock_manager_v1_lock(p.lock_manager)
 	ext.session_lock_v1_add_listener(p.lock, &session_lock_listener, p)
 	p.lock_state = .Pending
-	return true
+	// Brings a refusal before any window is made: Hyprland makes no lock surface for a refused lock, and
+	// destroying one that it didn't make ends the connection.
+	return .None if wl.display_roundtrip(p.display) >= 0 else .Not_Confirmed
 }
 
 @(require_results)
