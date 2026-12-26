@@ -1,4 +1,4 @@
-package shadercache
+package shaderc
 
 import "core:crypto/sha2"
 import "core:encoding/endian"
@@ -26,7 +26,7 @@ Sources :: struct {
 	times:  Digest,
 }
 
-user_dir :: proc(allocator := context.allocator) -> (dir: string, ok: bool) {
+cache_user_dir :: proc(allocator := context.allocator) -> (dir: string, ok: bool) {
 	base, err := os.user_cache_dir(context.temp_allocator)
 	if err != nil || base == "" do return "", false
 	joined, join_err := filepath.join({base, "veil", "shaders"}, allocator)
@@ -34,7 +34,7 @@ user_dir :: proc(allocator := context.allocator) -> (dir: string, ok: bool) {
 }
 
 // `settings` must hold everything but the files in `source_dir` that changes the compiler's output.
-open :: proc(c: ^Cache, dir, source_dir: string, settings: []string, allocator := context.allocator) {
+cache_open :: proc(c: ^Cache, dir, source_dir: string, settings: []string, allocator := context.allocator) {
 	sources, ok := read_sources(source_dir)
 	if !ok do return
 
@@ -47,7 +47,7 @@ open :: proc(c: ^Cache, dir, source_dir: string, settings: []string, allocator :
 	c.source_dir = strings.clone(source_dir, allocator)
 }
 
-load :: proc(
+cache_load :: proc(
 	c: ^Cache,
 	module: string,
 	entry_points: []string,
@@ -66,8 +66,8 @@ load :: proc(
 	return slice.clone(saved, allocator), true
 }
 
-// Call only with code compiled after `open`, from files in `source_dir` alone.
-store :: proc(c: ^Cache, module: string, entry_points: []string, code: []byte) {
+// Call only with code compiled after `cache_open`, from files in `source_dir` alone.
+cache_store :: proc(c: ^Cache, module: string, entry_points: []string, code: []byte) {
 	if c.dir == "" do return
 	// The compiler may have read text that is newer than the hash.
 	if sources, ok := read_sources(c.source_dir); !ok || sources != c.sources do return

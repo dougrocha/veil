@@ -1,4 +1,4 @@
-package shadercache
+package shaderc
 
 import "core:os"
 import "core:slice"
@@ -16,7 +16,7 @@ Fixture :: struct {
 
 @(private = "file")
 fixture_create :: proc(t: ^testing.T) -> (f: Fixture) {
-	root, err := os.make_directory_temp("", "shadercache", context.temp_allocator)
+	root, err := os.make_directory_temp("", "shaderc", context.temp_allocator)
 	testing.expect_value(t, err, nil)
 	f.root = root
 	f.sources = join(root, "shaders")
@@ -45,14 +45,14 @@ put :: proc(t: ^testing.T, path, text: string) {
 
 @(private = "file")
 launch :: proc(f: Fixture, settings := SETTINGS) -> (c: Cache) {
-	open(&c, f.entries, f.sources, settings, context.temp_allocator)
+	cache_open(&c, f.entries, f.sources, settings, context.temp_allocator)
 	return
 }
 
 @(private = "file")
 hit :: proc(c: Cache, module := "mesh", entry_points := ENTRIES) -> bool {
 	c := c
-	code, ok := load(&c, module, entry_points, context.temp_allocator)
+	code, ok := cache_load(&c, module, entry_points, context.temp_allocator)
 	assert(!ok || slice.equal(code, CODE), "wrong code was served")
 	return ok
 }
@@ -63,7 +63,7 @@ an_entry_serves_later_launches :: proc(t: ^testing.T) {
 	defer fixture_destroy(t, f)
 	c := launch(f)
 	testing.expect(t, !hit(c))
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, hit(c))
 	testing.expect(t, hit(launch(f)))
 
@@ -77,7 +77,7 @@ every_input_change_misses :: proc(t: ^testing.T) {
 	f := fixture_create(t)
 	defer fixture_destroy(t, f)
 	c := launch(f)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 
 	testing.expect(t, !hit(launch(f, {"compiler 2", "COUNT", "8"})), "compiler version")
 	testing.expect(t, !hit(launch(f, {"compiler 1", "COUNT", "9"})), "macro value")
@@ -109,7 +109,7 @@ editor_files_change_nothing :: proc(t: ^testing.T) {
 	f := fixture_create(t)
 	defer fixture_destroy(t, f)
 	c := launch(f)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	for name in ([]string{".mesh.slang.swp", "#mesh.slang#", "mesh.slang~"}) {
 		put(t, join(f.sources, name), "import other;")
 	}
@@ -124,7 +124,7 @@ a_damaged_entry_misses_and_is_replaced :: proc(t: ^testing.T) {
 	f := fixture_create(t)
 	defer fixture_destroy(t, f)
 	c := launch(f)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	path := join(f.entries, "mesh.bin")
 	good, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expect_value(t, err, nil)
@@ -139,7 +139,7 @@ a_damaged_entry_misses_and_is_replaced :: proc(t: ^testing.T) {
 		testing.expect_value(t, os.write_entire_file(path, bad), nil)
 		testing.expectf(t, !hit(c), "bit flipped in byte %d", i)
 	}
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, hit(c))
 }
 
@@ -151,14 +151,14 @@ code_from_files_that_changed_is_not_kept :: proc(t: ^testing.T) {
 
 	c := launch(f)
 	put(t, mesh, "import types; // new")
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	put(t, mesh, "import types;")
 	testing.expect(t, !hit(launch(f)), "edited during the compile")
 
 	c = launch(f)
 	later := time.time_add(time.now(), time.Second)
 	testing.expect_value(t, os.change_times(mesh, later, later), nil)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, !hit(launch(f)), "edited and undone during the compile")
 
 	future := time.time_add(time.now(), time.Hour)
@@ -166,7 +166,7 @@ code_from_files_that_changed_is_not_kept :: proc(t: ^testing.T) {
 	c = launch(f)
 	even_later := time.time_add(later, time.Second)
 	testing.expect_value(t, os.change_times(mesh, even_later, even_later), nil)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, !hit(launch(f)), "undone while another file has a later time")
 
 	c = launch(f)
@@ -174,7 +174,7 @@ code_from_files_that_changed_is_not_kept :: proc(t: ^testing.T) {
 	testing.expect_value(t, os.rename(mesh, aside), nil)
 	time.sleep(20 * time.Millisecond)
 	testing.expect_value(t, os.rename(aside, mesh), nil)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, !hit(launch(f)), "moved away and back")
 }
 
@@ -184,13 +184,13 @@ no_cache_folder_only_misses :: proc(t: ^testing.T) {
 	defer fixture_destroy(t, f)
 	put(t, join(f.root, "cache"), "")
 	c := launch(f)
-	store(&c, "mesh", ENTRIES, CODE)
+	cache_store(&c, "mesh", ENTRIES, CODE)
 	testing.expect(t, !hit(c))
 
 	off: Cache
-	store(&off, "mesh", ENTRIES, CODE)
+	cache_store(&off, "mesh", ENTRIES, CODE)
 	testing.expect(t, !hit(off))
 
-	open(&off, f.entries, join(f.root, "absent"), SETTINGS)
+	cache_open(&off, f.entries, join(f.root, "absent"), SETTINGS)
 	testing.expect_value(t, off.dir, "")
 }
