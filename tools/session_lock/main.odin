@@ -108,7 +108,10 @@ run :: proc(seconds: f64, retry: bool) -> (problem: string) {
 		if unlock_at < math.INF_F64 do timeout = u32(math.ceil((unlock_at - platform.now()) * 1000))
 		for &s in screens {
 			if !platform.window_wants_frame(s.window) do continue
-			if !screen_draw(&s) do timeout = min(timeout, RETRY_MS)
+			if !screen_draw(&s) {
+				s.window.damaged = true
+				timeout = min(timeout, RETRY_MS)
+			}
 		}
 		free_all(context.temp_allocator)
 		platform.wait(&system, timeout)
