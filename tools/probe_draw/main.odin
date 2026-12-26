@@ -173,6 +173,7 @@ run :: proc(p: ^Probe, run_stress: bool) -> int {
 		delete(image.pixels)
 	}
 	hash_checks(p)
+	keep_checks(p)
 	if run_stress do stress(p)
 	session_close(p)
 
@@ -761,6 +762,33 @@ hash_checks :: proc(p: ^Probe) {
 		p,
 		uploading && after.hash != result.hash && !settled,
 		"dl_hash: a texture write needs a frame and changes the hash; the next identical frame is skipped",
+	)
+}
+
+keep_checks :: proc(p: ^Probe) {
+	ctx := &p.ctx
+	target := backend.render_target_create(ctx, {64, 64, 1}, TARGET_FORMAT, {.ColorAttachment, .TransferSrc})
+	defer backend.image_destroy(ctx, target)
+	list: draw.List
+	defer draw.list_destroy(&list)
+	first, second := draw.Color{200, 40, 40, 255}, draw.Color{40, 200, 40, 255}
+	for color, i in ([2]draw.Color{first, second}) {
+		draw.list_reset(&list, {0, 0, 64, 64})
+		draw.rect(&list, {f32(i) * 32 + 8, 8, 16, 16}, color)
+		cmd := backend.frame_begin_offscreen(ctx)
+		draw.render(&p.renderer, cmd, target, &list, WINDOW if i == 0 else nil, p.gamma)
+		backend.frame_end_offscreen(ctx, cmd)
+	}
+	image := Image{backend.image_read_rgba8(ctx, target), 64, 64}
+	defer delete(image.pixels)
+	left, right, empty := pixel(image, {16, 16}), pixel(image, {48, 16}), pixel(image, {32, 48})
+	expect(
+		p,
+		near(left, first, 0) && near(right, second, 0) && near(empty, WINDOW, 0),
+		"no clear color: the target keeps the last frame (%v, %v) under the new one (%v)",
+		left,
+		empty,
+		right,
 	)
 }
 

@@ -20,10 +20,15 @@ MIN_PRIM_CAPACITY :: 1024
 @(private)
 MAX_TEXTURE_SLOTS :: 0xFFFF
 
+Slot_Range :: struct {
+	first, count: u32,
+}
+
 Renderer_Desc :: struct {
 	ctx:            ^backend.Context,
 	text:           ^txt.System,
 	target_format:  backend.Format,
+	shared:         Maybe(Slot_Range),
 	shader:         []u32,
 	max_textures:   u32,
 	staging_bytes:  int,
@@ -54,6 +59,7 @@ Renderer :: struct {
 	pipelines:      [backend.Format]Pipeline_Set,
 	dual:           bool,
 	sampler:        backend.Sampler,
+	first_slot:     u32,
 	slots:          []Texture_Slot,
 	free:           [dynamic]u32,
 	pending:        [dynamic]u32,
@@ -88,17 +94,24 @@ renderer_init :: proc(r: ^Renderer, desc: Renderer_Desc) -> bool {
 
 	// Slot 0 is the blank texture, then one slot for each glyph page, then the app's textures.
 	first := 1 + (u32(r.text.atlas.max_pages) if r.text != nil else 0)
-	limit := min(backend.limits(ctx).max_bindless_textures_per_stage, MAX_TEXTURE_SLOTS)
-	// bindless_init adds a cube and two depth maps, which count towards the same limit.
-	if limit <= first + 3 do return false
-	limit -= 3
-	count := first + min(desc.max_textures if desc.max_textures > 0 else DEFAULT_MAX_TEXTURES, limit - first)
-	backend.bindless_init(ctx, {texture_count = count, sampler_count = 1, cube_count = 1, storage_count = 1})
+	count: u32
+	if shared, is_shared := desc.shared.?; is_shared {
+		if shared.count < first || shared.count > MAX_TEXTURE_SLOTS do return false
+		r.first_slot = shared.first
+		count = shared.count
+	} else {
+		limit := min(backend.limits(ctx).max_bindless_textures_per_stage, MAX_TEXTURE_SLOTS)
+		// bindless_init adds a cube and two depth maps, which count towards the same limit.
+		if limit <= first + 3 do return false
+		limit -= 3
+		count = first + min(desc.max_textures if desc.max_textures > 0 else DEFAULT_MAX_TEXTURES, limit - first)
+		backend.bindless_init(ctx, {texture_count = count, sampler_count = 1, cube_count = 1, storage_count = 1})
 
-	sampler_desc := backend.sampler_desc_default()
-	sampler_desc.max_lod = backend.LOD_CLAMP_NONE
-	r.sampler = backend.sampler_create(ctx, sampler_desc)
-	backend.bindless_write_sampler(ctx, 0, r.sampler)
+		sampler_desc := backend.sampler_desc_default()
+		sampler_desc.max_lod = backend.LOD_CLAMP_NONE
+		r.sampler = backend.sampler_create(ctx, sampler_desc)
+		backend.bindless_write_sampler(ctx, 0, r.sampler)
+	}
 
 	code := desc.shader if len(desc.shader) > 0 else DRAW2D_SPV
 	r.shader = backend.shader_create(
@@ -145,7 +158,7 @@ renderer_destroy :: proc(r: ^Renderer) {
 		if r.dual do backend.pipeline_destroy(ctx, set.dual)
 	}
 	backend.shader_destroy(ctx, r.shader)
-	backend.sampler_destroy(ctx, r.sampler)
+	if r.sampler != {} do backend.sampler_destroy(ctx, r.sampler)
 	delete(r.slots)
 	delete(r.free)
 	delete(r.pending)
@@ -162,7 +175,7 @@ render :: proc(
 	cmd: backend.CommandBuffer,
 	target: backend.Image,
 	list: ^List,
-	clear: Color,
+	clear: Maybe(Color),
 	gamma: txt.Gamma,
 	content: Maybe(u64) = nil,
 ) -> (
@@ -182,7 +195,11 @@ render :: proc(
 	set := pipelines_for(r, backend.image_desc(ctx, target).format)
 
 	backend.image_barrier(cmd, target, .Color_Write, backend.ImageAspectFlags{.Color})
-	pass := backend.begin_render_pass(cmd, {color = {image = target}, clear_color = clear_value(clear), load_op = .Clear})
+	color, clears := clear.?
+	pass := backend.begin_render_pass(
+		cmd,
+		{color = {image = target}, clear_color = clear_value(color), load_op = .Clear if clears else .Load},
+	)
 	if count > 0 {
 		backend.pipeline_bind(pass, set.dual if r.dual else set.single)
 		push := DrawPushConstants {
@@ -206,7 +223,8 @@ render :: proc(
 	return
 }
 
-frame_hash :: proc(r: ^Renderer, content: u64, width, height: u32, clear: Color, gamma: txt.Gamma) -> u64 {
+frame_hash :: proc(r: ^Renderer, content: u64, width, height: u32, clear: Maybe(Color), gamma: txt.Gamma) -> u64 {
+	color, clears := clear.?
 	key := [?]u32 {
 		u32(content),
 		u32(content >> 32),
@@ -214,7 +232,8 @@ frame_hash :: proc(r: ^Renderer, content: u64, width, height: u32, clear: Color,
 		u32(r.epoch >> 32),
 		width,
 		height,
-		transmute(u32)clear,
+		transmute(u32)color,
+		u32(clears),
 		transmute(u32)gamma.gamma,
 		transmute(u32)gamma.enhanced_contrast,
 		transmute(u32)gamma.grayscale_enhanced_contrast,
@@ -228,7 +247,7 @@ render_needed :: proc(
 	r: ^Renderer,
 	list: ^List,
 	width, height: u32,
-	clear: Color,
+	clear: Maybe(Color),
 	gamma: txt.Gamma,
 	last: u64,
 	content: Maybe(u64) = nil,
@@ -379,7 +398,7 @@ prims_write :: proc(r: ^Renderer, list: ^List) -> (count: int, address: backend.
 	for layer in list.prims {
 		for p in layer {
 			dst[i] = p
-			dst[i].texture = resolve(r, p)
+			dst[i].texture = TextureIndex(r.first_slot) + resolve(r, p)
 			i += 1
 		}
 	}
