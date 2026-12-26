@@ -186,15 +186,7 @@ tick_ms :: proc(start: time.Tick) -> f64 {
 	return time.duration_milliseconds(time.tick_since(start))
 }
 
-// Queues the stats panel as UI text at (x, y), one line per `line_height` pixels, followed by the
-// caller's extra lines.
-stats_draw :: proc(
-	engine: ^Engine,
-	overlay: ^Overlay,
-	font: ^Baked_Font,
-	x, y, line_height: f32,
-	extra: []string = nil,
-) {
+stats_lines :: proc(engine: ^Engine) -> [dynamic]string {
 	s := &engine.stats
 	c := &s.last
 	draw_line := fmt.tprintf(
@@ -282,12 +274,7 @@ stats_draw :: proc(
 			),
 		)
 	}
-	append(&all_lines, ..extra)
-	for line, i in all_lines {
-		ly := y + f32(i) * line_height
-		overlay_text(overlay, font, line, x + 1, ly + 1, {0, 0, 0, 255})
-		overlay_text(overlay, font, line, x, ly, {255, 255, 255, 255})
-	}
+	return all_lines
 }
 
 @(private = "file")
