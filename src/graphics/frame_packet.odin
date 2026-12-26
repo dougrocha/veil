@@ -1,5 +1,15 @@
 package graphics
 
+import "backend"
+
+// The window's image is sRGB. The app writes to it as UNORM, or its already encoded colors would be encoded twice.
+APP_DRAW_FORMAT :: backend.Format.Bgra8_Unorm
+
+AppDraw :: struct {
+	record: proc(user: rawptr, cmd: backend.CommandBuffer, target: backend.Image),
+	user:   rawptr,
+}
+
 Background :: union #no_nil {
 	Vec4,
 	TextureHandle,
@@ -17,6 +27,7 @@ FramePacket :: struct {
 	background: Background,
 	settings:   RenderSettings,
 	overlay:    ^Overlay,
+	app_draw:   AppDraw,
 }
 
 RenderSettings :: struct {

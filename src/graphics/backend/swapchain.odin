@@ -17,6 +17,7 @@ Swapchain :: struct {
 	present_mode:        PresentMode,
 	surface:             Surface,
 	format:              Format,
+	view_format:         Format,
 	direct:              bool,
 	readable:            bool,
 	first_use_stage:     vk.PipelineStageFlags2,
@@ -34,6 +35,7 @@ RetiredSwapchain :: struct {
 SwapchainDesc :: struct {
 	width, height: u32,
 	format:        Format,
+	view_format:   Format,
 	present_mode:  PresentMode,
 	direct:        bool,
 	readable:      bool,
@@ -54,6 +56,7 @@ swapchain_create :: proc(ctx: ^Context, surface: Surface, desc: SwapchainDesc) -
 	swapchain := Swapchain {
 		surface         = surface,
 		format          = desc.format,
+		view_format     = desc.format if desc.direct && desc.view_format == .Undefined else desc.view_format,
 		present_mode    = mode,
 		direct          = desc.direct,
 		readable        = desc.readable,
@@ -175,6 +178,16 @@ swapchain_build :: proc(
 		clipped          = true,
 		oldSwapchain     = old_handle,
 	}
+	view_formats := [2]vk.Format{format_to_vk(swapchain.format), format_to_vk(swapchain.view_format)}
+	format_list := vk.ImageFormatListCreateInfo {
+		sType           = .IMAGE_FORMAT_LIST_CREATE_INFO,
+		viewFormatCount = len(view_formats),
+		pViewFormats    = &view_formats[0],
+	}
+	if swapchain.view_format != .Undefined && swapchain.view_format != swapchain.format {
+		create_info.flags = {.MUTABLE_FORMAT}
+		create_info.pNext = &format_list
+	}
 	vk_check(vk.CreateSwapchainKHR(ctx.device, &create_info, nil, &swapchain.handle))
 
 	image_count: u32 = 0
@@ -187,10 +200,10 @@ swapchain_build :: proc(
 		sem = binary_semaphore_create(ctx)
 	}
 
-	if swapchain.direct {
+	if swapchain.view_format != .Undefined {
 		desc := image_desc_default(
 			{swapchain.extent.width, swapchain.extent.height, 1},
-			swapchain.format,
+			swapchain.view_format,
 			{.ColorAttachment, .TransferDst},
 		)
 		if swapchain.readable do desc.usage += {.TransferSrc}
@@ -311,7 +324,8 @@ swapchain_backbuffer_acquire :: proc(cmd: CommandBuffer, swapchain: ^Swapchain) 
 	image_assume_state(cmd.ctx, swapchain.backbuffers[swapchain.current_image_index], .Color_Write)
 }
 
-present_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) {
+@(private)
+swapchain_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) {
 	image_barrier(cmd, src, .Transfer_Src, ImageAspectFlags{.Color})
 	swapchain_acquire_barrier(cmd, swapchain, .Transfer_Dst)
 	copy_image_to_image(
@@ -320,13 +334,6 @@ present_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) {
 		swapchain.images[swapchain.current_image_index],
 		swapchain.extent,
 		swapchain.extent,
-	)
-	image_barrier_raw(
-		cmd,
-		swapchain.images[swapchain.current_image_index],
-		.Transfer_Dst,
-		.Present,
-		image_aspect_to_vk({.Color}),
 	)
 }
 

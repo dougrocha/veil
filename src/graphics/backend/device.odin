@@ -31,10 +31,11 @@ GpuPreference :: enum {
 }
 
 DeviceDesc :: struct {
-	profile:     DeviceProfile,
-	prefer:      GpuPreference,
-	present_to:  Surface,
-	max_buffers: u32,
+	profile:           DeviceProfile,
+	prefer:            GpuPreference,
+	present_to:        Surface,
+	max_buffers:       u32,
+	mutable_swapchain: bool,
 }
 
 instance_init :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
@@ -61,7 +62,7 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	ctx.gfx_queue_fam_idx = family
 	ctx.dual_source_blend = dual_source_blend
 
-	logical_device_create(ctx, desc.profile) or_return
+	logical_device_create(ctx, desc) or_return
 	vma_init(ctx, desc.profile)
 	if err := virtual.arena_init_growing(&ctx.arena); err != nil {
 		log.errorf("Failed to create backend arena: %v", err)
@@ -257,6 +258,7 @@ device_profile_supported :: proc(features: ^DeviceFeatures, profile: DeviceProfi
 		features.v12.scalarBlockLayout &&
 		features.v12.descriptorBindingPartiallyBound &&
 		features.v12.runtimeDescriptorArray &&
+		features.v12.shaderSampledImageArrayNonUniformIndexing &&
 		features.v12.descriptorBindingSampledImageUpdateAfterBind &&
 		features.v12.descriptorBindingStorageImageUpdateAfterBind &&
 		features.v12.descriptorBindingUpdateUnusedWhilePending &&
@@ -273,7 +275,7 @@ device_profile_supported :: proc(features: ^DeviceFeatures, profile: DeviceProfi
 			features.core.features.drawIndirectFirstInstance,
 		)
 	case .UI:
-		return common && bool(features.v12.shaderSampledImageArrayNonUniformIndexing)
+		return common
 	}
 	return false
 }
@@ -367,7 +369,7 @@ graphics_queue_find :: proc(ctx: ^Context, physical_device: vk.PhysicalDevice, p
 }
 
 @(private = "file")
-logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
+logical_device_create :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	enabled_features_13 := vk.PhysicalDeviceVulkan13Features {
 		sType            = .PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
 		dynamicRendering = true,
@@ -381,6 +383,7 @@ logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 		scalarBlockLayout                            = true,
 		descriptorBindingPartiallyBound              = true,
 		runtimeDescriptorArray                       = true,
+		shaderSampledImageArrayNonUniformIndexing    = true,
 		descriptorBindingSampledImageUpdateAfterBind = true,
 		descriptorBindingStorageImageUpdateAfterBind = true,
 		descriptorBindingUpdateUnusedWhilePending    = true,
@@ -403,8 +406,9 @@ logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 
 	device_extensions := make([dynamic]cstring, context.temp_allocator)
 	if ctx.presentable do append(&device_extensions, vk.KHR_SWAPCHAIN_EXTENSION_NAME)
+	if desc.mutable_swapchain do append(&device_extensions, vk.KHR_SWAPCHAIN_MUTABLE_FORMAT_EXTENSION_NAME)
 
-	switch profile {
+	switch desc.profile {
 	case .Engine:
 		enabled_features.pNext = &enabled_extended_dynamic_state_features
 		enabled_features.features.samplerAnisotropy = true
@@ -415,7 +419,6 @@ logical_device_create :: proc(ctx: ^Context, profile: DeviceProfile) -> bool {
 		enabled_features.features.drawIndirectFirstInstance = true
 		append(&device_extensions, vk.EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME)
 	case .UI:
-		enabled_features_12.shaderSampledImageArrayNonUniformIndexing = true
 	}
 
 	queue_priorities := []f32{1.0}
