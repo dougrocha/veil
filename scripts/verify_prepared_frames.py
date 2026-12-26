@@ -63,9 +63,8 @@ def configure(source, scene, replay):
     if count != 1:
         raise RuntimeError('Cannot locate the stats call')
     # Baselines predate the app-side fixed-size dump window; give both trees the same non-resizable window.
-    text, count = re.subn(r'\{\.VULKAN, \.RESIZABLE(?:, \.HIGH_PIXEL_DENSITY)?\}', '{.VULKAN}', text)
-    if count != 1:
-        raise RuntimeError('Cannot locate the window flags')
+    text = text.replace('{.VULKAN, .RESIZABLE}', '{.VULKAN}')
+    text = text.replace('do window_flags += {.HIGH_PIXEL_DENSITY}', 'do window_flags += {}')
     if replay:
         modern = 'packet.overlay = &overlay' in text
         settings = 'engine.settings'
