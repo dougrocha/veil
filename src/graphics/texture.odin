@@ -100,7 +100,7 @@ texture_system_create :: proc(engine: ^Engine, config: TextureSystemConfig) {
 	backend.bindless_init(
 		&engine.vk_ctx,
 		{
-			texture_count = config.max_textures_count + 1,
+			texture_count = app_textures_first(engine) + engine.config.app_textures,
 			sampler_count = BINDLESS_SAMPLER_COUNT,
 			cube_count = BINDLESS_CUBE_COUNT,
 			storage_count = BINDLESS_STORAGE_IMAGE_COUNT,
@@ -109,6 +109,10 @@ texture_system_create :: proc(engine: ^Engine, config: TextureSystemConfig) {
 	texture_samplers_create(engine)
 
 	texture_create_builtin(engine)
+}
+
+app_textures_first :: proc(engine: ^Engine) -> u32 {
+	return engine.texture_system.config.max_textures_count + 1
 }
 
 texture_destroy :: proc(ctx: ^backend.Context, t: Texture) {

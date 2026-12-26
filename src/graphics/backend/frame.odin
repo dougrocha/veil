@@ -31,8 +31,23 @@ frame_backbuffer :: proc(swapchain: ^Swapchain) -> Image {
 }
 
 frame_end :: proc(ctx: ^Context, swapchain: ^Swapchain, cmd: CommandBuffer, present: Image) {
-	present_blit(cmd, swapchain, present)
+	swapchain_blit(cmd, swapchain, present)
+	image_barrier_raw(
+		cmd,
+		swapchain.images[swapchain.current_image_index],
+		.Transfer_Dst,
+		.Present,
+		image_aspect_to_vk({.Color}),
+	)
 	frame_submit_present(ctx, swapchain, cmd)
+}
+
+// End the frame with frame_end_direct after this: frame_end would copy src over what was drawn on top.
+frame_blit :: proc(cmd: CommandBuffer, swapchain: ^Swapchain, src: Image) -> Image {
+	swapchain_blit(cmd, swapchain, src)
+	backbuffer := frame_backbuffer(swapchain)
+	image_assume_state(cmd.ctx, backbuffer, .Transfer_Dst)
+	return backbuffer
 }
 
 // False when nothing was presented (OUT_OF_DATE).

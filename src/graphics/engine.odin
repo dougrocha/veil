@@ -42,6 +42,7 @@ PresentMode :: backend.PresentMode
 
 EngineConfig :: struct {
 	present_mode: PresentMode,
+	app_textures: u32, // FramePacket.app_draw needs at least one
 }
 
 @(shader_shared)
@@ -92,7 +93,10 @@ device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
 	ctx := &engine.vk_ctx
 	backend.instance_init(ctx, sdl_instance_desc()) or_return
 	engine.surface = sdl_surface_create(ctx, window) or_return
-	return backend.device_init(ctx, {profile = .Engine, present_to = engine.surface})
+	return backend.device_init(
+		ctx,
+		{profile = .Engine, present_to = engine.surface, mutable_swapchain = engine.config.app_textures > 0},
+	)
 }
 
 @(private = "file")
@@ -105,7 +109,10 @@ device_destroy :: proc(engine: ^Engine) {
 assets_create :: proc(engine: ^Engine) -> bool {
 	// The cube array and the 2 fixed depth slots count against the same per-stage sampled-image limit.
 	limits := backend.limits(&engine.vk_ctx)
-	max_bindless_textures := min(MAX_TEXTURES, limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2)
+	max_bindless_textures := min(
+		MAX_TEXTURES,
+		limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2 - engine.config.app_textures,
+	)
 
 	shader_system_create(engine, max_bindless_textures) or_return
 	texture_system_create(engine, {max_textures_count = max_bindless_textures - 1})
@@ -189,11 +196,12 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	frame_upload(&recorder, &uploads, passes, &engine.line_renderer, &engine.ui_renderer)
 	upload_ms := tick_ms(upload_start)
 	frame_record(&recorder, passes, counters, engine.frame_count)
+	app_draw_record(&recorder, &engine.swapchain, packet.app_draw)
 	record_ms := tick_ms(record_start)
 	submit_start := time.tick_now()
 
 	frame_slot := backend.frame_slot(&engine.vk_ctx)
-	render_targets_end_frame(engine, cmd)
+	render_targets_end_frame(engine, cmd, packet.app_draw.record != nil)
 	if _, has_clusters := pass_find(passes, ClustersPass); has_clusters {
 		cluster_debug_report_overflow(engine, frame_slot)
 	}
@@ -329,6 +337,14 @@ frame_record :: proc(r: ^Recorder, passes: []Pass, counters: FrameCounters, fram
 		assert(r.tally.draw_calls == counters.draw_calls, "planned and recorded draw counts differ")
 		assert(r.tally.indirect_calls == counters.indirect_calls, "planned and recorded indirect counts differ")
 	}
+}
+
+app_draw_record :: proc(r: ^Recorder, swapchain: ^backend.Swapchain, app_draw: AppDraw) {
+	if app_draw.record == nil do return
+	target := backend.frame_blit(r.cmd, swapchain, r.targets.draw)
+	scope := gpu_scope_begin(r, "app")
+	app_draw.record(app_draw.user, r.cmd, target)
+	gpu_scope_end(r, scope)
 }
 
 frame_commit :: proc(

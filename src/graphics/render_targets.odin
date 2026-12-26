@@ -28,7 +28,13 @@ render_targets_create :: proc(engine: ^Engine, width, height: u32) -> bool {
 	engine.swapchain = backend.swapchain_create(
 		&engine.vk_ctx,
 		engine.surface,
-		{width = width, height = height, format = .Bgra8_Unorm_Srgb, present_mode = engine.config.present_mode},
+		{
+			width = width,
+			height = height,
+			format = .Bgra8_Unorm_Srgb,
+			view_format = APP_DRAW_FORMAT if engine.config.app_textures > 0 else .Undefined,
+			present_mode = engine.config.present_mode,
+		},
 	) or_return
 	targets := &engine.render_targets
 	targets^ = render_targets_images_create(&engine.vk_ctx, engine.swapchain.extent)
@@ -73,7 +79,11 @@ render_targets_begin_frame :: proc(engine: ^Engine, width, height: u32) -> (cmd:
 	return cmd, true
 }
 
-render_targets_end_frame :: proc(engine: ^Engine, cmd: backend.CommandBuffer) {
+render_targets_end_frame :: proc(engine: ^Engine, cmd: backend.CommandBuffer, app_drew: bool) {
+	if app_drew {
+		_ = backend.frame_end_direct(&engine.vk_ctx, &engine.swapchain, cmd)
+		return
+	}
 	backend.frame_end(&engine.vk_ctx, &engine.swapchain, cmd, engine.render_targets.draw)
 }
 
