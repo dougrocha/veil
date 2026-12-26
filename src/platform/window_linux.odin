@@ -119,6 +119,13 @@ window_destroy :: proc(w: ^Window) {
 	if w.lock_surface != nil do ext.session_lock_surface_v1_destroy(w.lock_surface)
 	window_scale_destroy(w)
 	wl.surface_destroy(w.surface)
+	// Hyprland leaves the keyboard with the lock window that went until another one commits, and that has to be
+	// after its wl_surface is gone.
+	if w.lock_surface != nil {
+		for other in p.windows {
+			if other.lock_surface != nil do other.damaged = true
+		}
+	}
 	wl.display_flush(p.display)
 	window_free(w)
 }

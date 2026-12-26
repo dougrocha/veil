@@ -668,6 +668,31 @@ a_lock_window_is_not_drawn_before_its_configure_or_after_its_output_goes :: proc
 }
 
 @(test)
+a_lock_window_that_goes_makes_the_others_draw_again :: proc(t: ^testing.T) {
+	l: Lone_Window
+	lone_window_init(&l)
+	defer lone_window_destroy(&l)
+	registry_listener.global(&l.system, l.registry, 7, "wl_output", OUTPUT_VERSION)
+	registry_listener.global(&l.system, l.registry, 9, "wl_output", OUTPUT_VERSION)
+	lone_lock_held(&l, true)
+	defer ext.session_lock_manager_v1_destroy(l.system.lock_manager)
+	defer session_lock_drop_without_unlocking(&l.system)
+
+	going, going_err := window_create_lock(&l.system, 7)
+	if !testing.expect_value(t, going_err, Lock_Window_Error.None) do return
+	left, left_err := window_create_lock(&l.system, 9)
+	if !testing.expect_value(t, left_err, Lock_Window_Error.None) do return
+	defer window_destroy(left)
+	window_show(left, true)
+	lock_surface_listener.configure(left, left.lock_surface, 1, 1280, 800)
+	window_begin_frame(left)
+	testing.expect(t, !window_wants_frame(left))
+
+	window_destroy(going)
+	testing.expect(t, window_wants_frame(left), "Hyprland gives it the keyboard only after another commit")
+}
+
+@(test)
 shutdown_and_a_pending_lock_never_unlock :: proc(t: ^testing.T) {
 	for locked in ([]bool{false, true}) {
 		l: Lone_Window
