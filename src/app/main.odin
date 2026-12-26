@@ -45,7 +45,9 @@ main :: proc() {
 	// Frame dumps compare pixels across runs, so a fixed size keeps a tiling compositor from resizing mid-capture.
 	_, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator)
 	window_flags := sdl.WindowFlags{.VULKAN, .RESIZABLE}
-	if dumping do window_flags -= {.RESIZABLE}
+	// The old text on macOS has one fixed pixel size, so it would shrink there.
+	when ODIN_OS != .Darwin do window_flags += {.HIGH_PIXEL_DENSITY}
+	if dumping do window_flags -= {.RESIZABLE, .HIGH_PIXEL_DENSITY}
 
 	window = sdl.CreateWindow("veil", i32(width), i32(height), window_flags)
 	if window == nil {
@@ -53,6 +55,8 @@ main :: proc() {
 		return
 	}
 	defer sdl.DestroyWindow(window)
+	pixels_w, pixels_h: i32
+	if sdl.GetWindowSizeInPixels(window, &pixels_w, &pixels_h) do width, height = u32(pixels_w), u32(pixels_h)
 
 	init_ok := gfx.engine_create(&engine, window, width, height, {app_textures = STATS_TEXTURES})
 	if !init_ok {
