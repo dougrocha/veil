@@ -4,15 +4,33 @@ An immediate-mode UI: the app describes the whole screen again every frame, as b
 
 ```odin
 ui.begin(&c, frame, &list)
-{
-	ui.row(&c, 0, {width = ui.fill(), gap = 8})
+if ui.row(&c, {width = ui.fill(), gap = 8}) {
 	ui.label(&c, "Dark mode", width = ui.fill())
 	ui.toggle(&c, ui.id(&c, "dark"), &dark)
 }
 out := ui.end(&c)
 ```
 
-A `row` or `column` ends with the block it is in.
+## Blocks
+
+What is inside a part goes in the braces of its `if`. The part ends with them.
+
+| Block | Its inside runs |
+| --- | --- |
+| `row`, `column`, `scroll_area`, `settings_row`, `split_first`, `split_second` | Always |
+| `menu`, `submenu`, `picker`, `popover`, `modal` | Only while it is open |
+
+```odin
+if ui.menu(c, ACTIONS, "Image actions") {
+	if ui.menu_item(c, "Copy") do copy_image()
+}
+```
+
+Without the `if`, it doesn't compile. `if !ui.menu(...) do return` does compile, but ends the menu before its items.
+
+- `ui.parent_box(c)` is the box of the block you are in.
+- When braces don't fit, such as a row that starts in one proc and ends in another, use `row_begin` and `column_begin`, which return the box, and end it with `ui.pop(box)`. The others have a `_begin` and an `_end`.
+- A row or column that remembers something, such as its scroll position, needs an ID: `ui.column(c, {flags = {.Scroll_Y}}, id = ui.id(c, "list"))`.
 
 ## Sizes
 

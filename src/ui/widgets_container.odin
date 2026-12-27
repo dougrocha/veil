@@ -94,9 +94,15 @@ Thumb :: struct {
 	limit:         f32,
 }
 
-@(deferred_out = scroll_area_end)
-scroll_area :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> ^Box {
-	return scroll_area_begin(c, id, s)
+@(deferred_in = scroll_area_done, require_results)
+scroll_area :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> bool {
+	scroll_area_begin(c, id, s)
+	return true
+}
+
+@(private = "file")
+scroll_area_done :: proc(c: ^Context, _: Id, _: Scroll_Style) {
+	scroll_area_end(parent_box(c))
 }
 
 scroll_area_begin :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> ^Box {
@@ -864,20 +870,24 @@ split_begin :: proc(c: ^Context, id: Id, size: ^f32, style: Split_Style = {}) ->
 	return s
 }
 
-@(deferred_out = pop)
-split_first :: proc(s: ^Split) -> ^Box {
+@(deferred_in = split_pane_end, require_results)
+split_first :: proc(s: ^Split) -> bool {
 	b := split_pane(s, "first")
 	if s.axis == .Row do b.width = dip(to_dip(s.ctx, s.size))
 	else do b.height = dip(to_dip(s.ctx, s.size))
 	push(s.ctx, b)
-	return b
+	return true
 }
 
-@(deferred_out = pop)
-split_second :: proc(s: ^Split) -> ^Box {
-	b := split_pane(s, "second")
-	push(s.ctx, b)
-	return b
+@(deferred_in = split_pane_end, require_results)
+split_second :: proc(s: ^Split) -> bool {
+	push(s.ctx, split_pane(s, "second"))
+	return true
+}
+
+@(private = "file")
+split_pane_end :: proc(s: ^Split) {
+	pop(parent_box(s.ctx))
 }
 
 split_end :: proc(s: ^Split) -> Split_Result {

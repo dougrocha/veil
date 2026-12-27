@@ -61,27 +61,31 @@ core_register :: proc "contextless" () {
 }
 
 core_page :: proc(c: ^ui.Context) {
-	ui.column(c, ui.id(c, "core"), {width = ui.fill(), pad = {18, 14, 18, 18}, gap = 18})
-	core_type(c)
-	core_colors(c)
-	{
-		ui.row(c, 0, {width = ui.fill(), gap = 18, align = .Start})
-		{
-			ui.column(c, 0, {width = ui.fill(), gap = 18})
-			core_input(c)
-			core_motion(c)
+	if ui.column(c, {width = ui.fill(), pad = {18, 14, 18, 18}, gap = 18}, id = ui.id(c, "core")) {
+		core_type(c)
+		core_colors(c)
+		if ui.row(c, {width = ui.fill(), gap = 18, align = .Start}) {
+			if ui.column(c, {width = ui.fill(), gap = 18}) {
+				core_input(c)
+				core_motion(c)
+			}
+			core_scroll(c)
 		}
-		core_scroll(c)
+		core_menu(c)
 	}
-	core_menu(c)
 }
 
-@(private = "file", deferred_out = ui.pop)
-section :: proc(c: ^ui.Context, title: string, width := ui.Size{kind = .Fill}) -> ^ui.Box {
+@(private = "file", deferred_in = section_end, require_results)
+section :: proc(c: ^ui.Context, title: string, width := ui.Size{kind = .Fill}) -> bool {
 	b := ui.stack_box(c, 0, .Column, {width = width, gap = 8})
 	ui.push(c, b)
 	words(c, title, .Strong, c.theme.colors.text_muted)
-	return b
+	return true
+}
+
+@(private = "file")
+section_end :: proc(c: ^ui.Context, _: string, _: ui.Size) {
+	ui.pop(ui.parent_box(c))
 }
 
 @(private = "file")
@@ -93,75 +97,82 @@ words :: proc(c: ^ui.Context, str: string, role: ui.Text_Role, color: draw.Color
 
 @(private = "file")
 core_type :: proc(c: ^ui.Context) {
-	section(c, "Type")
-	for role in ([?]ui.Text_Role{.Heading, .Title, .Strong, .Body, .Caption}) {
-		line := words(c, SAMPLES[role], role, c.theme.colors.text)
-		ui.box_describe(line, .Text, SAMPLES[role])
+	if section(c, "Type") {
+		for role in ([?]ui.Text_Role{.Heading, .Title, .Strong, .Body, .Caption}) {
+			line := words(c, SAMPLES[role], role, c.theme.colors.text)
+			ui.box_describe(line, .Text, SAMPLES[role])
+		}
 	}
 }
 
 @(private = "file")
 core_colors :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	section(c, "Color")
-	ui.row(c, 0, {flags = {.Flow}, width = ui.fill(), gap = 10, line_gap = 8})
-	swatch(c, "window", colors.window)
-	swatch(c, "pane", colors.pane)
-	swatch(c, "popup", colors.popup)
-	swatch(c, "control", colors.control)
-	swatch(c, "hover", colors.hover)
-	swatch(c, "selected", colors.selected)
-	swatch(c, "accent", colors.accent)
-	swatch(c, "text", colors.text)
-	swatch(c, "muted", colors.text_muted)
-	swatch(c, "danger", colors.danger)
-	swatch(c, "warning", colors.warning)
-	swatch(c, "success", colors.success)
+	if section(c, "Color") {
+		if ui.row(c, {flags = {.Flow}, width = ui.fill(), gap = 10, line_gap = 8}) {
+			swatch(c, "window", colors.window)
+			swatch(c, "pane", colors.pane)
+			swatch(c, "popup", colors.popup)
+			swatch(c, "control", colors.control)
+			swatch(c, "hover", colors.hover)
+			swatch(c, "selected", colors.selected)
+			swatch(c, "accent", colors.accent)
+			swatch(c, "text", colors.text)
+			swatch(c, "muted", colors.text_muted)
+			swatch(c, "danger", colors.danger)
+			swatch(c, "warning", colors.warning)
+			swatch(c, "success", colors.success)
+		}
+	}
 }
 
 @(private = "file")
 swatch :: proc(c: ^ui.Context, name: string, color: draw.Color) {
-	ui.column(c, 0, {width = ui.dip(56), gap = 4, align = .Center})
-	chip := ui.box(c)
-	chip.width, chip.height = ui.fill(), ui.dip(28)
-	chip.paint = {
-		fill         = color,
-		stroke       = c.theme.colors.pane_border,
-		stroke_width = 1,
-		radii        = c.theme.metrics.control_radius,
+	if ui.column(c, {width = ui.dip(56), gap = 4, align = .Center}) {
+		chip := ui.box(c)
+		chip.width, chip.height = ui.fill(), ui.dip(28)
+		chip.paint = {
+			fill         = color,
+			stroke       = c.theme.colors.pane_border,
+			stroke_width = 1,
+			radii        = c.theme.metrics.control_radius,
+		}
+		words(c, name, .Caption, c.theme.colors.text_muted)
 	}
-	words(c, name, .Caption, c.theme.colors.text_muted)
 }
 
 @(private = "file")
 core_input :: proc(c: ^ui.Context) {
-	section(c, "Input")
-	{
-		ui.row(c, 0, {flags = {.Flow}, width = ui.fill(), gap = 8, line_gap = 8})
-		if button(c, ui.id(c, "count"), "Count", primary = true) do core.count += 1
-		button(c, ui.id(c, "off"), "Disabled", disabled = true)
-		if button(c, MENU_BUTTON, "Menu") do ui.overlay_open(c, MENU)
-		if button(c, ui.id(c, "copy"), "Copy") && c.clipboard.write != nil {
-			c.clipboard.write(c.clipboard.data, fmt.tprintf("count %d", core.count))
+	if section(c, "Input") {
+		if ui.row(c, {flags = {.Flow}, width = ui.fill(), gap = 8, line_gap = 8}) {
+			if button(c, ui.id(c, "count"), "Count", primary = true) do core.count += 1
+			button(c, ui.id(c, "off"), "Disabled", disabled = true)
+			if button(c, MENU_BUTTON, "Menu") do ui.overlay_open(c, MENU)
+			if button(c, ui.id(c, "copy"), "Copy") && c.clipboard.write != nil {
+				c.clipboard.write(c.clipboard.data, fmt.tprintf("count %d", core.count))
+			}
+			if button(c, ui.id(c, "paste"), "Paste") && c.clipboard.read != nil {
+				delete(core.pasted)
+				core.pasted = strings.clone(c.clipboard.read(c.clipboard.data))
+			}
+			caret_box(c)
 		}
-		if button(c, ui.id(c, "paste"), "Paste") && c.clipboard.read != nil {
-			delete(core.pasted)
-			core.pasted = strings.clone(c.clipboard.read(c.clipboard.data))
+		if ui.row(c, {flags = {.Flow}, width = ui.fill(), gap = 14}) {
+			fact(c, "Total", fmt.tprint(core.count))
+			fact(c, "Pasted", core.pasted if core.pasted != "" else "nothing")
+			fact(c, "Picked", core.picked if core.picked != "" else "nothing")
 		}
-		caret_box(c)
 	}
-	ui.row(c, 0, {flags = {.Flow}, width = ui.fill(), gap = 14})
-	fact(c, "Total", fmt.tprint(core.count))
-	fact(c, "Pasted", core.pasted if core.pasted != "" else "nothing")
-	fact(c, "Picked", core.picked if core.picked != "" else "nothing")
 }
 
 @(private = "file")
 fact :: proc(c: ^ui.Context, name, value: string) {
-	line := ui.row(c, 0, {gap = 5})
-	ui.box_describe(line, .Text, name, value)
-	words(c, name, .Body, c.theme.colors.text_muted)
-	words(c, value, .Body, c.theme.colors.text)
+	if ui.row(c, {gap = 5}) {
+		line := ui.parent_box(c)
+		ui.box_describe(line, .Text, name, value)
+		words(c, name, .Body, c.theme.colors.text_muted)
+		words(c, value, .Body, c.theme.colors.text)
+	}
 }
 
 @(private = "file")
@@ -212,26 +223,28 @@ caret_box :: proc(c: ^ui.Context) {
 @(private = "file")
 core_motion :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	section(c, "Motion")
-	{
-		ui.row(c, 0, {gap = 8})
-		if button(c, ui.id(c, "slide"), "Slide") do core.slid = !core.slid
-		if button(c, ui.id(c, "spin"), "Spin") do core.spins = !core.spins
-		if core.spins do spinner(c)
-	}
-	track := ui.row(
-		c,
-		ui.id(c, "track"),
-		{width = ui.dip(SLIDE_WIDTH), pad = ui.pad_all(KNOB_INSET), paint = {fill = colors.control, radii = 14}},
-	)
-	t := ui.anim(c, track.id, 1 if core.slid else 0, ui.ANIM_SPRING)
-	ui.box_describe(track, .Progress, "Knob", fmt.tprintf("%.0f%%", t * 100))
-	ui.spacer(c, ui.dip(t * (SLIDE_WIDTH - KNOB - 2 * KNOB_INSET)))
-	knob := ui.box(c)
-	knob.width, knob.height = ui.dip(KNOB), ui.dip(KNOB)
-	knob.paint = {
-		fill  = colors.accent,
-		radii = KNOB / 2,
+	if section(c, "Motion") {
+		if ui.row(c, {gap = 8}) {
+			if button(c, ui.id(c, "slide"), "Slide") do core.slid = !core.slid
+			if button(c, ui.id(c, "spin"), "Spin") do core.spins = !core.spins
+			if core.spins do spinner(c)
+		}
+		if ui.row(
+			c,
+			{width = ui.dip(SLIDE_WIDTH), pad = ui.pad_all(KNOB_INSET), paint = {fill = colors.control, radii = 14}},
+			id = ui.id(c, "track"),
+		) {
+			track := ui.parent_box(c)
+			t := ui.anim(c, track.id, 1 if core.slid else 0, ui.ANIM_SPRING)
+			ui.box_describe(track, .Progress, "Knob", fmt.tprintf("%.0f%%", t * 100))
+			ui.spacer(c, ui.dip(t * (SLIDE_WIDTH - KNOB - 2 * KNOB_INSET)))
+			knob := ui.box(c)
+			knob.width, knob.height = ui.dip(KNOB), ui.dip(KNOB)
+			knob.paint = {
+				fill  = colors.accent,
+				radii = KNOB / 2,
+			}
+		}
 	}
 }
 
@@ -252,37 +265,40 @@ spinner :: proc(c: ^ui.Context) {
 @(private = "file")
 core_scroll :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	section(c, "Scroll", ui.dip(220))
-	list := ui.column(
-		c,
-		ui.id(c, "rows"),
-		{
-			flags = {.Scroll_Y, .Focusable},
-			width = ui.fill(),
-			height = ui.dip(190),
-			gap = 2,
-			pad = ui.pad_all(6),
-			paint = {
-				fill = colors.pane,
-				stroke = colors.pane_border,
-				stroke_width = 1,
-				radii = c.theme.metrics.pane_radius,
+	if section(c, "Scroll", ui.dip(220)) {
+		if ui.column(
+			c,
+			{
+				flags = {.Scroll_Y, .Focusable},
+				width = ui.fill(),
+				height = ui.dip(190),
+				gap = 2,
+				pad = ui.pad_all(6),
+				paint = {
+					fill = colors.pane,
+					stroke = colors.pane_border,
+					stroke_width = 1,
+					radii = c.theme.metrics.pane_radius,
+				},
 			},
-		},
-	)
-	ui.signal(c, list)
-	list.ring = .Inside
-	ui.box_describe(list, .List, "Rows", fmt.tprintf("%.0f", ui.to_dip(c, ui.scroll_offset(c, list.id).y)))
-	for i in 0 ..< ROWS {
-		row := ui.box(c, ui.id(c, "row", i), {.Clickable})
-		s := ui.signal(c, row)
-		row.width, row.height = ui.fill(), ui.dip(26)
-		row.pad = ui.pad_xy(8, 0)
-		row.paint.radii = c.theme.metrics.row_radius
-		row.paint.fill = ui.color_alpha(colors.hover, s.hot_t)
-		title := fmt.tprintf("Row %d", i + 1)
-		ui.box_text(c, row, title, c.theme.text[.Body], colors.text)
-		ui.box_describe(row, .List_Row, title)
+			id = ui.id(c, "rows"),
+		) {
+			list := ui.parent_box(c)
+			ui.signal(c, list)
+			list.ring = .Inside
+			ui.box_describe(list, .List, "Rows", fmt.tprintf("%.0f", ui.to_dip(c, ui.scroll_offset(c, list.id).y)))
+			for i in 0 ..< ROWS {
+				row := ui.box(c, ui.id(c, "row", i), {.Clickable})
+				s := ui.signal(c, row)
+				row.width, row.height = ui.fill(), ui.dip(26)
+				row.pad = ui.pad_xy(8, 0)
+				row.paint.radii = c.theme.metrics.row_radius
+				row.paint.fill = ui.color_alpha(colors.hover, s.hot_t)
+				title := fmt.tprintf("Row %d", i + 1)
+				ui.box_text(c, row, title, c.theme.text[.Body], colors.text)
+				ui.box_describe(row, .List_Row, title)
+			}
+		}
 	}
 }
 

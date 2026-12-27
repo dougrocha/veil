@@ -161,6 +161,16 @@ menu_open :: proc(c: ^Context, id: Id, anchor: Anchor) {
 	overlay_open(c, id)
 }
 
+@(deferred_in_out = menu_done, require_results)
+menu :: proc(c: ^Context, id: Id, name := "Menu", width := Size{}) -> bool {
+	return menu_begin(c, id, name, width)
+}
+
+@(private = "file")
+menu_done :: proc(c: ^Context, _: Id, _: string, _: Size, open: bool) {
+	if open do menu_end(c)
+}
+
 menu_begin :: proc(c: ^Context, id: Id, name := "Menu", width := Size{}) -> bool {
 	return menu_layer(c, id, 0, data(c, id, Menu).anchor, name, width)
 }
@@ -195,6 +205,16 @@ menu_item :: proc(c: ^Context, title: string, item := Menu_Item{}) -> bool {
 	item_fill(c, b, s, title, item, c.focus == b.id)
 	if picked do overlay_close(c, m.root)
 	return picked
+}
+
+@(deferred_in_out = submenu_done, require_results)
+submenu :: proc(c: ^Context, title: string, item := Menu_Item{}, width := Size{}) -> bool {
+	return submenu_begin(c, title, item, width)
+}
+
+@(private = "file")
+submenu_done :: proc(c: ^Context, _: string, _: Menu_Item, _: Size, open: bool) {
+	if open do submenu_end(c)
 }
 
 submenu_begin :: proc(c: ^Context, title: string, item := Menu_Item{}, width := Size{}) -> bool {
@@ -240,7 +260,8 @@ submenu_id :: proc(item: Id) -> Id {
 }
 
 menu_group :: proc(c: ^Context, title: string, glyph := "") {
-	head := row(c, 0, {width = fill(), height = dip(GROUP_HEIGHT), gap = 10, pad = pad_xy(10, 0)})
+	head := row_begin(c, {width = fill(), height = dip(GROUP_HEIGHT), gap = 10, pad = pad_xy(10, 0)})
+	defer pop(head)
 	box_describe(head, .Group, title)
 	muted := c.theme.colors.text_muted
 	put_text(c, glyph, .Icon_Small, muted, {}, dip(MARK_WIDTH))
@@ -248,11 +269,29 @@ menu_group :: proc(c: ^Context, title: string, glyph := "") {
 }
 
 menu_separator :: proc(c: ^Context) {
-	line := column(c, 0, {width = fill(), pad = pad_xy(4, 5)})
+	line := column_begin(c, {width = fill(), pad = pad_xy(4, 5)})
+	defer pop(line)
 	box_describe(line, .Separator, "")
 	b := box(c)
 	b.width, b.height = fill(), hairline(c)
 	b.paint.fill = c.theme.colors.divider
+}
+
+@(deferred_in_out = picker_done, require_results)
+picker :: proc(
+	c: ^Context,
+	id: Id,
+	anchor: Anchor,
+	query: ^txt.Edit,
+	placeholder := "Filter...",
+	width := Size{},
+) -> bool {
+	return picker_begin(c, id, anchor, query, placeholder, width)
+}
+
+@(private = "file")
+picker_done :: proc(c: ^Context, _: Id, _: Anchor, _: ^txt.Edit, _: string, _: Size, open: bool) {
+	if open do picker_end(c)
 }
 
 picker_begin :: proc(
@@ -355,6 +394,16 @@ picker_end :: proc(c: ^Context) {
 	overlay_end(c)
 }
 
+@(deferred_in_out = popover_done, require_results)
+popover :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := Popup_Style{}) -> bool {
+	return popover_begin(c, id, anchor, name, style)
+}
+
+@(private = "file")
+popover_done :: proc(c: ^Context, _: Id, _: Anchor, _: string, _: Popup_Style, open: bool) {
+	if open do popover_end(c)
+}
+
 popover_begin :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := Popup_Style{}) -> bool {
 	o := Overlay_Style {
 		float    = popup_float(c, anchor),
@@ -376,6 +425,16 @@ popover_end :: proc(c: ^Context) {
 	overlay_end(c)
 }
 
+@(deferred_in_out = modal_done, require_results)
+modal :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) -> bool {
+	return modal_begin(c, id, title, style)
+}
+
+@(private = "file")
+modal_done :: proc(c: ^Context, _: Id, _: string, _: Popup_Style, open: bool) {
+	if open do modal_end(c)
+}
+
 modal_begin :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) -> bool {
 	card := modal_card(c, id, style)
 	if card == nil do return false
@@ -383,9 +442,10 @@ modal_begin :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) 
 	pad := pad_all(16)
 	if title != "" {
 		pad[1] = 4
-		row(c, 0, {width = fill(), height = dip(44), gap = 8, pad = {16, 0, 8, 0}})
-		put_text(c, title, .Title, c.theme.colors.text_strong, {trim = .Ellipsis}, fill())
-		if close_button(c, id_child(id, "close")) do overlay_close(c, id)
+		if row(c, {width = fill(), height = dip(44), gap = 8, pad = {16, 0, 8, 0}}) {
+			put_text(c, title, .Title, c.theme.colors.text_strong, {trim = .Ellipsis}, fill())
+			if close_button(c, id_child(id, "close")) do overlay_close(c, id)
+		}
 	}
 	popup_body(c, id, style, pad)
 	return true
@@ -428,8 +488,7 @@ confirm :: proc(c: ^Context, id: Id, spec: Confirm) -> (answer: Confirm_Answer) 
 		put_text(c, spec.title, .Title, c.theme.colors.text_strong, {wrap = .Word}, fill())
 		if spec.message != "" do put_text(c, spec.message, .Body, c.theme.colors.text_muted, {wrap = .Word}, fill())
 	}
-	{
-		row(c, 0, {width = fill(), gap = 8, pad = {20, 20, 20, 20}})
+	if row(c, {width = fill(), gap = 8, pad = {20, 20, 20, 20}}) {
 		if spec.extra != "" && button(c, extra_id, spec.extra, width = CONFIRM_BUTTON).clicked do answer = .Extra
 		spacer(c, fill())
 		if spec.cancel != "" && button(c, cancel_id, spec.cancel, width = CONFIRM_BUTTON).clicked do answer = .Cancel

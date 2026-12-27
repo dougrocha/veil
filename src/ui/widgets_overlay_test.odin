@@ -92,32 +92,29 @@ inside :: proc(b: ^Bench, id: Id, margin: f32) -> bool {
 menu_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
-	{
-		page := column(c, id_root("page"), {flags = {.Context_Menu}, gap = 10, width = fill(), height = fill()})
+	if column(c, {flags = {.Context_Menu}, gap = 10, width = fill(), height = fill()}, id = id_root("page")) {
+		page := parent_box(c)
 		s := signal(c, page)
 		note(r, "page", s)
 		if tile(r, "opener", 80, 30).clicked do menu_open(c, MENU_ID, anchor_box(OPENER))
 		tile(r, "beside", 80, 30)
 		if spot, asked := s.context_at.?; asked do menu_open(c, MENU_ID, anchor_point(spot))
 	}
-	if menu_begin(c, MENU_ID, "Actions") {
+	if menu(c, MENU_ID, "Actions") {
 		picked(b, "copy", menu_item(c, "Copy", {combo = {.C, {.Ctrl}}}))
 		picked(b, "paste", menu_item(c, "Paste", {disabled = true, combo = {.V, {.Ctrl}}}))
 		menu_separator(c)
 		menu_group(c, "Image")
 		picked(b, "rename", menu_item(c, "Rename", {hint = "F2"}))
-		if submenu_begin(c, "Share", {glyph = "s"}) {
+		if submenu(c, "Share", {glyph = "s"}) {
 			picked(b, "mail", menu_item(c, "Mail"))
 			picked(b, "device", menu_item(c, "Device", {checked = true}))
-			if submenu_begin(c, "Other") {
+			if submenu(c, "Other") {
 				picked(b, "file", menu_item(c, "File"))
-				submenu_end(c)
 			}
-			submenu_end(c)
 		}
 		picked(b, "reveal", menu_item(c, "Reveal"))
 		picked(b, "delete", menu_item(c, "Delete", {destructive = true}))
-		menu_end(c)
 	}
 	reason := overlay_dismissed(c, MENU_ID)
 	if reason != .None do r.count = int(reason)
@@ -388,9 +385,8 @@ long_menus_scroll :: proc(t: ^testing.T) {
 	view :: proc(r: ^Rig) {
 		c := &r.c
 		if tile(r, "opener", 80, 30).clicked do menu_open(c, MENU_ID, anchor_box(OPENER))
-		if menu_begin(c, MENU_ID) {
+		if menu(c, MENU_ID) {
 			for i in 0 ..< 40 do menu_item(c, fmt.tprintf("Item %02d", i), {id = id(c, "item", i)})
-			menu_end(c)
 		}
 	}
 	b: Bench
@@ -416,11 +412,10 @@ PICKER := id_root("picker")
 picker_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
-	{
-		column(c, 0, {width = fill(), height = fill()})
+	if column(c, {width = fill(), height = fill()}) {
 		if tile(r, "opener", 80, 30).clicked do overlay_open(c, PICKER)
 	}
-	if picker_begin(c, PICKER, b.anchor, &b.query, "Filter or create...") {
+	if picker(c, PICKER, b.anchor, &b.query, "Filter or create...") {
 		picker_group(c, "This PC")
 		picked(b, "pictures", picker_row(c, "Pictures", {combo = {.N1, {.Ctrl}}}))
 		picked(b, "work", picker_row(c, "Work screenshots", {checked = true, combo = {.N2, {.Ctrl}}}))
@@ -435,7 +430,6 @@ picker_view :: proc(r: ^Rig) {
 		picked(b, "new", picker_row(c, "New Library"))
 		menu_separator(c)
 		picked(b, "settings", picker_row(c, "Settings"))
-		picker_end(c)
 	}
 	reason := overlay_dismissed(c, PICKER)
 	if reason != .None do r.count = int(reason)
@@ -571,23 +565,20 @@ DIALOG := id_root("dialog")
 popup_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
-	{
-		column(c, 0, {width = fill(), height = fill(), gap = 8})
+	if column(c, {width = fill(), height = fill(), gap = 8}) {
 		if tile(r, "opener", 80, 30).clicked do overlay_open(c, id_root("popover"))
 		if tile(r, "settings", 80, 30).clicked do overlay_open(c, id_root("modal"))
 		if tile(r, "remove", 80, 30).clicked do overlay_open(c, DIALOG)
 	}
-	if popover_begin(c, id_root("popover"), b.anchor, "Text", {sticky = b.flags["sticky"]}) {
+	if popover(c, id_root("popover"), b.anchor, "Text", {sticky = b.flags["sticky"]}) {
 		tile(r, "inner", 200, 40)
 		if tile(r, "tall", 200, f32(b.rows)).clicked do overlay_close(c, id_root("popover"))
-		popover_end(c)
 	}
-	if modal_begin(c, id_root("modal"), "Settings", {sticky = b.flags["sticky"]}) {
+	if modal(c, id_root("modal"), "Settings", {sticky = b.flags["sticky"]}) {
 		tile(r, "toggle", 60, 20)
 		if tile(r, "erase", 60, 20).clicked do overlay_open(c, DIALOG)
 		modal_footer(c)
 		tile(r, "done", 60, 28)
-		modal_end(c)
 	}
 	if answer := confirm(c, DIALOG, b.spec); answer != .None do b.answer = answer
 }

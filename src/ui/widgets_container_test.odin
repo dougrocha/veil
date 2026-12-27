@@ -132,13 +132,11 @@ split_view :: proc(r: ^Rig) {
 		&b.side,
 		{width = fill(), height = fill(), min_first = 120, max_first = 320, min_second = 240, reset = 180},
 	)
-	{
-		split_first(&s)
+	if split_first(&s) {
 		first := box(c, id_root("first"))
 		first.width, first.height = fill(), fill()
 	}
-	{
-		split_second(&s)
+	if split_second(&s) {
 		second := box(c, id_root("second"))
 		second.width, second.height = fill(), fill()
 	}
@@ -576,12 +574,13 @@ scroll_area_keys_and_nesting :: proc(t: ^testing.T) {
 		c := &r.c
 		style := Scroll_Style{axes = .Both, width = fill(), height = fill(), flags = {.Focusable}, gap = 10}
 		style.gutter = r.flags["gutter"]
-		scroll_area(c, OUTER, style)
-		for _ in 0 ..< 20 {
-			b := box(c)
-			b.width, b.height = dip(700), dip(40)
+		if scroll_area(c, OUTER, style) {
+			for _ in 0 ..< 20 {
+				b := box(c)
+				b.width, b.height = dip(700), dip(40)
+			}
+			tile(r, "last", 60, 30)
 		}
-		tile(r, "last", 60, 30)
 	})
 	testing.expect_value(t, scroll_state(&r.c, OUTER).limit, Vec2{300, 20 * 50 + 30 - 300})
 	focus(&r.c, OUTER)
@@ -688,10 +687,11 @@ lists_fit_their_rows_up_to_a_limit :: proc(t: ^testing.T) {
 	bench_init(&b, 3, proc(r: ^Rig) {
 		b := (^Bench)(r)
 		c := &r.c
-		column(c, 0, {width = dip(200)})
-		l := list_begin(c, LIST, "Short", bench_items(b), {width = fill(), height = fit(max = 200), pad = pad_all(6)})
-		for i in l.first ..= l.last do list_row(&l, i)
-		bench_apply(b, list_end(&l))
+		if column(c, {width = dip(200)}) {
+			l := list_begin(c, LIST, "Short", bench_items(b), {width = fill(), height = fit(max = 200), pad = pad_all(6)})
+			for i in l.first ..= l.last do list_row(&l, i)
+			bench_apply(b, list_end(&l))
+		}
 	})
 	region, _ := rect_of(&b.c, LIST)
 	expect_rect(t, region, {0, 0, 200, 3 * 32 + 12})

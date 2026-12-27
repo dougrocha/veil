@@ -48,10 +48,11 @@ wants_frames :: proc(out: Frame_Out) -> bool {
 @(private = "file")
 buttons_view :: proc(r: ^Rig) {
 	c := &r.c
-	row(c, 0, {gap = 10, pad = pad_all(10), align = .Start})
-	note(r, "save", button(c, SAVE, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"]))
-	note(r, "off", button(c, OFF, "Off", disabled = true))
-	note(r, "last", icon_button(c, LAST, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}))
+	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
+		note(r, "save", button(c, SAVE, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"]))
+		note(r, "off", button(c, OFF, "Off", disabled = true))
+		note(r, "last", icon_button(c, LAST, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}))
+	}
 }
 
 @(test)
@@ -138,38 +139,38 @@ icon_button_shows_its_tip :: proc(t: ^testing.T) {
 @(private = "file")
 settings_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, 0, {width = fill()})
-	{
-		settings_row(c, id_root("hide"), "Hide after copying")
-		on := r.flags["on"]
-		if toggle(c, SAVE, &on) {
-			r.flags["on"] = on
-			r.count += 1
+	if column(c, {width = fill()}) {
+		if settings_row(c, id_root("hide"), "Hide after copying") {
+			on := r.flags["on"]
+			if toggle(c, SAVE, &on) {
+				r.flags["on"] = on
+				r.count += 1
+			}
 		}
-	}
-	separator(c)
-	{
-		long := "A long explanation that has to wrap because the row is only so wide"
-		settings_row(c, id_root("play"), "Play GIFs", long)
-		s := combo(c, LAST, "Always", width = dip(120))
-		r.flags["expanded"] = s.expanded
-		if s.open {
-			r.clicks["open"] += 1
-			overlay_open(c, combo_menu(LAST))
+		separator(c)
+		{
+			long := "A long explanation that has to wrap because the row is only so wide"
+			if settings_row(c, id_root("play"), "Play GIFs", long) {
+				s := combo(c, LAST, "Always", width = dip(120))
+				r.flags["expanded"] = s.expanded
+				if s.open {
+					r.clicks["open"] += 1
+					overlay_open(c, combo_menu(LAST))
+				}
+			}
 		}
+		if settings_row(c, id_root("none"), "Not yet", disabled = true) {
+			on := true
+			if toggle(c, OFF, &on) do r.count += 100
+		}
+		style := Overlay_Style {
+			width   = dip(100),
+			height  = dip(60),
+			anchor  = anchor_box(LAST),
+			dismiss = {.Escape, .Outside},
+		}
+		if overlay_begin(c, combo_menu(LAST), style) != nil do overlay_end(c)
 	}
-	{
-		settings_row(c, id_root("none"), "Not yet", disabled = true)
-		on := true
-		if toggle(c, OFF, &on) do r.count += 100
-	}
-	style := Overlay_Style {
-		width   = dip(100),
-		height  = dip(60),
-		anchor  = anchor_box(LAST),
-		dismiss = {.Escape, .Outside},
-	}
-	if overlay_begin(c, combo_menu(LAST), style) != nil do overlay_end(c)
 }
 
 @(test)
@@ -222,15 +223,16 @@ combo_asks_for_its_menu :: proc(t: ^testing.T) {
 @(private = "file")
 pills_view :: proc(r: ^Rig) {
 	c := &r.c
-	row(c, 0, {gap = 10, pad = pad_all(10), align = .Start})
-	tag := pill(c, SAVE, "cats", kind = .Tag, removable = true)
-	note(r, "tag", tag)
-	if tag.remove do r.clicks["remove"] += 1
-	tab := tab_pill(c, LAST, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count))
-	note(r, "tab", tab)
-	if tab.close do r.clicks["close"] += 1
-	if tab.menu do r.clicks["menu"] += 1
-	note(r, "off", pill(c, OFF, "Off", removable = true, disabled = true))
+	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
+		tag := pill(c, SAVE, "cats", kind = .Tag, removable = true)
+		note(r, "tag", tag)
+		if tag.remove do r.clicks["remove"] += 1
+		tab := tab_pill(c, LAST, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count))
+		note(r, "tab", tab)
+		if tab.close do r.clicks["close"] += 1
+		if tab.menu do r.clicks["menu"] += 1
+		note(r, "off", pill(c, OFF, "Off", removable = true, disabled = true))
+	}
 }
 
 @(test)
@@ -282,11 +284,12 @@ tab_pill_close_and_menu :: proc(t: ^testing.T) {
 @(private = "file")
 progress_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, 0, {width = fill(), height = fill()})
-	spacer(c, dip(r.width))
-	if r.flags["spin"] do spinner(c)
-	if r.flags["slide"] do progress(c, SAVE, nil, "Scanning")
-	progress(c, LAST, f32(r.count) / 100, "Uploading")
+	if column(c, {width = fill(), height = fill()}) {
+		spacer(c, dip(r.width))
+		if r.flags["spin"] do spinner(c)
+		if r.flags["slide"] do progress(c, SAVE, nil, "Scanning")
+		progress(c, LAST, f32(r.count) / 100, "Uploading")
+	}
 }
 
 @(test)
@@ -369,15 +372,16 @@ image_fits :: proc(t: ^testing.T) {
 @(private = "file")
 styles_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, 0, {gap = 10, align = .Start})
-	look := button_style(c.theme, .Primary)
-	look.fill = {1, 2, 3, 255}
-	button(c, SAVE, "Save", .Primary, style = look)
-	button(c, LAST, "Last", .Primary)
-	drawn := toggle_style(c.theme)
-	drawn.draw = proc(_: ^Context, _: ^Box, _: ^draw.List, _: Toggle_Look) {}
-	on := r.flags["on"]
-	if toggle(c, OFF, &on, style = drawn) do r.flags["on"] = on
+	if column(c, {gap = 10, align = .Start}) {
+		look := button_style(c.theme, .Primary)
+		look.fill = {1, 2, 3, 255}
+		button(c, SAVE, "Save", .Primary, style = look)
+		button(c, LAST, "Last", .Primary)
+		drawn := toggle_style(c.theme)
+		drawn.draw = proc(_: ^Context, _: ^Box, _: ^draw.List, _: Toggle_Look) {}
+		on := r.flags["on"]
+		if toggle(c, OFF, &on, style = drawn) do r.flags["on"] = on
+	}
 }
 
 @(test)

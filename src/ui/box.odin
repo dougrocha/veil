@@ -287,18 +287,33 @@ within :: proc(c: ^Context, b: ^Box) -> ^Box {
 	return b
 }
 
-@(deferred_out = pop)
-row :: proc(c: ^Context, id: Id = 0, s: Stack_Style = {}) -> ^Box {
+@(deferred_in = stack_end, require_results)
+row :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> bool {
+	row_begin(c, s, id)
+	return true
+}
+
+row_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> ^Box {
 	b := stack_box(c, id, .Row, s)
 	push(c, b)
 	return b
 }
 
-@(deferred_out = pop)
-column :: proc(c: ^Context, id: Id = 0, s: Stack_Style = {}) -> ^Box {
+@(deferred_in = stack_end, require_results)
+column :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> bool {
+	column_begin(c, s, id)
+	return true
+}
+
+column_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> ^Box {
 	b := stack_box(c, id, .Column, s)
 	push(c, b)
 	return b
+}
+
+@(private = "file")
+stack_end :: proc(c: ^Context, _: Stack_Style, _: Id) {
+	pop(parent_box(c))
 }
 
 stack_box :: proc(c: ^Context, id: Id, axis: Axis, s: Stack_Style) -> ^Box {
