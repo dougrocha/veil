@@ -24,6 +24,8 @@ Basic :: struct {
 	play:       int,
 	hide, tray: bool,
 	animate:    bool,
+	square:     bool,
+	box:        bool,
 	upload:     f32,
 	cats, dogs: bool,
 }
@@ -31,6 +33,8 @@ Basic :: struct {
 @(private = "file")
 state := Basic {
 	hide   = true,
+	square = true,
+	box    = true,
 	upload = 0.62,
 	cats   = true,
 	dogs   = true,
@@ -91,6 +95,7 @@ basic_page :: proc(c: ^ui.Context) {
 		buttons_pane(c)
 		pills_pane(c)
 		settings_pane(c)
+		styles_pane(c)
 	}
 	{
 		ui.column(c, 0, {width = ui.fill(), gap = gap})
@@ -248,6 +253,37 @@ settings_pane :: proc(c: ^ui.Context) {
 		ui.combo(c, ui.id(c, "combo"), "Last", width = ui.dip(90))
 		ui.toggle(c, ui.id(c, "toggle"), &on)
 	}
+}
+
+@(private = "file")
+styles_pane :: proc(c: ^ui.Context) {
+	pane(c, "Styles", ui.ICON_EDIT)
+	colors := &c.theme.colors
+	ui.text(c, "3:23 PM", {size = 40, weight = 300, line_height = 44, tabular = true}, colors.text_strong)
+	line(c, "styled")
+
+	outline := ui.button_style(c.theme, .Ghost)
+	outline.border, outline.ink, outline.radius = colors.accent, colors.accent_text, 2
+	ui.button(c, ui.id(c, "outline"), "Outline", style = outline)
+
+	tall := ui.button_style(c.theme, .Primary)
+	tall.height, tall.pad, tall.radius, tall.text = 36, 20, 12, c.theme.text[.Title]
+	ui.button(c, ui.id(c, "tall"), "Tall", style = tall)
+
+	square := ui.toggle_style(c.theme)
+	square.radius, square.thumb_radius, square.thumb_stretch, square.raised = 4, 2, 0, false
+	ui.toggle(c, ui.id(c, "square"), &state.square, "Square", style = square)
+
+	check := ui.toggle_style(c.theme)
+	check.width, check.height, check.radius, check.draw = 18, 18, 4, check_draw
+	ui.toggle(c, ui.id(c, "check"), &state.box, "Check box", style = check)
+}
+
+@(private = "file")
+check_draw :: proc(c: ^ui.Context, b: ^ui.Box, l: ^draw.List, look: ui.Toggle_Look) {
+	radius := look.style.radius * c.scale
+	draw.rect(l, b.rect, ui.color_mix(look.style.off, look.style.off_hover, look.hover), radius)
+	draw.rect(l, draw.rect_inset(b.rect, ui.px(c, 4)), ui.color_alpha(look.style.on, look.on), radius / 2)
 }
 
 @(private = "file")
