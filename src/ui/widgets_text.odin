@@ -198,12 +198,12 @@ Shape :: struct {
 	caret:   Rect,
 }
 
-text_field :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Key = nil) -> Field_Signal {
+text_field :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Id_Key = nil) -> Field_Signal {
 	id := key_id(c, id, pointer_id(c, e))
 	return field_build(c, id, e, style, .Line)
 }
 
-text_editor :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Key = nil) -> Field_Signal {
+text_editor :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Id_Key = nil) -> Field_Signal {
 	id := key_id(c, id, pointer_id(c, e))
 	return field_build(c, id, e, style, .Editor)
 }
@@ -213,7 +213,7 @@ search_field :: proc(
 	e: ^txt.Edit,
 	placeholder := "Search",
 	style := Field_Style{},
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> Field_Signal {
 	id := key_id(c, id, pointer_id(c, e))
 	style := style

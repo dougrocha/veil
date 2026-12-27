@@ -26,12 +26,29 @@ if ui.menu(c, ACTIONS, "Image actions") {
 }
 ```
 
-A call without the `if` doesn't compile. `if !ui.menu(...) do return` compiles, but it ends the menu before its items.
+A call without the `if` doesn't compile. Neither does `if show && ui.row(c)`, so put the block inside `if show { }`. `if !ui.menu(...) do return` compiles, but it ends the menu before its items.
 
 - `ui.parent_box(c)` is the box of the block you are in.
 - For a row that starts in one proc and ends in another, use `row_begin` or `column_begin`. They return the box. End it with `ui.pop(box)`.
 - `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
 - A row or column that keeps state, such as a scroll position, needs an ID. Example: `if ui.column(c, {flags = {.Scroll_Y}}, id = "list") { }`.
+
+To make your own block, start it with `block_push` and end it with `block_end` in a second proc with the same parameters:
+
+```odin
+@(deferred_in = card_end, require_results)
+card :: proc(c: ^ui.Context, title: string) -> bool {
+	ui.block_push(c, ui.stack_box(c, ui.id(c, title), .Column, {width = ui.fill(), gap = 8}))
+	ui.label(c, title)
+	return true
+}
+
+card_end :: proc(c: ^ui.Context, _: string) {
+	ui.block_end(c)
+}
+```
+
+Don't write `return ui.column(...)`. That column ends when `card` returns, before the contents.
 
 ## IDs
 
@@ -43,7 +60,7 @@ Veil uses the ID to find the same part again in the next frame. Most parts make 
 | `icon_button` | The tip |
 | `toggle`, `text_field`, `text_editor`, `search_field` | The pointer to the value |
 
-`combo`, `progress`, `image` and `scroll_area` have no title or pointer to make one from. Pass a name as the second argument: `ui.combo(c, "device", value)`.
+`combo`, `progress`, `image` and `scroll_area` have no title or pointer to make one from. Pass an ID as the second argument: `ui.combo(c, "device", value)`. Menus, dialogs, lists, grids and splits need an `Id`, such as one from `ui.id_root`.
 
 Give a part its own ID with `id`:
 
@@ -54,11 +71,11 @@ for device, i in devices do ui.button(c, "Remove", id = ui.id(c, "remove", i))
 
 You need this in three cases:
 
-- The title changes while the part is on screen. Without a fixed ID, the part loses its focus and animation.
+- The title changes while the part is on screen. Without a fixed ID, the part loses its focus and animation, and a click is lost if the title changes before the button is released.
 - Two parts in the same block have the same title.
-- The pointer is to a local variable, or into an array that grows.
+- The pointer is to a local variable, or into an array whose items move, because it grows or items are removed or sorted.
 
-An ID made from a title, a pointer or plain text only has to be unique in the nearest block that has an ID itself. An `Id` you pass, such as one from `ui.id_root`, has to be unique in the whole window. `ui.end` returns the number of clashes in `duplicate_ids`.
+An ID made from a title, a pointer or plain text only has to be unique in the nearest block that has an ID itself. An `Id` you pass, such as one from `ui.id_root`, has to be unique in the whole window. `ui.end` returns the number of parts whose ID was already taken in `duplicate_ids`.
 
 For a part that other code opens, such as a menu, make a fixed ID: `ACTIONS := ui.id_root("actions")`.
 
@@ -104,7 +121,7 @@ theme.buttons[.Primary] = primary
 theme.toggle = square
 ```
 
-A style you put in the theme keeps its colors when the theme's colors change. Make the style again after you change them or switch between light and dark.
+A style you put in the theme keeps its colors, sizes and font when the rest of the theme changes. To update it, make a new theme with `theme_make` and set the style again. `button_style` and `toggle_style` return the style you set, not the default, while one is set.
 
 ### `Button_Style`
 
