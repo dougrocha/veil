@@ -29,8 +29,8 @@ if ui.menu(c, ACTIONS, "Image actions") {
 Without the `if`, it doesn't compile. `if !ui.menu(...) do return` does compile, but ends the menu before its items.
 
 - `ui.parent_box(c)` is the box of the block you are in.
-- When braces don't fit, such as a row that starts in one proc and ends in another, use `row_begin` and `column_begin`, which return the box, and end it with `ui.pop(box)`. The others have a `_begin` and an `_end`.
-- A row or column that remembers something, such as its scroll position, needs an ID: `ui.column(c, {flags = {.Scroll_Y}}, id = ui.id(c, "list"))`.
+- When braces don't fit, such as a row that starts in one proc and ends in another, use `row_begin` and `column_begin`, which return the box, and end it with `ui.pop(box)`. `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
+- A row or column that remembers something, such as its scroll position, needs an ID: `if ui.column(c, {flags = {.Scroll_Y}}, id = ui.id(c, "list")) { }`.
 
 ## Sizes
 
