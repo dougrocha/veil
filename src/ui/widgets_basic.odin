@@ -690,8 +690,8 @@ badge_dot :: proc(c: ^Context, tone := Tone.Accent, ring := Color{}) -> ^Box {
 	return b
 }
 
-@(deferred_out = pop)
-settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := "", disabled := false) -> ^Box {
+@(deferred_in = settings_row_end, require_results)
+settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := "", disabled := false) -> bool {
 	colors := &c.theme.colors
 	b := stack_box(c, id, .Row, {width = fill(), height = fit(min = 44), gap = 14, pad = pad_xy(12, 7)})
 	b.disabled ||= disabled
@@ -699,10 +699,16 @@ settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := 
 	push(c, b)
 	dim := f32(DISABLED_OPACITY) if b.disabled else 1
 	if glyph != "" do glyph_box(c, glyph, 16, colors.text).opacity = dim
-	column(c, 0, {width = fill(), gap = 1})
-	words(c, title, .Body, colors.text, {trim = .Ellipsis}).opacity = dim
-	if detail != "" do words(c, detail, .Caption, colors.text_muted, {wrap = .Word}).opacity = dim
-	return b
+	if column(c, {width = fill(), gap = 1}) {
+		words(c, title, .Body, colors.text, {trim = .Ellipsis}).opacity = dim
+		if detail != "" do words(c, detail, .Caption, colors.text_muted, {wrap = .Word}).opacity = dim
+	}
+	return true
+}
+
+@(private = "file")
+settings_row_end :: proc(c: ^Context, _: Id, _: string, _: string, _: string, _: bool) {
+	pop(parent_box(c))
 }
 
 @(private = "file")

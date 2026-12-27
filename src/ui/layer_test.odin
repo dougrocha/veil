@@ -28,8 +28,8 @@ menu_style :: proc(anchor: Id) -> Overlay_Style {
 @(private = "file")
 menu_view :: proc(r: ^Rig) {
 	c := &r.c
-	{
-		page := column(c, id_root("page"), {flags = {.Context_Menu}, gap = 10, width = fill(), height = fill()})
+	if column(c, {flags = {.Context_Menu}, gap = 10, width = fill(), height = fill()}, id = id_root("page")) {
+		page := parent_box(c)
 		note(r, "page", signal(c, page))
 		tile(r, "first", 80, 30)
 		if tile(r, "opener", 80, 30).clicked do overlay_open(c, id_root("menu"))
@@ -207,8 +207,7 @@ field_keeps_its_focus_through_a_menu :: proc(t: ^testing.T) {
 @(private = "file")
 modal_view :: proc(r: ^Rig) {
 	c := &r.c
-	{
-		column(c, id_root("page"), {width = fill(), height = fill()})
+	if column(c, {width = fill(), height = fill()}, id = id_root("page")) {
 		tile(r, "under", 400, 300)
 	}
 	id := id_root("settings")

@@ -87,58 +87,61 @@ board_text :: proc(b: ^Bench) -> string {
 bench_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
-	column(c, id_root("page"), {width = fill(), height = fill(), pad = pad_all(20), gap = 10})
-	if b.early do bench_shortcuts(b)
-	if !b.gone {
-		holder := column(c)
-		holder.width = dip(b.box_width)
-		if b.kind == .Recorder {
-			s := key_recorder(c, FIELD, b.combo, b.recorder)
-			if combo, ok := s.recorded.?; ok do b.combo = combo
-			if s.cleared do b.combo = nil
-			b.started += int(s.started)
-			b.cancelled += int(s.cancelled)
-			b.reset += int(s.reset)
-			b.recording = s.recording
-			if s.rejected != .None do b.rejected[s.rejected] += 1
-		} else {
-			s: Field_Signal
-			switch b.kind {
-			case .Line:
-				s = text_field(c, FIELD, &b.edit, b.style)
-			case .Search:
-				s = search_field(c, FIELD, &b.edit, "Search images", b.style)
-			case .Editor:
-				s = text_editor(c, FIELD, &b.edit, b.style)
-			case .Rename:
-				rename := rename_field(c, FIELD, &b.edit, b.label, &b.editing, b.style)
-				s = rename.field
-				b.started += int(rename.started)
-				if rename.submitted {
-					strings.builder_reset(&b.name)
-					strings.write_string(&b.name, rename.name)
+	if column(c, {width = fill(), height = fill(), pad = pad_all(20), gap = 10}, id = id_root("page")) {
+		if b.early do bench_shortcuts(b)
+		if !b.gone {
+			if column(c) {
+				holder := parent_box(c)
+				holder.width = dip(b.box_width)
+				if b.kind == .Recorder {
+					s := key_recorder(c, FIELD, b.combo, b.recorder)
+					if combo, ok := s.recorded.?; ok do b.combo = combo
+					if s.cleared do b.combo = nil
+					b.started += int(s.started)
+					b.cancelled += int(s.cancelled)
+					b.reset += int(s.reset)
+					b.recording = s.recording
+					if s.rejected != .None do b.rejected[s.rejected] += 1
+				} else {
+					s: Field_Signal
+					switch b.kind {
+					case .Line:
+						s = text_field(c, FIELD, &b.edit, b.style)
+					case .Search:
+						s = search_field(c, FIELD, &b.edit, "Search images", b.style)
+					case .Editor:
+						s = text_editor(c, FIELD, &b.edit, b.style)
+					case .Rename:
+						rename := rename_field(c, FIELD, &b.edit, b.label, &b.editing, b.style)
+						s = rename.field
+						b.started += int(rename.started)
+						if rename.submitted {
+							strings.builder_reset(&b.name)
+							strings.write_string(&b.name, rename.name)
+						}
+					case .Recorder:
+					}
+					b.changed += int(s.changed)
+					b.submitted += int(s.submitted)
+					b.cancelled += int(s.cancelled)
+					b.cleared += int(s.cleared)
+					b.focused = s.focused
+					if at, asked := s.context_at.?; asked do b.asked_at = at
+					if b.menu && s.context_at != nil do overlay_open(c, id_root("menu"))
 				}
-			case .Recorder:
 			}
-			b.changed += int(s.changed)
-			b.submitted += int(s.submitted)
-			b.cancelled += int(s.cancelled)
-			b.cleared += int(s.cleared)
-			b.focused = s.focused
-			if at, asked := s.context_at.?; asked do b.asked_at = at
-			if b.menu && s.context_at != nil do overlay_open(c, id_root("menu"))
 		}
-	}
-	tile(r, "other", 60, 24)
-	if menu := overlay_begin(c, id_root("menu"), {dismiss = {.Escape, .Outside}}); menu != nil {
-		tile(r, "paste", 60, 24)
-		if r.sig["paste"].clicked {
-			field_perform(c, FIELD, .Paste)
-			overlay_close(c, id_root("menu"))
+		tile(r, "other", 60, 24)
+		if menu := overlay_begin(c, id_root("menu"), {dismiss = {.Escape, .Outside}}); menu != nil {
+			tile(r, "paste", 60, 24)
+			if r.sig["paste"].clicked {
+				field_perform(c, FIELD, .Paste)
+				overlay_close(c, id_root("menu"))
+			}
+			overlay_end(c)
 		}
-		overlay_end(c)
+		if !b.early do bench_shortcuts(b)
 	}
-	if !b.early do bench_shortcuts(b)
 }
 
 @(private = "file")
@@ -1070,9 +1073,10 @@ leaving_a_field_mid_composition_drops_the_ime_for_a_frame :: proc(t: ^testing.T)
 	defer {rig_destroy(&f.rig); txt.edit_destroy(&f.a); txt.edit_destroy(&f.b)}
 	rig_init(&f.rig, proc(r: ^Rig) {
 		f := (^Two_Fields)(r)
-		column(&r.c, 0, {width = fill(), height = fill(), gap = 10})
-		text_field(&r.c, id_root("a"), &f.a)
-		text_field(&r.c, id_root("b"), &f.b)
+		if column(&r.c, {width = fill(), height = fill(), gap = 10}) {
+			text_field(&r.c, id_root("a"), &f.a)
+			text_field(&r.c, id_root("b"), &f.b)
+		}
 	})
 	f.c.text = &sys
 	click(&f.rig, "a")

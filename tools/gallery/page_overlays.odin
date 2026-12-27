@@ -121,30 +121,31 @@ confirm_page :: proc(c: ^ui.Context) {
 }
 
 @(private = "file")
-page_surface :: proc(c: ^ui.Context, key: string, state: ^Page_State) -> ui.Signal {
-	area := ui.column(
+page_surface :: proc(c: ^ui.Context, key: string, state: ^Page_State) -> (s: ui.Signal) {
+	if ui.column(
 		c,
-		ui.id_root(key),
 		{flags = {.Context_Menu}, width = ui.fill(), height = ui.fill(), pad = ui.pad_all(16), gap = 12},
-	)
-	s := ui.signal(c, area)
-	{
-		ui.row(c, 0, {width = ui.fill(), gap = 8})
-		if opener(c, "overlays picker opener", "Library", PICKER) do ui.overlay_open(c, PICKER)
-		ui.spacer(c, ui.dip(196))
-		if opener(c, "overlays menu opener", "Actions", ACTIONS) {
-			ui.menu_open(c, ACTIONS, ui.anchor_box(ui.id_root("overlays menu opener"), gap = 6))
+		id = ui.id_root(key),
+	) {
+		area := ui.parent_box(c)
+		s = ui.signal(c, area)
+		if ui.row(c, {width = ui.fill(), gap = 8}) {
+			if opener(c, "overlays picker opener", "Library", PICKER) do ui.overlay_open(c, PICKER)
+			ui.spacer(c, ui.dip(196))
+			if opener(c, "overlays menu opener", "Actions", ACTIONS) {
+				ui.menu_open(c, ACTIONS, ui.anchor_box(ui.id_root("overlays menu opener"), gap = 6))
+			}
+			ui.spacer(c, ui.dip(100))
+			if opener(c, "overlays modal opener", "Settings", MODAL) do ui.overlay_open(c, MODAL)
+			if opener(c, "overlays remove opener", "Delete", REMOVE) do ui.overlay_open(c, REMOVE)
+			if opener(c, "overlays replace opener", "Scan again", REPLACE) do ui.overlay_open(c, REPLACE)
+			ui.spacer(c, ui.fill())
+			if opener(c, "overlays text opener", "Text", TEXT) do ui.overlay_open(c, TEXT)
 		}
-		ui.spacer(c, ui.dip(100))
-		if opener(c, "overlays modal opener", "Settings", MODAL) do ui.overlay_open(c, MODAL)
-		if opener(c, "overlays remove opener", "Delete", REMOVE) do ui.overlay_open(c, REMOVE)
-		if opener(c, "overlays replace opener", "Scan again", REPLACE) do ui.overlay_open(c, REPLACE)
-		ui.spacer(c, ui.fill())
-		if opener(c, "overlays text opener", "Text", TEXT) do ui.overlay_open(c, TEXT)
+		line(c, "Right-click anywhere for the same menu.", .Body, c.theme.colors.text_muted)
+		if state.last != "" do line(c, state.last, .Body, c.theme.colors.text)
 	}
-	line(c, "Right-click anywhere for the same menu.", .Body, c.theme.colors.text_muted)
-	if state.last != "" do line(c, state.last, .Body, c.theme.colors.text)
-	return s
+	return
 }
 
 @(private = "file")
@@ -196,98 +197,98 @@ library_picker :: proc(c: ^ui.Context, state: ^Page_State) {
 	PHONE := [?]Library{{"Camera roll", {combo = {.N6, {.Ctrl}}}}, {"A library with a name too long for its row", {}}}
 
 	anchor := ui.anchor_box(ui.id_root("overlays picker opener"), gap = 6)
-	if !ui.picker_begin(c, PICKER, anchor, &filter, "Filter or create...") do return
-	index := 0
-	list :: proc(c: ^ui.Context, state: ^Page_State, index: ^int, libraries: []Library) {
-		for library in libraries {
-			item := library.combo
-			item.checked = state.library == index^
-			if ui.picker_row(c, library.name, item) do state.library = index^
-			index^ += 1
+	if ui.picker(c, PICKER, anchor, &filter, "Filter or create...") {
+		index := 0
+		list :: proc(c: ^ui.Context, state: ^Page_State, index: ^int, libraries: []Library) {
+			for library in libraries {
+				item := library.combo
+				item.checked = state.library == index^
+				if ui.picker_row(c, library.name, item) do state.library = index^
+				index^ += 1
+			}
 		}
+		ui.picker_group(c, "This PC", GLYPH_DEVICE)
+		list(c, state, &index, LOCAL[:])
+		ui.picker_group(c, "Studio Mac", GLYPH_DEVICE)
+		list(c, state, &index, STUDIO[:])
+		ui.picker_group(c, "Phone", GLYPH_PHONE)
+		list(c, state, &index, PHONE[:])
+		ui.picker_footer(c)
+		if ui.picker_row(c, "New Library", {glyph = GLYPH_ADD, combo = {.N, {.Ctrl, .Shift}}}) do state.last = "New Library"
+		ui.menu_separator(c)
+		if ui.picker_row(c, "Settings...", {glyph = GLYPH_SETTINGS, combo = {.Comma, {.Ctrl}}}) do ui.overlay_open(c, MODAL)
 	}
-	ui.picker_group(c, "This PC", GLYPH_DEVICE)
-	list(c, state, &index, LOCAL[:])
-	ui.picker_group(c, "Studio Mac", GLYPH_DEVICE)
-	list(c, state, &index, STUDIO[:])
-	ui.picker_group(c, "Phone", GLYPH_PHONE)
-	list(c, state, &index, PHONE[:])
-	ui.picker_footer(c)
-	if ui.picker_row(c, "New Library", {glyph = GLYPH_ADD, combo = {.N, {.Ctrl, .Shift}}}) do state.last = "New Library"
-	ui.menu_separator(c)
-	if ui.picker_row(c, "Settings...", {glyph = GLYPH_SETTINGS, combo = {.Comma, {.Ctrl}}}) do ui.overlay_open(c, MODAL)
-	ui.picker_end(c)
 }
 
 @(private = "file")
 actions_menu :: proc(c: ^ui.Context, state: ^Page_State, first: bool) {
-	if !ui.menu_begin(c, ACTIONS, "Image actions") do return
-	if ui.menu_item(c, "Copy", {glyph = GLYPH_COPY, combo = {.C, {.Ctrl}}}) do state.last = "Copy"
-	ui.menu_separator(c)
-	if ui.menu_item(c, "Rename", {glyph = GLYPH_EDIT, combo = {.F2, {}}}) do state.last = "Rename"
-	if ui.menu_item(c, "Add Tag", {glyph = GLYPH_TAG, combo = {.T, {.Ctrl}}}) do state.last = "Add Tag"
-	if ui.menu_item(c, "Scan for Text", {glyph = GLYPH_SCAN, disabled = true}) do state.last = "Scan for Text"
-	if first do ui.overlay_open(c, ui.submenu_id(SEND))
-	if ui.submenu_begin(c, "Send to Device", {id = SEND, glyph = GLYPH_SEND}) {
-		ui.menu_group(c, "Online", GLYPH_DEVICE)
-		if ui.menu_item(c, "Studio Mac") do state.last = "Sent to Studio Mac"
-		if ui.menu_item(c, "Phone") do state.last = "Sent to Phone"
-		ui.menu_group(c, "Offline")
-		ui.menu_item(c, "Laptop", {disabled = true})
-		ui.submenu_end(c)
+	if ui.menu(c, ACTIONS, "Image actions") {
+		if ui.menu_item(c, "Copy", {glyph = GLYPH_COPY, combo = {.C, {.Ctrl}}}) do state.last = "Copy"
+		ui.menu_separator(c)
+		if ui.menu_item(c, "Rename", {glyph = GLYPH_EDIT, combo = {.F2, {}}}) do state.last = "Rename"
+		if ui.menu_item(c, "Add Tag", {glyph = GLYPH_TAG, combo = {.T, {.Ctrl}}}) do state.last = "Add Tag"
+		if ui.menu_item(c, "Scan for Text", {glyph = GLYPH_SCAN, disabled = true}) do state.last = "Scan for Text"
+		if first do ui.overlay_open(c, ui.submenu_id(SEND))
+		if ui.submenu(c, "Send to Device", {id = SEND, glyph = GLYPH_SEND}) {
+			ui.menu_group(c, "Online", GLYPH_DEVICE)
+			if ui.menu_item(c, "Studio Mac") do state.last = "Sent to Studio Mac"
+			if ui.menu_item(c, "Phone") do state.last = "Sent to Phone"
+			ui.menu_group(c, "Offline")
+			ui.menu_item(c, "Laptop", {disabled = true})
+		}
+		ui.menu_separator(c)
+		ui.menu_group(c, "View")
+		if ui.menu_item(c, "Show Captions", {checked = state.captions}) do state.captions = !state.captions
+		ui.menu_separator(c)
+		if ui.menu_item(c, "Delete...", {glyph = GLYPH_DELETE, combo = {.Delete, {}}, destructive = true}) {
+			ui.overlay_open(c, REMOVE)
+		}
 	}
-	ui.menu_separator(c)
-	ui.menu_group(c, "View")
-	if ui.menu_item(c, "Show Captions", {checked = state.captions}) do state.captions = !state.captions
-	ui.menu_separator(c)
-	if ui.menu_item(c, "Delete...", {glyph = GLYPH_DELETE, combo = {.Delete, {}}, destructive = true}) {
-		ui.overlay_open(c, REMOVE)
-	}
-	ui.menu_end(c)
 }
 
 @(private = "file")
 text_popover :: proc(c: ^ui.Context) {
 	anchor := ui.anchor_box(ui.id_root("overlays text opener"), .Below, .End, gap = 6)
-	if !ui.popover_begin(c, TEXT, anchor, "Text in this image", {width = ui.fill(max = 260), gap = 6}) do return
-	colors := &c.theme.colors
-	line(c, "Text in this image", .Strong, colors.text_strong)
-	line(
-		c,
-		"SHIP IT\nfriday 16:55, what could go wrong. The deploy went out and nobody looked at the graphs.",
-		.Body,
-		colors.text,
-		{wrap = .Word},
-		ui.fill(),
-	)
-	line(c, "Scanned on Studio Mac", .Caption, colors.text_muted)
-	ui.popover_end(c)
+	if ui.popover(c, TEXT, anchor, "Text in this image", {width = ui.fill(max = 260), gap = 6}) {
+		colors := &c.theme.colors
+		line(c, "Text in this image", .Strong, colors.text_strong)
+		line(
+			c,
+			"SHIP IT\nfriday 16:55, what could go wrong. The deploy went out and nobody looked at the graphs.",
+			.Body,
+			colors.text,
+			{wrap = .Word},
+			ui.fill(),
+		)
+		line(c, "Scanned on Studio Mac", .Caption, colors.text_muted)
+	}
 }
 
 @(private = "file")
 settings_modal :: proc(c: ^ui.Context, state: ^Page_State) {
-	if !ui.modal_begin(c, MODAL, "Settings", {width = ui.fill(max = 560)}) do return
-	colors := &c.theme.colors
-	ROWS := [?][2]string {
-		{"Library folder", "C:\\Users\\kura\\Pictures"},
-		{"Theme", "Auto"},
-		{"Show tray icon", "On"},
-		{"Restore window position", "On"},
-	}
-	for entry, i in ROWS {
-		if i > 0 {
-			rule := ui.box(c)
-			rule.width, rule.height = ui.fill(), ui.hairline(c)
-			rule.paint.fill = colors.divider
+	if ui.modal(c, MODAL, "Settings", {width = ui.fill(max = 560)}) {
+		colors := &c.theme.colors
+		ROWS := [?][2]string {
+			{"Library folder", "C:\\Users\\kura\\Pictures"},
+			{"Theme", "Auto"},
+			{"Show tray icon", "On"},
+			{"Restore window position", "On"},
 		}
-		ui.row(c, 0, {width = ui.fill(), height = ui.dip(40)})
-		line(c, entry[0], .Body, colors.text, {trim = .Ellipsis}, ui.fill())
-		line(c, entry[1], .Body, colors.text_muted)
+		for entry, i in ROWS {
+			if i > 0 {
+				rule := ui.box(c)
+				rule.width, rule.height = ui.fill(), ui.hairline(c)
+				rule.paint.fill = colors.divider
+			}
+			if ui.row(c, {width = ui.fill(), height = ui.dip(40)}) {
+				line(c, entry[0], .Body, colors.text, {trim = .Ellipsis}, ui.fill())
+				line(c, entry[1], .Body, colors.text_muted)
+			}
+		}
+		ui.modal_footer(c)
+		if opener(c, "overlays erase", "Delete library", REMOVE) do ui.overlay_open(c, REMOVE)
+		if opener(c, "overlays done", "Done", 0) do ui.overlay_close(c, MODAL)
 	}
-	ui.modal_footer(c)
-	if opener(c, "overlays erase", "Delete library", REMOVE) do ui.overlay_open(c, REMOVE)
-	if opener(c, "overlays done", "Done", 0) do ui.overlay_close(c, MODAL)
-	ui.modal_end(c)
 }
 
 @(private = "file")

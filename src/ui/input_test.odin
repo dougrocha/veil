@@ -9,18 +9,19 @@ import "../input"
 
 @(private = "file")
 buttons_view :: proc(r: ^Rig) {
-	row(&r.c, id_root("row"), {gap = 10, pad = pad_all(10), align = .Start})
-	tile(r, "a", 60, 30)
-	{
-		c := &r.c
-		off := box(c, id_root("off"), {.Clickable, .Focusable})
-		off.width, off.height = dip(60), dip(30)
-		off.disabled = true
-		note(r, "off", signal(c, off))
+	if row(&r.c, {gap = 10, pad = pad_all(10), align = .Start}, id = id_root("row")) {
+		tile(r, "a", 60, 30)
+		{
+			c := &r.c
+			off := box(c, id_root("off"), {.Clickable, .Focusable})
+			off.width, off.height = dip(60), dip(30)
+			off.disabled = true
+			note(r, "off", signal(c, off))
+		}
+		tile(r, "b", 60, 30)
+		tile(r, "skip", 60, 30, {.Clickable, .Focusable, .No_Tab})
+		tile(r, "keep", 60, 30, {.Clickable, .Focusable, .Keep_Focus})
 	}
-	tile(r, "b", 60, 30)
-	tile(r, "skip", 60, 30, {.Clickable, .Focusable, .No_Tab})
-	tile(r, "keep", 60, 30, {.Clickable, .Focusable, .Keep_Focus})
 }
 
 @(test)
@@ -90,11 +91,13 @@ nested_boxes_share_hover_not_clicks :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
 		c := &r.c
-		outer := row(c, id_root("outer"), {flags = {.Clickable, .Context_Menu}, justify = .End})
-		outer.width, outer.height = dip(200), dip(40)
-		s := signal(c, outer)
-		note(r, "outer", s)
-		tile(r, "inner", 30, 30)
+		if row(c, {flags = {.Clickable, .Context_Menu}, justify = .End}, id = id_root("outer")) {
+			outer := parent_box(c)
+			outer.width, outer.height = dip(200), dip(40)
+			s := signal(c, outer)
+			note(r, "outer", s)
+			tile(r, "inner", 30, 30)
+		}
 	})
 	inner := middle(&r, "inner")
 	frame(&r, move_to(inner))
@@ -165,35 +168,36 @@ keyboard_activation :: proc(t: ^testing.T) {
 @(private = "file")
 fields_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, id_root("page"), {gap = 10})
-	tile(r, "button", 60, 30)
-	for name in ([?]string{"search", "rename"}) {
-		b := box(c, id_root(name), {.Focusable, .Text_Input})
-		b.width, b.height = dip(200), dip(28)
-		b.cursor = .IBeam
-		s := signal(c, b)
-		note(r, name, s)
-		it := inputs(c, b)
-		for item in input_next(&it) {
-			#partial switch e in item.event {
-			case input.Text_Event:
-				if name == "search" do strings.write_string(&r.texts, e.text)
-				else do strings.write_string(&r.texts, strings.to_upper(e.text, context.temp_allocator))
-				item.used = true
-				caret_reset(c)
+	if column(c, {gap = 10}, id = id_root("page")) {
+		tile(r, "button", 60, 30)
+		for name in ([?]string{"search", "rename"}) {
+			b := box(c, id_root(name), {.Focusable, .Text_Input})
+			b.width, b.height = dip(200), dip(28)
+			b.cursor = .IBeam
+			s := signal(c, b)
+			note(r, name, s)
+			it := inputs(c, b)
+			for item in input_next(&it) {
+				#partial switch e in item.event {
+				case input.Text_Event:
+					if name == "search" do strings.write_string(&r.texts, e.text)
+					else do strings.write_string(&r.texts, strings.to_upper(e.text, context.temp_allocator))
+					item.used = true
+					caret_reset(c)
+				}
+			}
+			if s.focused {
+				text_input(c, b, {f32(6 * strings.builder_len(r.texts)), 4, 1, 20})
+				r.flags["caret"] = caret_visible(c)
 			}
 		}
-		if s.focused {
-			text_input(c, b, {f32(6 * strings.builder_len(r.texts)), 4, 1, 20})
-			r.flags["caret"] = caret_visible(c)
+		if shortcut(c, {key = .Slash}) {
+			focus(c, id_root("search"))
+			r.flags["slash"] = true
 		}
+		if shortcut(c, {.K, {.Ctrl}}) do r.flags["ctrl_k"] = true
+		if shortcut(c, {key = .Delete}) do r.flags["delete"] = true
 	}
-	if shortcut(c, {key = .Slash}) {
-		focus(c, id_root("search"))
-		r.flags["slash"] = true
-	}
-	if shortcut(c, {.K, {.Ctrl}}) do r.flags["ctrl_k"] = true
-	if shortcut(c, {key = .Delete}) do r.flags["delete"] = true
 }
 
 @(test)
@@ -258,20 +262,21 @@ caret_blinks_by_waking :: proc(t: ^testing.T) {
 splitter_view :: proc(r: ^Rig) {
 	c := &r.c
 	if r.width == 0 do r.width = 100
-	row(c, id_root("split"), {width = fill(), height = fill()})
-	left := box(c, id_root("left"))
-	left.width, left.height = dip(r.width), fill()
-	bar := box(c, id_root("bar"), {.Clickable})
-	bar.width, bar.height = dip(6), fill()
-	bar.cursor = .Resize_EW
-	s := signal(c, bar)
-	note(r, "bar", s)
-	if s.dragging {
-		r.width += to_dip(c, s.drag_delta.x)
-		left.width = dip(r.width)
+	if row(c, {width = fill(), height = fill()}, id = id_root("split")) {
+		left := box(c, id_root("left"))
+		left.width, left.height = dip(r.width), fill()
+		bar := box(c, id_root("bar"), {.Clickable})
+		bar.width, bar.height = dip(6), fill()
+		bar.cursor = .Resize_EW
+		s := signal(c, bar)
+		note(r, "bar", s)
+		if s.dragging {
+			r.width += to_dip(c, s.drag_delta.x)
+			left.width = dip(r.width)
+		}
+		tile(r, "file", 80, 40, {.Clickable, .Drag_Source})
+		tile(r, "well", 80, 40, {.Drop_Target})
 	}
-	tile(r, "file", 80, 40, {.Clickable, .Drag_Source})
-	tile(r, "well", 80, 40, {.Drop_Target})
 }
 
 @(test)
@@ -336,21 +341,21 @@ drag_source_and_drop_target :: proc(t: ^testing.T) {
 @(private = "file")
 scrolls_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, id_root("outer"), {flags = {.Scroll_Y}, width = dip(200), height = dip(200)})
-	{
-		column(c, id_root("inner"), {flags = {.Scroll_Y}, width = fill(), height = dip(100)})
-		for i in 0 ..< 10 {
-			b := box(c, id_root("line", i), {.Clickable, .Focusable})
-			b.width, b.height = fill(), dip(40)
-			b.ring = .Inside
-			signal(c, b)
+	if column(c, {flags = {.Scroll_Y}, width = dip(200), height = dip(200)}, id = id_root("outer")) {
+		if column(c, {flags = {.Scroll_Y}, width = fill(), height = dip(100)}, id = id_root("inner")) {
+			for i in 0 ..< 10 {
+				b := box(c, id_root("line", i), {.Clickable, .Focusable})
+				b.width, b.height = fill(), dip(40)
+				b.ring = .Inside
+				signal(c, b)
+			}
 		}
+		zoom := box(c, id_root("zoom"), {.Wheel})
+		zoom.width, zoom.height = fill(), dip(50)
+		note(r, "zoom", signal(c, zoom))
+		filler := box(c, id_root("filler"))
+		filler.width, filler.height = fill(), dip(500)
 	}
-	zoom := box(c, id_root("zoom"), {.Wheel})
-	zoom.width, zoom.height = fill(), dip(50)
-	note(r, "zoom", signal(c, zoom))
-	filler := box(c, id_root("filler"))
-	filler.width, filler.height = fill(), dip(500)
 }
 
 @(private = "file")
@@ -414,14 +419,15 @@ tooltips_wait_then_stay_warm :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
 		c := &r.c
-		row(c, id_root("row"), {gap = 10})
-		for name in ([?]string{"a", "b"}) {
-			s := tile(r, name, 40, 30)
-			r.flags[name] = tooltip_due(c, s.box)
-			if r.flags[name] {
-				float(c, id_child(s.box.id, "tip"), {layer = .Tooltip, inert = true, anchor = anchor_box(s.box.id)})
-				tip := box(c)
-				tip.width, tip.height = dip(60), dip(20)
+		if row(c, {gap = 10}, id = id_root("row")) {
+			for name in ([?]string{"a", "b"}) {
+				s := tile(r, name, 40, 30)
+				r.flags[name] = tooltip_due(c, s.box)
+				if r.flags[name] {
+					float(c, id_child(s.box.id, "tip"), {layer = .Tooltip, inert = true, anchor = anchor_box(s.box.id)})
+					tip := box(c)
+					tip.width, tip.height = dip(60), dip(20)
+				}
 			}
 		}
 	})
@@ -454,8 +460,8 @@ context_menu_key_and_tree :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
 		c := &r.c
-		{
-			list := column(c, id_root("list"), {flags = {.Focusable, .Context_Menu}})
+		if column(c, {flags = {.Focusable, .Context_Menu}}, id = id_root("list")) {
+			list := parent_box(c)
 			list.width, list.height = dip(100), dip(40)
 			box_describe(list, .List, "Images")
 			note(r, "list", signal(c, list))
@@ -464,14 +470,17 @@ context_menu_key_and_tree :: proc(t: ^testing.T) {
 			s.box.marks = {.Selected}
 			s.box.value = "2 tags"
 			if box_key(c, list, {key = .Down}) do r.count += 1
-			column(c, 0, {flags = {.Clip}, height = dip(0)})
-			tile(r, "far", 10, 10)
+			if column(c, {flags = {.Clip}, height = dip(0)}) {
+				tile(r, "far", 10, 10)
+			}
 		}
-		bar := row(c, id_root("bar"), {width = fill(), height = dip(20)})
-		bar.region = .Caption
-		tile(r, "menu", 20, 20)
-		s := tile(r, "close", 40, 20)
-		s.box.region = .Close
+		if row(c, {width = fill(), height = dip(20)}, id = id_root("bar")) {
+			bar := parent_box(c)
+			bar.region = .Caption
+			tile(r, "menu", 20, 20)
+			s := tile(r, "close", 40, 20)
+			s.box.region = .Close
+		}
 	})
 	click(&r, "cat.gif")
 	testing.expect_value(t, r.c.focus, id_root("list"))
@@ -516,8 +525,7 @@ only_boxes_that_overlap_a_caption_are_cut_out_of_it :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		{
-			column(&r.c, 0, {flags = {.Clip}, width = dip(100), height = dip(40)})
+		if column(&r.c, {flags = {.Clip}, width = dip(100), height = dip(40)}) {
 			bar := box(&r.c, id_root("clipped bar"))
 			bar.width, bar.height, bar.region = dip(300), dip(40), .Caption
 			within(&r.c, bar)
@@ -550,14 +558,15 @@ state_lives_with_its_box :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
 		c := &r.c
-		column(c, id_root("page"))
-		if r.flags["hide"] do return
-		tile(r, "a", 10, 10)
-		tile(r, "a", 10, 10)
-		n := data(c, id_root("a"), int)
-		n^ += 1
-		r.count = n^
-		r.width = anim(c, id_root("a"), 1 if r.flags["on"] else 0)
+		if column(c, id = id_root("page")) {
+			if r.flags["hide"] do return
+			tile(r, "a", 10, 10)
+			tile(r, "a", 10, 10)
+			n := data(c, id_root("a"), int)
+			n^ += 1
+			r.count = n^
+			r.width = anim(c, id_root("a"), 1 if r.flags["on"] else 0)
+		}
 	})
 	testing.expect_value(t, r.out.duplicate_ids, 1)
 	frame(&r)
