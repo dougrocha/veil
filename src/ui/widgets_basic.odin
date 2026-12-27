@@ -200,7 +200,7 @@ button :: proc(
 	style: Maybe(Button_Style) = nil,
 	id: Key = nil,
 ) -> Signal {
-	id := key_id(c, id, title if title != "" else glyph)
+	id := key_id(c, id, title)
 	look := style.? or_else button_style(c.theme, kind)
 	stack := Stack_Style {
 		flags   = {.Clickable, .Focusable},

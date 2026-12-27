@@ -9,7 +9,7 @@ import "../input"
 SAVE := id_root("save")
 
 @(private = "file")
-OFF := id_root("off")
+OFF := id_child(id_root("buttons"), "Off")
 
 @(private = "file")
 LAST := id_root("last")
@@ -48,9 +48,9 @@ wants_frames :: proc(out: Frame_Out) -> bool {
 @(private = "file")
 buttons_view :: proc(r: ^Rig) {
 	c := &r.c
-	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
+	if row(c, {gap = 10, pad = pad_all(10), align = .Start}, id = id_root("buttons")) {
 		note(r, "save", button(c, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"], id = SAVE))
-		note(r, "off", button(c, "Off", disabled = true, id = OFF))
+		note(r, "off", button(c, "Off", disabled = true))
 		note(r, "last", icon_button(c, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}, id = LAST))
 	}
 }

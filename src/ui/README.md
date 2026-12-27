@@ -57,7 +57,7 @@ This is needed when
 - two parts in the same block have the same title.
 - the pointer is to a local variable, or into an array that grows.
 
-An ID only has to be unique in its block, if that block has an ID too. `duplicate_ids` in what `ui.end` returns counts the clashes. For a part you refer to from elsewhere, such as a menu, use a fixed one: `ACTIONS := ui.id_root("actions")`.
+An ID made from a title, a pointer or plain text only has to be unique in the nearest block that has an ID itself. An `Id` you pass, such as one from `ui.id_root`, has to be unique in the whole window. `duplicate_ids` in what `ui.end` returns counts the clashes. For a part you refer to from elsewhere, such as a menu, use a fixed one: `ACTIONS := ui.id_root("actions")`.
 
 ## Sizes
 
