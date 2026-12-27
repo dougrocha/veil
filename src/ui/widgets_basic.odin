@@ -198,10 +198,11 @@ button :: proc(
 	busy := false,
 	width := Size{},
 	style: Maybe(Button_Style) = nil,
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> Signal {
 	id := key_id(c, id, title)
 	look := style.? or_else button_style(c.theme, kind)
+	assert(look.height > 0, "ui: this Button_Style has no height. Start from button_style")
 	stack := Stack_Style {
 		flags   = {.Clickable, .Focusable},
 		width   = width,
@@ -252,7 +253,7 @@ icon_button :: proc(
 	dim := false,
 	disabled := false,
 	glyph_size: f32 = BUTTON_GLYPH,
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> Signal {
 	id := key_id(c, id, tip)
 	colors := &c.theme.colors
@@ -275,13 +276,14 @@ toggle :: proc(
 	name := "",
 	disabled := false,
 	style: Maybe(Toggle_Style) = nil,
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> (
 	changed: bool,
 ) {
 	id := key_id(c, id, pointer_id(c, on))
 	look := frame_new(c, Toggle_Look)
 	look.style = style.? or_else toggle_style(c.theme)
+	assert(look.style.width > 0 && look.style.height > 0, "ui: this Toggle_Style has no size. Start from toggle_style")
 	b := box(c, id, {.Clickable, .Focusable})
 	b.disabled ||= disabled
 	b.width, b.height = dip(look.style.width), dip(look.style.height)
@@ -306,7 +308,7 @@ combo_menu :: proc(id: Id) -> Id {
 
 combo :: proc(
 	c: ^Context,
-	id: Key,
+	id: Id_Key,
 	value: string,
 	name := "",
 	glyph := "",
@@ -358,7 +360,7 @@ pill :: proc(
 	icon_only := false,
 	removable := false,
 	disabled := false,
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> (
 	out: Pill_Signal,
 ) {
@@ -428,7 +430,7 @@ tab_pill :: proc(
 	action := Tab_Action.None,
 	unread := false,
 	width := Size{kind = .Fit, min = 96, max = 240},
-	id: Key = nil,
+	id: Id_Key = nil,
 ) -> (
 	out: Tab_Signal,
 ) {
@@ -532,7 +534,7 @@ spinner :: proc(c: ^Context, size: f32 = 16, tone := Tone.Muted) -> ^Box {
 	return b
 }
 
-progress :: proc(c: ^Context, id: Key, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
+progress :: proc(c: ^Context, id: Id_Key, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
 	id := key_id(c, id)
 	colors := &c.theme.colors
 	b := box(c, id)
@@ -560,7 +562,7 @@ progress :: proc(c: ^Context, id: Key, value: Maybe(f32), name := "", width := S
 
 image :: proc(
 	c: ^Context,
-	id: Key,
+	id: Id_Key,
 	texture: draw.Texture,
 	ready: bool,
 	width, height: Size,
@@ -699,13 +701,13 @@ badge_dot :: proc(c: ^Context, tone := Tone.Accent, ring := Color{}) -> ^Box {
 }
 
 @(deferred_in = settings_row_end, require_results)
-settings_row :: proc(c: ^Context, title: string, detail := "", glyph := "", disabled := false, id: Key = nil) -> bool {
+settings_row :: proc(c: ^Context, title: string, detail := "", glyph := "", disabled := false, id: Id_Key = nil) -> bool {
 	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	b := stack_box(c, id, .Row, {width = fill(), height = fit(min = 44), gap = 14, pad = pad_xy(12, 7)})
 	b.disabled ||= disabled
 	box_describe(b, .Group, title, detail)
-	push(c, b)
+	block_push(c, b)
 	dim := f32(DISABLED_OPACITY) if b.disabled else 1
 	if glyph != "" do glyph_box(c, glyph, 16, colors.text).opacity = dim
 	if column(c, {width = fill(), gap = 1}) {
@@ -716,8 +718,8 @@ settings_row :: proc(c: ^Context, title: string, detail := "", glyph := "", disa
 }
 
 @(private = "file")
-settings_row_end :: proc(c: ^Context, _: string, _: string, _: string, _: bool, _: Key) {
-	pop(parent_box(c))
+settings_row_end :: proc(c: ^Context, _: string, _: string, _: string, _: bool, _: Id_Key) {
+	block_end(c)
 }
 
 @(private = "file")

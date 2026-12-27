@@ -390,12 +390,36 @@ own_style_beats_the_theme_and_keeps_the_behavior :: proc(t: ^testing.T) {
 	defer rig_destroy(&r)
 	rig_init(&r, styles_view)
 	testing.expect_value(t, r.c.live[LAST].paint.fill, r.theme.colors.accent)
-	r.theme.buttons[.Primary] = Button_Style {
-		fill = {4, 5, 6, 255},
-	}
+	look := button_style(&r.theme, .Primary)
+	look.fill = {4, 5, 6, 255}
+	r.theme.buttons[.Primary] = look
 	frame(&r)
 	testing.expect_value(t, r.c.live[LAST].paint.fill, Color{4, 5, 6, 255})
 	testing.expect_value(t, r.c.live[SAVE].paint.fill, Color{1, 2, 3, 255})
 	click_id(&r, OFF)
 	testing.expect(t, r.flags["on"])
+}
+
+@(private = "file")
+own_ids_view :: proc(r: ^Rig) {
+	c := &r.c
+	if column(c, {gap = 10, align = .Start}, id = "own ids") {
+		if button(c, "Save", id = Id(0)).clicked do r.clicks["save"] += 1
+		toggle(c, &r.flags["first"])
+		toggle(c, &r.flags["second"], id = Id(0))
+	}
+}
+
+@(test)
+parts_without_an_id_work_and_stay_apart :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	r.flags["first"], r.flags["second"] = false, false
+	rig_init(&r, own_ids_view)
+	testing.expect_value(t, r.out.duplicate_ids, 0)
+	block := id_root("own ids")
+	click_id(&r, id_child(block, "Save"))
+	testing.expect_value(t, r.clicks["save"], 1)
+	click_id(&r, id_child(block, "", int(uintptr(&r.flags["second"]))))
+	testing.expect(t, !r.flags["first"] && r.flags["second"])
 }

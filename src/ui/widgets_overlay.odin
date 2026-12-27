@@ -192,7 +192,7 @@ menu_end :: proc(c: ^Context) {
 		focus(c, m.entries[0].id, true)
 		m.focus_first = false
 	}
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -340,7 +340,7 @@ picker_begin :: proc(
 	)
 	if filter.changed || filter.cleared do p.active = 0
 	spacer(c, dip(4))
-	push(c, scroll_column(c, id_child(id, "rows"), outside = c.theme.metrics.popup_pad))
+	block_push(c, scroll_column(c, id_child(id, "rows"), outside = c.theme.metrics.popup_pad))
 	return true
 }
 
@@ -378,9 +378,9 @@ picker_row :: proc(c: ^Context, title: string, item := Menu_Item{}) -> bool {
 picker_footer :: proc(c: ^Context) {
 	p := data(c, parent_box(c).owner, Picker)
 	picker_note_empty(c, p)
-	pop(parent_box(c))
+	block_end(c)
 	p.footer = true
-	push(c, stack_box(c, 0, .Column, {width = fill()}))
+	block_push(c, stack_box(c, 0, .Column, {width = fill()}))
 	menu_separator(c)
 }
 
@@ -396,7 +396,7 @@ picker_end :: proc(c: ^Context) {
 		}
 	}
 	for key in p.keys do picker_key(c, p, key)
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -427,7 +427,7 @@ popover_begin :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := 
 }
 
 popover_end :: proc(c: ^Context) {
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -458,12 +458,12 @@ modal_begin :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) 
 }
 
 modal_footer :: proc(c: ^Context) {
-	pop(parent_box(c))
-	push(c, stack_box(c, 0, .Row, {width = fill(), gap = 8, pad = {16, 0, 16, 16}, justify = .End}))
+	block_end(c)
+	block_push(c, stack_box(c, 0, .Row, {width = fill(), gap = 8, pad = {16, 0, 16, 16}, justify = .End}))
 }
 
 modal_end :: proc(c: ^Context) {
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -669,7 +669,7 @@ menu_layer :: proc(c: ^Context, id, parent: Id, anchor: Anchor, name: string, wi
 		c.focus_ring = true
 		overlay_close(c, id)
 	}
-	push(c, scroll_column(c, id_child(id, "items"), outside = c.theme.metrics.popup_pad))
+	block_push(c, scroll_column(c, id_child(id, "items"), outside = c.theme.metrics.popup_pad))
 	return true
 }
 
@@ -846,12 +846,12 @@ popup_body :: proc(c: ^Context, id: Id, style: Popup_Style, pad: Edges) {
 	}
 	body := id_child(id, "body")
 	if style.height.kind == .Fit {
-		push(c, scroll_column(c, body, s))
+		block_push(c, scroll_column(c, body, s))
 		return
 	}
 	s.flags = {.Clip}
 	s.width, s.height = fill(), fill()
-	push(c, stack_box(c, body, .Column, s))
+	block_push(c, stack_box(c, body, .Column, s))
 }
 
 @(private = "file")

@@ -560,15 +560,14 @@ state_lives_with_its_box :: proc(t: ^testing.T) {
 		c := &r.c
 		if column(c, id = id_root("page")) {
 			if r.flags["hide"] do return
-			tile(r, "a", 10, 10)
-			tile(r, "a", 10, 10)
+			for _ in 0 ..< 3 do tile(r, "a", 10, 10)
 			n := data(c, id_root("a"), int)
 			n^ += 1
 			r.count = n^
 			r.width = anim(c, id_root("a"), 1 if r.flags["on"] else 0)
 		}
 	})
-	testing.expect_value(t, r.out.duplicate_ids, 1)
+	testing.expect_value(t, r.out.duplicate_ids, 2)
 	frame(&r)
 	testing.expect_value(t, r.count, 2)
 	testing.expect_value(t, r.width, 0)

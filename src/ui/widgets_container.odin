@@ -95,17 +95,19 @@ Thumb :: struct {
 }
 
 @(deferred_in = scroll_area_done, require_results)
-scroll_area :: proc(c: ^Context, id: Key, s: Scroll_Style = {}) -> bool {
-	scroll_area_begin(c, id, s)
+scroll_area :: proc(c: ^Context, id: Id_Key, s: Scroll_Style = {}) -> bool {
+	scroll_area_begin(c, id, s).block = true
 	return true
 }
 
 @(private = "file")
-scroll_area_done :: proc(c: ^Context, _: Key, _: Scroll_Style) {
-	scroll_area_end(parent_box(c))
+scroll_area_done :: proc(c: ^Context, _: Id_Key, _: Scroll_Style) {
+	region := parent_box(c)
+	assert(region.block, UNPOPPED)
+	scroll_area_end(region)
 }
 
-scroll_area_begin :: proc(c: ^Context, id: Key, s: Scroll_Style = {}) -> ^Box {
+scroll_area_begin :: proc(c: ^Context, id: Id_Key, s: Scroll_Style = {}) -> ^Box {
 	id := key_id(c, id)
 	frame := box(c, id_child(id, "scroll frame"))
 	frame.width, frame.height = s.width, s.height
@@ -876,19 +878,19 @@ split_first :: proc(s: ^Split) -> bool {
 	b := split_pane(s, "first")
 	if s.axis == .Row do b.width = dip(to_dip(s.ctx, s.size))
 	else do b.height = dip(to_dip(s.ctx, s.size))
-	push(s.ctx, b)
+	block_push(s.ctx, b)
 	return true
 }
 
 @(deferred_in = split_pane_end, require_results)
 split_second :: proc(s: ^Split) -> bool {
-	push(s.ctx, split_pane(s, "second"))
+	block_push(s.ctx, split_pane(s, "second"))
 	return true
 }
 
 @(private = "file")
 split_pane_end :: proc(s: ^Split) {
-	pop(parent_box(s.ctx))
+	block_end(s.ctx)
 }
 
 split_end :: proc(s: ^Split) -> Split_Result {
