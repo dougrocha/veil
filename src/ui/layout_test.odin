@@ -274,26 +274,22 @@ popups_flip_and_shrink :: proc(t: ^testing.T) {
 	rig_init(&r, proc(r: ^Rig) {
 		if column(&r.c, {width = fill(), height = fill(), pad = {10, 200, 10, 0}}, id = id_root("page")) {
 			block(r, "opener", dip(120), dip(30))
-			{
-				float(
+			if float(
 					&r.c,
 					id_root("menu"),
 					{anchor = anchor_box(id_root("opener"), match_width = true), layer = .Popup},
-				)
+				) {
 				block(r, "items", dip(80), dip(90))
 			}
-			{
-				float(&r.c, id_root("long"), {anchor = anchor_box(id_root("opener"), .Below, .End), layer = .Popup})
+			if float(&r.c, id_root("long"), {anchor = anchor_box(id_root("opener"), .Below, .End), layer = .Popup}) {
 				if column(&r.c, {flags = {.Scroll_Y}}, id = id_root("scroller")) {
 					block(r, "tall", dip(60), dip(900))
 				}
 			}
-			{
-				float(&r.c, id_root("corner"), {anchor = anchor_point({395, 40}), layer = .Popup})
+			if float(&r.c, id_root("corner"), {anchor = anchor_point({395, 40}), layer = .Popup}) {
 				block(r, "wide", dip(100), dip(20))
 			}
-			{
-				float(&r.c, id_root("dialog"), {anchor = anchor_window(), layer = .Popup})
+			if float(&r.c, id_root("dialog"), {anchor = anchor_window(), layer = .Popup}) {
 				block(r, "body", dip(200), dip(100))
 			}
 		}

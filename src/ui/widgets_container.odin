@@ -373,6 +373,7 @@ List :: struct {
 	width:       f32,
 	content:     f32,
 	state:       ^List_State,
+	item:        List_Item,
 	result:      List_Result,
 }
 
@@ -462,14 +463,16 @@ grid_begin :: proc(c: ^Context, id: Id, name: string, items: Items, style: Grid_
 	return l
 }
 
-@(deferred_out = item_end)
-list_row :: proc(l: ^List, index: int) -> List_Item {
-	return item_begin(l, index)
+@(deferred_in = item_end, require_results)
+list_row :: proc(l: ^List, index: int) -> bool {
+	l.item = item_begin(l, index)
+	return true
 }
 
-@(deferred_out = item_end)
-grid_cell :: proc(l: ^List, index: int) -> List_Item {
-	return item_begin(l, index)
+@(deferred_in = item_end, require_results)
+grid_cell :: proc(l: ^List, index: int) -> bool {
+	l.item = item_begin(l, index)
+	return true
 }
 
 list_end :: proc(l: ^List) -> List_Result {
@@ -705,13 +708,13 @@ item_begin :: proc(l: ^List, index: int) -> (item: List_Item) {
 	if item.double_clicked do l.result.activate = index
 	if item.drag_started do l.result.drag = index
 	if at, asked := item.context_at.?; asked do l.result.context_menu = List_Context{index, at}
-	push(c, b)
+	block_push(c, b)
 	return
 }
 
 @(private = "file")
-item_end :: proc(item: List_Item) {
-	pop(item.box)
+item_end :: proc(l: ^List, _: int) {
+	block_end(l.ctx)
 }
 
 @(private = "file")

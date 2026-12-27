@@ -164,9 +164,15 @@ float_end :: proc(c: ^Context) {
 	pop(parent_box(c))
 }
 
-@(deferred_out = pop)
-float :: proc(c: ^Context, id: Id, s: Float_Style) -> ^Box {
-	return float_begin(c, id, s)
+@(deferred_in = float_done, require_results)
+float :: proc(c: ^Context, id: Id, s: Float_Style) -> bool {
+	float_begin(c, id, s).block = true
+	return true
+}
+
+@(private = "file")
+float_done :: proc(c: ^Context, _: Id, _: Float_Style) {
+	block_end(c)
 }
 
 overlay_open :: proc(c: ^Context, id: Id) {

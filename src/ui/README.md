@@ -17,7 +17,7 @@ Put the contents of a part in the braces of its `if`. The part ends at the closi
 
 | Block | When its contents run |
 | --- | --- |
-| `row`, `column`, `scroll_area`, `settings_row`, `split_first`, `split_second` | Always |
+| `row`, `column`, `scroll_area`, `settings_row`, `split_first`, `split_second`, `float`, `within`, `list_row`, `grid_cell` | Always |
 | `menu`, `submenu`, `picker`, `popover`, `modal` | Only while it is open |
 
 ```odin
@@ -29,8 +29,10 @@ if ui.menu(c, ACTIONS, "Image actions") {
 A call without the `if` doesn't compile. Neither does `if show && ui.row(c)`, so put the block inside `if show { }`. `if !ui.menu(...) do return` compiles, but it ends the menu before its items.
 
 - `ui.parent_box(c)` is the box of the block you are in.
+- `ui.within(c, box)` adds parts to a box you already have.
+- In a `list_row` or `grid_cell`, `list.item` is the row or cell you are in. It has the box, the clicks and the text colors.
 - For a row that starts in one proc and ends in another, use `row_begin` or `column_begin`. They return the box. End it with `ui.pop(box)`.
-- `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
+- `scroll_area`, `float`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
 - A row or column that keeps state, such as a scroll position, needs an ID. Example: `if ui.column(c, {flags = {.Scroll_Y}}, id = "list") { }`.
 
 To make your own block, start it with `block_push` and end it with `block_end` in a second proc with the same parameters:

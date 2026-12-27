@@ -218,27 +218,28 @@ button :: proc(
 	s := signal(c, b)
 	ink := look_apply(b, look, s)
 	box_describe(b, .Button, title, "", {.Busy} if busy else {})
-	within(c, b)
-	if busy {
-		s.clicked, s.activated, s.double_clicked = false, false, false
-	}
-	switch {
-	case busy && glyph != "":
-		spin(c, 12, ink)
-	case busy:
-		wait := spin(c, 14, ink)
-		wait.flags += {.Floating}
-		wait.place = {
-			at    = {0.5, 0.5},
-			pivot = {0.5, 0.5},
+	if within(c, b) {
+		if busy {
+			s.clicked, s.activated, s.double_clicked = false, false, false
 		}
-	case glyph != "":
-		glyph_box(c, glyph, BUTTON_GLYPH, ink)
-	}
-	if title != "" {
-		words := box(c)
-		box_text(c, words, title, look.text, ink, {trim = .Ellipsis})
-		if busy && glyph == "" do words.opacity = 0
+		switch {
+		case busy && glyph != "":
+			spin(c, 12, ink)
+		case busy:
+			wait := spin(c, 14, ink)
+			wait.flags += {.Floating}
+			wait.place = {
+				at    = {0.5, 0.5},
+				pivot = {0.5, 0.5},
+			}
+		case glyph != "":
+			glyph_box(c, glyph, BUTTON_GLYPH, ink)
+		}
+		if title != "" {
+			words := box(c)
+			box_text(c, words, title, look.text, ink, {trim = .Ellipsis})
+			if busy && glyph == "" do words.opacity = 0
+		}
 	}
 	return s
 }
@@ -344,11 +345,12 @@ combo :: proc(
 		}
 	}
 	box_describe(b, .Combo, name_or_parent(c, name), value, {.Expanded} if out.expanded else {})
-	within(c, b)
-	if glyph != "" do glyph_box(c, glyph, 12, ink)
-	empty := value == ""
-	words(c, placeholder if empty else value, .Body, colors.text_muted if empty else ink, {trim = .Ellipsis}, fill())
-	glyph_box(c, ICON_CHEVRON_DOWN, 9, color_mix(colors.icon, colors.text, out.hot_t))
+	if within(c, b) {
+		if glyph != "" do glyph_box(c, glyph, 12, ink)
+		empty := value == ""
+		words(c, placeholder if empty else value, .Body, colors.text_muted if empty else ink, {trim = .Ellipsis}, fill())
+		glyph_box(c, ICON_CHEVRON_DOWN, 9, color_mix(colors.icon, colors.text, out.hot_t))
+	}
 	return
 }
 
@@ -401,18 +403,19 @@ pill :: proc(
 	if removable && !b.disabled {
 		out.remove = box_key(c, b, {key = .Delete}, false) || box_key(c, b, {key = .Backspace}, false)
 	}
-	within(c, b)
-	if glyph != "" do glyph_box(c, glyph, 12, ink)
-	if !icon_only do words(c, title, .Body, ink, {trim = .Ellipsis})
-	if removable {
-		x := box(c, id_child(b.id, "remove"), {.Clickable, .Keep_Focus})
-		quiet := color_mix(colors.text_muted, ink, out.hot_t)
-		sx := ghost_square(c, x, ICON_CLOSE, 18, 12, quiet)
-		x.paint.radii = 9
-		remove := fmt.aprintf("Remove “%s”", title, allocator = c.allocator)
-		box_describe(x, .Button, remove)
-		tooltip(c, sx, remove)
-		if sx.clicked do out.remove = true
+	if within(c, b) {
+		if glyph != "" do glyph_box(c, glyph, 12, ink)
+		if !icon_only do words(c, title, .Body, ink, {trim = .Ellipsis})
+		if removable {
+			x := box(c, id_child(b.id, "remove"), {.Clickable, .Keep_Focus})
+			quiet := color_mix(colors.text_muted, ink, out.hot_t)
+			sx := ghost_square(c, x, ICON_CLOSE, 18, 12, quiet)
+			x.paint.radii = 9
+			remove := fmt.aprintf("Remove “%s”", title, allocator = c.allocator)
+			box_describe(x, .Button, remove)
+			tooltip(c, sx, remove)
+			if sx.clicked do out.remove = true
+		}
 	}
 	return
 }
@@ -455,61 +458,64 @@ tab_pill :: proc(
 	if !c.theme.dark do b.paint.shadows[0] = {color_alpha(colors.shadow_near, lit), 4, {0, 1}, 0}
 	box_describe(b, .Tab, title, "", {.Selected} if selected else {})
 	ink := color_mix(color_mix(colors.text_muted, colors.text, 0.5), colors.text, max(lit, out.hot_t))
-	within(c, b)
-	if glyph != "" {
-		square := box(c)
-		square.width, square.height = dip(20), dip(20)
-		square.paint = {
-			fill  = tile,
-			radii = 5,
-		}
-		on_tile := draw.WHITE
-		if tile[3] == 0 {
-			square.paint.fill = colors.control
-			square.paint.stroke = colors.control_border
-			square.paint.stroke_width = 1
-			on_tile = ink
-		}
-		box_text(c, square, glyph, c.theme.text[.Icon_Small], on_tile, {align = .Center})
-		if unread {
-			within(c, square)
-			dot := badge_dot(c)
-			dot.flags += {.Floating}
-			dot.place = {
-				at    = {1, 0},
-				pivot = {0.5, 0.5},
+	if within(c, b) {
+		if glyph != "" {
+			square := box(c)
+			square.width, square.height = dip(20), dip(20)
+			square.paint = {
+				fill  = tile,
+				radii = 5,
+			}
+			on_tile := draw.WHITE
+			if tile[3] == 0 {
+				square.paint.fill = colors.control
+				square.paint.stroke = colors.control_border
+				square.paint.stroke_width = 1
+				on_tile = ink
+			}
+			box_text(c, square, glyph, c.theme.text[.Icon_Small], on_tile, {align = .Center})
+			if unread {
+				if within(c, square) {
+					dot := badge_dot(c)
+					dot.flags += {.Floating}
+					dot.place = {
+						at    = {1, 0},
+						pivot = {0.5, 0.5},
+					}
+				}
 			}
 		}
+		words(c, title, .Body, ink, {trim = .Ellipsis}, fill())
+		if action != .None {
+			x := box(c, tab_action(b.id), {.Clickable, .Keep_Focus})
+			quiet := color_mix(colors.icon_dim, colors.icon, max(lit, out.hot_t))
+			sx := ghost_square(c, x, ICON_CLOSE if action == .Close else ICON_MORE, 22, 12, quiet)
+			tip := "Close" if action == .Close else "More"
+			box_describe(x, .Button, tip)
+			tooltip(c, sx, tip)
+			out.close = action == .Close && sx.clicked
+			out.menu = action == .Menu && sx.clicked
+		}
+		if action == .Close && out.middle_clicked do out.close = true
 	}
-	words(c, title, .Body, ink, {trim = .Ellipsis}, fill())
-	if action != .None {
-		x := box(c, tab_action(b.id), {.Clickable, .Keep_Focus})
-		quiet := color_mix(colors.icon_dim, colors.icon, max(lit, out.hot_t))
-		sx := ghost_square(c, x, ICON_CLOSE if action == .Close else ICON_MORE, 22, 12, quiet)
-		tip := "Close" if action == .Close else "More"
-		box_describe(x, .Button, tip)
-		tooltip(c, sx, tip)
-		out.close = action == .Close && sx.clicked
-		out.menu = action == .Menu && sx.clicked
-	}
-	if action == .Close && out.middle_clicked do out.close = true
 	return
 }
 
 keycap :: proc(c: ^Context, combo: input.Key_Combo) -> ^Box {
 	b := stack_box(c, 0, .Row, {gap = 3})
 	box_describe(b, .Text, input.key_label(combo, c.allocator))
-	within(c, b)
-	MOD_NAMES := [input.Mod]string {
-		.Ctrl  = "Ctrl",
-		.Shift = "Shift",
-		.Alt   = "Alt",
-		.Win   = input.WIN_NAME,
+	if within(c, b) {
+		MOD_NAMES := [input.Mod]string {
+			.Ctrl  = "Ctrl",
+			.Shift = "Shift",
+			.Alt   = "Alt",
+			.Win   = input.WIN_NAME,
+		}
+		for mod in ([?]input.Mod{.Ctrl, .Alt, .Shift, .Win}) {
+			if mod in combo.mods do keycap_text(c, MOD_NAMES[mod])
+		}
+		keycap_text(c, input.key_label({key = combo.key}, c.allocator))
 	}
-	for mod in ([?]input.Mod{.Ctrl, .Alt, .Shift, .Win}) {
-		if mod in combo.mods do keycap_text(c, MOD_NAMES[mod])
-	}
-	keycap_text(c, input.key_label({key = combo.key}, c.allocator))
 	return b
 }
 
@@ -637,11 +643,13 @@ tooltip :: proc(
 			shadows = {{colors.shadow_near, 10, {0, 3}, 0}, {}},
 		},
 	}
-	tip := float(c, id_child(s.box.id, "tooltip"), style)
-	box_describe(tip, .Tooltip, str)
-	words(c, str, .Body, colors.text, {wrap = .Word})
-	if keys, set := combo.?; set {
-		words(c, input.key_label(keys, c.allocator), .Body, colors.text_muted, {})
+	if float(c, id_child(s.box.id, "tooltip"), style) {
+		tip := parent_box(c)
+		box_describe(tip, .Tooltip, str)
+		words(c, str, .Body, colors.text, {wrap = .Word})
+		if keys, set := combo.?; set {
+			words(c, input.key_label(keys, c.allocator), .Body, colors.text_muted, {})
+		}
 	}
 	return true
 }

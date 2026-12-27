@@ -317,10 +317,16 @@ block_end :: proc(c: ^Context) {
 	pop(b)
 }
 
-@(deferred_out = pop)
-within :: proc(c: ^Context, b: ^Box) -> ^Box {
+@(deferred_in = within_end, require_results)
+within :: proc(c: ^Context, b: ^Box) -> bool {
 	push(c, b)
-	return b
+	return true
+}
+
+@(private = "file")
+within_end :: proc(c: ^Context, b: ^Box) {
+	assert(parent_box(c) == b, UNPOPPED)
+	pop(b)
 }
 
 @(deferred_in = stack_end, require_results)

@@ -352,8 +352,9 @@ submenu_view :: proc(r: ^Rig) {
 			paint  = {fill = {255, 255, 255, 255}},
 		}
 		if !r.flags["quiet"] {
-			float(c, id_root("toast"), style)
-			tile(r, "undo", 50, 20)
+			if float(c, id_root("toast"), style) {
+				tile(r, "undo", 50, 20)
+			}
 		}
 	}
 	recorder := box(c, id_root("recorder"), {.Focusable, .Raw_Keys})
