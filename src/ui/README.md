@@ -1,6 +1,6 @@
 # UI
 
-An immediate-mode UI: the app describes the whole screen again every frame, as boxes inside boxes. Layout works like flexbox. Clicks, keys, focus and accessibility come with each part.
+This is an immediate-mode UI. The app describes the whole screen again every frame, as boxes inside boxes. Layout works like flexbox. Veil handles clicks, keys, focus and accessibility for each part.
 
 ```odin
 ui.begin(&c, frame, &list)
@@ -13,9 +13,9 @@ out := ui.end(&c)
 
 ## Blocks
 
-What is inside a part goes in the braces of its `if`. The part ends with them.
+Put the contents of a part in the braces of its `if`. The part ends at the closing brace.
 
-| Block | Its inside runs |
+| Block | When its contents run |
 | --- | --- |
 | `row`, `column`, `scroll_area`, `settings_row`, `split_first`, `split_second` | Always |
 | `menu`, `submenu`, `picker`, `popover`, `modal` | Only while it is open |
@@ -26,15 +26,16 @@ if ui.menu(c, ACTIONS, "Image actions") {
 }
 ```
 
-Without the `if`, it doesn't compile. `if !ui.menu(...) do return` does compile, but ends the menu before its items.
+A call without the `if` doesn't compile. `if !ui.menu(...) do return` compiles, but it ends the menu before its items.
 
 - `ui.parent_box(c)` is the box of the block you are in.
-- When braces don't fit, such as a row that starts in one proc and ends in another, use `row_begin` and `column_begin`, which return the box, and end it with `ui.pop(box)`. `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
-- A row or column that remembers something, such as its scroll position, needs an ID: `if ui.column(c, {flags = {.Scroll_Y}}, id = "list") { }`.
+- For a row that starts in one proc and ends in another, use `row_begin` or `column_begin`. They return the box. End it with `ui.pop(box)`.
+- `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
+- A row or column that keeps state, such as a scroll position, needs an ID. Example: `if ui.column(c, {flags = {.Scroll_Y}}, id = "list") { }`.
 
 ## IDs
 
-Veil knows a part from one frame to the next by its ID. Most parts make their own:
+Veil uses the ID to find the same part again in the next frame. Most parts make their own:
 
 | Part | Its ID comes from |
 | --- | --- |
@@ -42,7 +43,7 @@ Veil knows a part from one frame to the next by its ID. Most parts make their ow
 | `icon_button` | The tip |
 | `toggle`, `text_field`, `text_editor`, `search_field` | The pointer to the value |
 
-`combo`, `progress`, `image` and `scroll_area` have nothing to make one from, so they take a name first: `ui.combo(c, "device", value)`.
+`combo`, `progress`, `image` and `scroll_area` have no title or pointer to make one from. Pass a name as the second argument: `ui.combo(c, "device", value)`.
 
 Give a part its own ID with `id`:
 
@@ -51,21 +52,23 @@ ui.button(c, "Pause" if playing else "Play", id = "play")
 for device, i in devices do ui.button(c, "Remove", id = ui.id(c, "remove", i))
 ```
 
-This is needed when
+You need this in three cases:
 
-- the title changes while the part is on screen. Otherwise it loses its focus and animation.
-- two parts in the same block have the same title.
-- the pointer is to a local variable, or into an array that grows.
+- The title changes while the part is on screen. Without a fixed ID, the part loses its focus and animation.
+- Two parts in the same block have the same title.
+- The pointer is to a local variable, or into an array that grows.
 
-An ID made from a title, a pointer or plain text only has to be unique in the nearest block that has an ID itself. An `Id` you pass, such as one from `ui.id_root`, has to be unique in the whole window. `duplicate_ids` in what `ui.end` returns counts the clashes. For a part you refer to from elsewhere, such as a menu, use a fixed one: `ACTIONS := ui.id_root("actions")`.
+An ID made from a title, a pointer or plain text only has to be unique in the nearest block that has an ID itself. An `Id` you pass, such as one from `ui.id_root`, has to be unique in the whole window. `ui.end` returns the number of clashes in `duplicate_ids`.
+
+For a part that other code opens, such as a menu, make a fixed ID: `ACTIONS := ui.id_root("actions")`.
 
 ## Sizes
 
 | Size | Meaning |
 | --- | --- |
-| `fit()` | As big as its content. The default |
-| `dip(240)` | Fixed, in units that follow the screen's scale |
-| `fill()` | The space that is left, shared by weight |
+| `fit()` | As big as its content. This is the default |
+| `dip(240)` | A fixed size, in units that follow the screen's scale |
+| `fill()` | The space that is left. Parts share it by weight |
 | `percent(0.5)` | A part of the parent |
 
 `fit`, `fill` and `percent` take a `min` and a `max`.
@@ -77,14 +80,14 @@ ui.label(c, "Appearance", .Title)
 ui.text(c, "3:23 PM", {size = 96, weight = 300, tabular = true}, color)
 ```
 
-- `label` uses a text style and a color of the theme.
+- `label` uses the theme's text styles and colors.
 - `text` takes any `Text_Style` and color.
 
 ## Styles
 
-A style says how a part looks. The part still handles its clicks, keys, focus and accessibility.
+A style sets how a part looks. It doesn't change how the part handles clicks, keys, focus and accessibility.
 
-Without a style, a part follows the theme. Start from its style and change what should differ:
+Without a style, a part follows the theme. To change one part, copy the theme's style and set the fields that differ:
 
 ```odin
 square := ui.toggle_style(c.theme)
@@ -92,7 +95,7 @@ square.radius, square.thumb_radius = 4, 2
 ui.toggle(c, &dark, style = square)
 ```
 
-To change every one of them in the app, put the style in the theme:
+To change every button or toggle in the app, put the style in the theme:
 
 ```odin
 primary := ui.button_style(&theme, .Primary)
@@ -101,11 +104,11 @@ theme.buttons[.Primary] = primary
 theme.toggle = square
 ```
 
-A style in the theme no longer follows the theme's colors. After changing those, or between light and dark, make it again.
+A style you put in the theme keeps its colors when the theme's colors change. Make the style again after you change them or switch between light and dark.
 
 ### `Button_Style`
 
-From `button_style(theme, kind)`. For `button` only: combos and pills follow the theme's colors.
+`button_style(theme, kind)` returns one. Only `button` uses it. Combos and pills follow the theme's colors.
 
 | Field | Meaning |
 | --- | --- |
@@ -118,7 +121,7 @@ From `button_style(theme, kind)`. For `button` only: combos and pills follow the
 
 ### `Toggle_Style`
 
-From `toggle_style(theme)`.
+`toggle_style(theme)` returns one.
 
 | Field | Meaning |
 | --- | --- |
@@ -129,9 +132,9 @@ From `toggle_style(theme)`.
 | `thumb_inset`, `thumb_radius` | The space around the thumb, and its corners |
 | `thumb_stretch` | How much wider the thumb gets while pressed |
 | `raised` | A small shadow under the thumb |
-| `draw` | Draws the toggle in place of all this |
+| `draw` | A proc that draws the toggle. Veil then draws nothing itself |
 
-With `draw`, a toggle can have any shape. `look.on`, `look.hover` and `look.down` go from 0 to 1, already animated:
+With `draw`, a toggle can have any shape. Veil animates `look.on`, `look.hover` and `look.down` between 0 and 1:
 
 ```odin
 check_draw :: proc(c: ^ui.Context, b: ^ui.Box, l: ^draw.List, look: ui.Toggle_Look) {
@@ -140,4 +143,4 @@ check_draw :: proc(c: ^ui.Context, b: ^ui.Box, l: ^draw.List, look: ui.Toggle_Lo
 }
 ```
 
-`tools/gallery` shows these on its Basic page.
+The Basic page of `tools/gallery` shows these styles.
