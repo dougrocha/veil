@@ -110,7 +110,7 @@ text_page :: proc(c: ^ui.Context) {
 	if ui.row(
 		c,
 		{flags = {.Scroll_Y}, width = ui.fill(), height = ui.fill(), gap = gap, pad = ui.pad_all(gap), align = .Start},
-		id = ui.id(c, "text"),
+		id = "text",
 	) {
 		area := ui.parent_box(c)
 		area.paint.fill = c.theme.colors.window
@@ -174,12 +174,12 @@ fields_pane :: proc(c: ^ui.Context) {
 	{
 		line := labelled(c, "Name")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("name"), &page.name, {name = "Name"})
+		ui.text_field(c, &page.name, {name = "Name"}, id = ui.id_root("name"))
 	}
 	{
 		line := labelled(c, "Empty")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("empty"), &page.empty, {placeholder = "Give it a name"})
+		ui.text_field(c, &page.empty, {placeholder = "Give it a name"}, id = ui.id_root("empty"))
 	}
 	{
 		line := labelled(c, "Address")
@@ -188,7 +188,7 @@ fields_pane :: proc(c: ^ui.Context) {
 			name = "Address",
 			note = "Shown on the other device under Settings, Devices.",
 		}
-		ui.text_field(c, ui.id_root("address"), &page.noted, style)
+		ui.text_field(c, &page.noted, style, id = ui.id_root("address"))
 	}
 	{
 		line := labelled(c, "Taken")
@@ -197,22 +197,22 @@ fields_pane :: proc(c: ^ui.Context) {
 			name  = "Taken",
 			error = "Another image is already called cat-loaf.gif.",
 		}
-		ui.text_field(c, ui.id_root("taken"), &page.taken, style)
+		ui.text_field(c, &page.taken, style, id = ui.id_root("taken"))
 	}
 	{
 		line := labelled(c, "Long")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("long"), &page.long, {name = "Long"})
+		ui.text_field(c, &page.long, {name = "Long"}, id = ui.id_root("long"))
 	}
 	{
 		line := labelled(c, "Read only")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("fixed"), &page.fixed, {name = "Read only", read_only = true})
+		ui.text_field(c, &page.fixed, {name = "Read only", read_only = true}, id = ui.id_root("fixed"))
 	}
 	{
 		line := labelled(c, "Disabled")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("locked"), &page.locked, {name = "Disabled", disabled = true})
+		ui.text_field(c, &page.locked, {name = "Disabled", disabled = true}, id = ui.id_root("locked"))
 	}
 }
 
@@ -247,9 +247,9 @@ tag_pane :: proc(c: ^ui.Context) {
 		}
 		ui.text_field(
 			c,
-			ui.id_root("tag"),
 			&page.tag,
 			{name = "Tag", placeholder = "Tag", icon = "\uE8EC", width = ui.fit(96, 200), radius = 14},
+			id = ui.id_root("tag"),
 		)
 	}
 }
@@ -258,15 +258,21 @@ tag_pane :: proc(c: ^ui.Context) {
 search_pane :: proc(c: ^ui.Context) {
 	pane := pane_begin(c, "Search")
 	defer ui.pop(pane)
-	ui.search_field(c, ui.id_root("find"), &page.find, "Search images", {hint = "Ctrl+F"})
-	ui.search_field(c, ui.id_root("filter"), &page.filter, "Filter or create...", {icon = "\uE71C", look = .Quiet})
+	ui.search_field(c, &page.find, "Search images", {hint = "Ctrl+F"}, id = ui.id_root("find"))
+	ui.search_field(
+		c,
+		&page.filter,
+		"Filter or create...",
+		{icon = "\uE71C", look = .Quiet},
+		id = ui.id_root("filter"),
+	)
 	if ui.row(c, {width = ui.fill(), pad = ui.pad_xy(4, 4)}) {
 		style := ui.Field_Style {
 			text   = .Title,
 			weight = 400,
 			look   = .Bare,
 		}
-		ui.search_field(c, ui.id_root("pick"), &page.pick, "Search your images", style)
+		ui.search_field(c, &page.pick, "Search your images", style, id = ui.id_root("pick"))
 	}
 }
 
@@ -274,16 +280,16 @@ search_pane :: proc(c: ^ui.Context) {
 editor_pane :: proc(c: ^ui.Context) {
 	pane := pane_begin(c, "Editor")
 	defer ui.pop(pane)
-	ui.text_editor(c, ui.id_root("caption"), &page.caption, {name = "Caption", height = ui.dip(112)})
+	ui.text_editor(c, &page.caption, {name = "Caption", height = ui.dip(112)}, id = ui.id_root("caption"))
 	ui.text_editor(
 		c,
-		ui.id_root("blank"),
 		&page.blank,
 		{
 			name = "Blank",
 			placeholder = "Write what the image says. Leave it empty if there are no words.",
 			height = ui.dip(48),
 		},
+		id = ui.id_root("blank"),
 	)
 }
 

@@ -85,7 +85,7 @@ basic_page :: proc(c: ^ui.Context) {
 	if ui.column(
 		c,
 		{flags = {.Scroll_Y}, width = ui.fill(), height = ui.fill(), gap = gap, pad = ui.pad_all(gap)},
-		id = ui.id(c, "basic"),
+		id = "basic",
 	) {
 		scroll := ui.parent_box(c)
 		scroll.paint.fill = c.theme.colors.window
@@ -109,17 +109,10 @@ basic_page :: proc(c: ^ui.Context) {
 
 @(private = "file")
 title_strip :: proc(c: ^ui.Context) {
-	if ui.row(c, {width = ui.fill(), height = ui.dip(34), gap = 4, pad = ui.pad_xy(6, 0)}, id = ui.id(c, "tabs")) {
-		ui.icon_button(c, ui.id(c, "menu"), ui.ICON_MENU, "Menu")
+	if ui.row(c, {width = ui.fill(), height = ui.dip(34), gap = 4, pad = ui.pad_xy(6, 0)}, id = "tabs") {
+		ui.icon_button(c, ui.ICON_MENU, "Menu")
 		ui.separator(c)
-		ui.icon_button(
-			c,
-			ui.id(c, "eye"),
-			"\uE890",
-			"Quick Pick",
-			combo = input.Key_Combo{.K, {.Ctrl, .Alt}},
-			dim = true,
-		)
+		ui.icon_button(c, "\uE890", "Quick Pick", combo = input.Key_Combo{.K, {.Ctrl, .Alt}}, dim = true)
 		Tab :: struct {
 			title, glyph: string,
 			tile:         draw.Color,
@@ -135,7 +128,6 @@ title_strip :: proc(c: ^ui.Context) {
 			if i > 1 && state.tab != i && state.tab != i - 1 do ui.separator(c)
 			s := ui.tab_pill(
 				c,
-				ui.id(c, "tab", i),
 				tab.title,
 				tab.glyph,
 				tab.tile,
@@ -143,10 +135,11 @@ title_strip :: proc(c: ^ui.Context) {
 				tab.action,
 				tab.unread,
 				ui.dip(180),
+				id = ui.id(c, "tab", i),
 			)
 			if s.clicked do state.tab = i
 		}
-		ui.icon_button(c, ui.id(c, "add"), ui.ICON_ADD, "New Tab", combo = input.Key_Combo{.T, {.Ctrl}})
+		ui.icon_button(c, ui.ICON_ADD, "New Tab", combo = input.Key_Combo{.T, {.Ctrl}})
 	}
 }
 
@@ -169,7 +162,7 @@ pane :: proc(c: ^ui.Context, title: string, glyph: string) -> bool {
 	if ui.row(c, {width = ui.fill(), height = ui.dip(m.pane_header), gap = 6}) {
 		ui.icon(c, glyph, 12)
 		ui.label(c, title, width = ui.fill())
-		ui.icon_button(c, ui.id(c, "more"), ui.ICON_MORE, "More", size = 22, dim = true)
+		ui.icon_button(c, ui.ICON_MORE, "More", size = 22, dim = true)
 	}
 	return true
 }
@@ -197,25 +190,25 @@ buttons_pane :: proc(c: ^ui.Context) {
 		if line(c, "enabled") {
 			save := ui.id(c, "save")
 			_, saving := ui.timeline(c, save)
-			if ui.button(c, save, "Save", .Primary, busy = saving).clicked do ui.timeline_start(c, save, SAVE_SECONDS)
-			ui.button(c, ui.id(c, "change"), "Change…", glyph = ui.ICON_FOLDER)
-			ui.button(c, ui.id(c, "cancel"), "Cancel", .Ghost)
-			ui.button(c, ui.id(c, "delete"), "Delete", .Destructive, ui.ICON_DELETE)
+			if ui.button(c, "Save", .Primary, busy = saving, id = save).clicked do ui.timeline_start(c, save, SAVE_SECONDS)
+			ui.button(c, "Change…", glyph = ui.ICON_FOLDER)
+			ui.button(c, "Cancel", .Ghost)
+			ui.button(c, "Delete", .Destructive, ui.ICON_DELETE)
 		}
 		if line(c, "disabled") {
-			ui.button(c, ui.id(c, "save"), "Save", .Primary, disabled = true)
-			ui.button(c, ui.id(c, "change"), "Change…", glyph = ui.ICON_FOLDER, disabled = true)
-			ui.button(c, ui.id(c, "cancel"), "Cancel", .Ghost, disabled = true)
-			ui.button(c, ui.id(c, "delete"), "Delete", .Destructive, ui.ICON_DELETE, disabled = true)
+			ui.button(c, "Save", .Primary, disabled = true)
+			ui.button(c, "Change…", glyph = ui.ICON_FOLDER, disabled = true)
+			ui.button(c, "Cancel", .Ghost, disabled = true)
+			ui.button(c, "Delete", .Destructive, ui.ICON_DELETE, disabled = true)
 		}
 		if line(c, "busy") {
 			still(c)
-			ui.button(c, ui.id(c, "pair"), "Pair", .Primary, busy = true)
-			ui.button(c, ui.id(c, "check"), "Check Now", glyph = ui.ICON_REFRESH, busy = true)
-			ui.icon_button(c, ui.id(c, "copy"), ui.ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}})
-			ui.icon_button(c, ui.id(c, "dim"), ui.ICON_EXPAND, "Expand", dim = true)
-			ui.icon_button(c, ui.id(c, "on"), ui.ICON_FILTER, "Filter", selected = true)
-			ui.icon_button(c, ui.id(c, "off"), ui.ICON_CLOSE, "Unavailable", disabled = true)
+			ui.button(c, "Pair", .Primary, busy = true)
+			ui.button(c, "Check Now", glyph = ui.ICON_REFRESH, busy = true)
+			ui.icon_button(c, ui.ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}})
+			ui.icon_button(c, ui.ICON_EXPAND, "Expand", dim = true)
+			ui.icon_button(c, ui.ICON_FILTER, "Filter", selected = true)
+			ui.icon_button(c, ui.ICON_CLOSE, "Unavailable", disabled = true)
 		}
 	}
 }
@@ -224,14 +217,14 @@ buttons_pane :: proc(c: ^ui.Context) {
 pills_pane :: proc(c: ^ui.Context) {
 	if pane(c, "Pills", ui.ICON_TAG) {
 		if line(c, "pills") {
-			ui.pill(c, ui.id(c, "copy"), "Copy", ui.ICON_COPY, .Primary, icon_only = true)
-			if state.cats && ui.pill(c, ui.id(c, "cats"), "cats", kind = .Tag, removable = true).remove do state.cats = false
-			if state.dogs && ui.pill(c, ui.id(c, "dogs"), "dogs", kind = .Tag, removable = true).remove do state.dogs = false
-			if ui.pill(c, ui.id(c, "add"), "Add Tag", ui.ICON_ADD).clicked do state.cats, state.dogs = true, true
-			ui.pill(c, ui.id(c, "text"), "Edit Caption", ui.ICON_EDIT)
-			ui.pill(c, ui.id(c, "primary"), "Install", ui.ICON_DONE, .Primary)
-			ui.pill(c, ui.id(c, "off"), "Scan", ui.ICON_PICTURE, disabled = true)
-			ui.pill(c, ui.id(c, "off tag"), "archived", kind = .Tag, removable = true, disabled = true)
+			ui.pill(c, "Copy", ui.ICON_COPY, .Primary, icon_only = true)
+			if state.cats && ui.pill(c, "cats", kind = .Tag, removable = true).remove do state.cats = false
+			if state.dogs && ui.pill(c, "dogs", kind = .Tag, removable = true).remove do state.dogs = false
+			if ui.pill(c, "Add Tag", ui.ICON_ADD).clicked do state.cats, state.dogs = true, true
+			ui.pill(c, "Edit Caption", ui.ICON_EDIT)
+			ui.pill(c, "Install", ui.ICON_DONE, .Primary)
+			ui.pill(c, "Scan", ui.ICON_PICTURE, disabled = true)
+			ui.pill(c, "archived", kind = .Tag, removable = true, disabled = true)
 		}
 	}
 }
@@ -240,47 +233,33 @@ pills_pane :: proc(c: ^ui.Context) {
 settings_pane :: proc(c: ^ui.Context) {
 	if pane(c, "Settings", ui.ICON_SETTINGS) {
 		if ui.column(c, {width = ui.fill()}) {
-			if ui.settings_row(c, ui.id(c, "hide"), "Hide after copying", "Kura hides when you copy an image.") {
-				ui.toggle(c, ui.id(c, "toggle"), &state.hide)
+			if ui.settings_row(c, "Hide after copying", "Kura hides when you copy an image.") {
+				ui.toggle(c, &state.hide)
 			}
 			ui.separator(c)
-			if ui.settings_row(c, ui.id(c, "tray"), "Show Tray Icon") {
-				ui.toggle(c, ui.id(c, "toggle"), &state.tray)
+			if ui.settings_row(c, "Show Tray Icon") {
+				ui.toggle(c, &state.tray)
 			}
 			ui.separator(c)
-			if ui.settings_row(c, ui.id(c, "play"), "Play GIFs", "Plays the selected image.") {
-				s := ui.combo(c, ui.id(c, "combo"), PLAY_OPTIONS[state.play])
+			if ui.settings_row(c, "Play GIFs", "Plays the selected image.") {
+				s := ui.combo(c, "combo", PLAY_OPTIONS[state.play])
 				if s.open do state.play = (state.play + 1) % len(PLAY_OPTIONS)
 			}
 			ui.separator(c)
 			if ui.settings_row(
 				c,
-				ui.id(c, "device"),
 				"Device",
 				"A long explanation wraps under its title and leaves the control where it is, however narrow the pane gets.",
 				ui.ICON_DEVICE,
 			) {
-				ui.combo(
-					c,
-					ui.id(c, "combo"),
-					"",
-					placeholder = "Choose…",
-					glyph = ui.ICON_GLOBE,
-					width = ui.dip(150),
-				)
+				ui.combo(c, "combo", "", placeholder = "Choose…", glyph = ui.ICON_GLOBE, width = ui.dip(150))
 			}
 			ui.separator(c)
 			{
 				on := true
-				if ui.settings_row(
-					c,
-					ui.id(c, "off"),
-					"Restore Window Position",
-					"Not available yet.",
-					disabled = true,
-				) {
-					ui.combo(c, ui.id(c, "combo"), "Last", width = ui.dip(90))
-					ui.toggle(c, ui.id(c, "toggle"), &on)
+				if ui.settings_row(c, "Restore Window Position", "Not available yet.", disabled = true) {
+					ui.combo(c, "combo", "Last", width = ui.dip(90))
+					ui.toggle(c, &on, id = "toggle")
 				}
 			}
 		}
@@ -296,19 +275,19 @@ styles_pane :: proc(c: ^ui.Context) {
 
 			outline := ui.button_style(c.theme, .Ghost)
 			outline.border, outline.ink, outline.radius = colors.accent, colors.accent_text, 2
-			ui.button(c, ui.id(c, "outline"), "Outline", style = outline)
+			ui.button(c, "Outline", style = outline)
 
 			tall := ui.button_style(c.theme, .Primary)
 			tall.height, tall.pad, tall.radius, tall.text = 36, 20, 12, c.theme.text[.Title]
-			ui.button(c, ui.id(c, "tall"), "Tall", style = tall)
+			ui.button(c, "Tall", style = tall)
 
 			square := ui.toggle_style(c.theme)
 			square.radius, square.thumb_radius, square.thumb_stretch, square.raised = 4, 2, 0, false
-			ui.toggle(c, ui.id(c, "square"), &state.square, "Square", style = square)
+			ui.toggle(c, &state.square, "Square", style = square)
 
 			check := ui.toggle_style(c.theme)
 			check.width, check.height, check.radius, check.draw = 18, 18, 4, check_draw
-			ui.toggle(c, ui.id(c, "check"), &state.box, "Check box", style = check)
+			ui.toggle(c, &state.box, "Check box", style = check)
 		}
 	}
 }
@@ -374,28 +353,28 @@ TONE_NAMES := [ui.Tone]string {
 progress_pane :: proc(c: ^ui.Context) {
 	if pane(c, "Progress", ui.ICON_REFRESH) {
 		still(c)
-		if ui.row(c, {width = ui.fill(), gap = 12}, id = ui.id(c, "spinners")) {
+		if ui.row(c, {width = ui.fill(), gap = 12}, id = "spinners") {
 			ui.spinner(c, 12)
 			ui.spinner(c)
 			ui.spinner(c, 24, .Accent)
 			ui.label(c, "Opening library…", tone = .Muted, width = ui.fill())
 			ui.label(c, "Animate", tone = .Muted)
-			ui.toggle(c, ui.id(c, "animate"), &state.animate, "Animate")
+			ui.toggle(c, &state.animate, "Animate")
 		}
-		if ui.row(c, {width = ui.fill(), gap = 10}, id = ui.id(c, "bar")) {
-			ui.progress(c, ui.id(c, "upload"), state.upload, "Uploading")
-			if ui.button(c, ui.id(c, "more"), "Add 10%").clicked {
+		if ui.row(c, {width = ui.fill(), gap = 10}, id = "bar") {
+			ui.progress(c, "upload", state.upload, "Uploading")
+			if ui.button(c, "Add 10%").clicked {
 				state.upload = 0 if state.upload >= 1 else state.upload + 0.1
 			}
 		}
-		ui.progress(c, ui.id(c, "indeterminate"), nil, "Scanning")
+		ui.progress(c, "indeterminate", nil, "Scanning")
 	}
 }
 
 @(private = "file")
 images_pane :: proc(c: ^ui.Context) {
 	if pane(c, "Images", ui.ICON_PICTURE) {
-		if ui.row(c, {width = ui.fill(), gap = 10}, id = ui.id(c, "images")) {
+		if ui.row(c, {width = ui.fill(), gap = 10}, id = "images") {
 			size := ui.Vec2{BASIC_IMAGE_WIDTH, BASIC_IMAGE_HEIGHT}
 			Sample :: struct {
 				name:  string,
@@ -412,7 +391,7 @@ images_pane :: proc(c: ^ui.Context) {
 				}
 				ui.image(
 					c,
-					ui.id(c, sample.name),
+					sample.name,
 					basic_image,
 					basic_image_ready,
 					ui.dip(sample.width),
@@ -425,7 +404,7 @@ images_pane :: proc(c: ^ui.Context) {
 				radius = 8,
 				glyph  = ui.ICON_PICTURE,
 			}
-			ui.image(c, ui.id(c, "loading"), {}, false, ui.dip(72), ui.dip(72), style, "loading")
+			ui.image(c, "loading", {}, false, ui.dip(72), ui.dip(72), style, "loading")
 		}
 	}
 }

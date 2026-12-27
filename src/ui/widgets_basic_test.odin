@@ -49,9 +49,9 @@ wants_frames :: proc(out: Frame_Out) -> bool {
 buttons_view :: proc(r: ^Rig) {
 	c := &r.c
 	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
-		note(r, "save", button(c, SAVE, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"]))
-		note(r, "off", button(c, OFF, "Off", disabled = true))
-		note(r, "last", icon_button(c, LAST, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}))
+		note(r, "save", button(c, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"], id = SAVE))
+		note(r, "off", button(c, "Off", disabled = true, id = OFF))
+		note(r, "last", icon_button(c, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}, id = LAST))
 	}
 }
 
@@ -140,9 +140,9 @@ icon_button_shows_its_tip :: proc(t: ^testing.T) {
 settings_view :: proc(r: ^Rig) {
 	c := &r.c
 	if column(c, {width = fill()}) {
-		if settings_row(c, id_root("hide"), "Hide after copying") {
+		if settings_row(c, "Hide after copying", id = id_root("hide")) {
 			on := r.flags["on"]
-			if toggle(c, SAVE, &on) {
+			if toggle(c, &on, id = SAVE) {
 				r.flags["on"] = on
 				r.count += 1
 			}
@@ -150,7 +150,7 @@ settings_view :: proc(r: ^Rig) {
 		separator(c)
 		{
 			long := "A long explanation that has to wrap because the row is only so wide"
-			if settings_row(c, id_root("play"), "Play GIFs", long) {
+			if settings_row(c, "Play GIFs", long, id = id_root("play")) {
 				s := combo(c, LAST, "Always", width = dip(120))
 				r.flags["expanded"] = s.expanded
 				if s.open {
@@ -159,9 +159,9 @@ settings_view :: proc(r: ^Rig) {
 				}
 			}
 		}
-		if settings_row(c, id_root("none"), "Not yet", disabled = true) {
+		if settings_row(c, "Not yet", disabled = true, id = id_root("none")) {
 			on := true
-			if toggle(c, OFF, &on) do r.count += 100
+			if toggle(c, &on, id = OFF) do r.count += 100
 		}
 		style := Overlay_Style {
 			width   = dip(100),
@@ -224,14 +224,14 @@ combo_asks_for_its_menu :: proc(t: ^testing.T) {
 pills_view :: proc(r: ^Rig) {
 	c := &r.c
 	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
-		tag := pill(c, SAVE, "cats", kind = .Tag, removable = true)
+		tag := pill(c, "cats", kind = .Tag, removable = true, id = SAVE)
 		note(r, "tag", tag)
 		if tag.remove do r.clicks["remove"] += 1
-		tab := tab_pill(c, LAST, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count))
+		tab := tab_pill(c, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count), id = LAST)
 		note(r, "tab", tab)
 		if tab.close do r.clicks["close"] += 1
 		if tab.menu do r.clicks["menu"] += 1
-		note(r, "off", pill(c, OFF, "Off", removable = true, disabled = true))
+		note(r, "off", pill(c, "Off", removable = true, disabled = true, id = OFF))
 	}
 }
 
@@ -375,12 +375,12 @@ styles_view :: proc(r: ^Rig) {
 	if column(c, {gap = 10, align = .Start}) {
 		look := button_style(c.theme, .Primary)
 		look.fill = {1, 2, 3, 255}
-		button(c, SAVE, "Save", .Primary, style = look)
-		button(c, LAST, "Last", .Primary)
+		button(c, "Save", .Primary, style = look, id = SAVE)
+		button(c, "Last", .Primary, id = LAST)
 		drawn := toggle_style(c.theme)
 		drawn.draw = proc(_: ^Context, _: ^Box, _: ^draw.List, _: Toggle_Look) {}
 		on := r.flags["on"]
-		if toggle(c, OFF, &on, style = drawn) do r.flags["on"] = on
+		if toggle(c, &on, style = drawn, id = OFF) do r.flags["on"] = on
 	}
 }
 

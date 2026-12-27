@@ -275,7 +275,7 @@ library_picker :: proc(c: ^ui.Context) {
 @(private = "file")
 wide_table :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	if ui.column(c, {width = ui.fill(), height = ui.fill()}, id = ui.id(c, "table pane")) {
+	if ui.column(c, {width = ui.fill(), height = ui.fill()}, id = "table pane") {
 		pane := ui.parent_box(c)
 		pane_dress(c, pane, GLYPH_TEXT, "Both directions", state.last if state.last != "" else "Nothing yet")
 		if ui.scroll_area(
@@ -307,7 +307,7 @@ wide_table :: proc(c: ^ui.Context) {
 @(private = "file")
 containers_page :: proc(c: ^ui.Context) {
 	gap := c.theme.metrics.pane_gap
-	if ui.column(c, {width = ui.fill(), height = ui.fill(), pad = ui.pad_all(gap)}, id = ui.id(c, "containers")) {
+	if ui.column(c, {width = ui.fill(), height = ui.fill(), pad = ui.pad_all(gap)}, id = "containers") {
 		sides := ui.split_begin(
 			c,
 			ui.id_root("containers sides"),

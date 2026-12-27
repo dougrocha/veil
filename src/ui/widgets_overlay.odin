@@ -331,7 +331,13 @@ picker_begin :: proc(
 	p.keys = make([dynamic]input.Key, c.allocator)
 	if !txt.edit_composing(query) do picker_take_keys(c, id, p)
 
-	filter := search_field(c, field, query, placeholder, {icon = GLYPH_FILTER, width = fill(), height = dip(30), radius = 15, look = .Quiet})
+	filter := search_field(
+		c,
+		query,
+		placeholder,
+		{icon = GLYPH_FILTER, width = fill(), height = dip(30), radius = 15, look = .Quiet},
+		id = field,
+	)
 	if filter.changed || filter.cleared do p.active = 0
 	spacer(c, dip(4))
 	push(c, scroll_column(c, id_child(id, "rows"), outside = c.theme.metrics.popup_pad))
@@ -489,11 +495,11 @@ confirm :: proc(c: ^Context, id: Id, spec: Confirm) -> (answer: Confirm_Answer) 
 		if spec.message != "" do put_text(c, spec.message, .Body, c.theme.colors.text_muted, {wrap = .Word}, fill())
 	}
 	if row(c, {width = fill(), gap = 8, pad = {20, 20, 20, 20}}) {
-		if spec.extra != "" && button(c, extra_id, spec.extra, width = CONFIRM_BUTTON).clicked do answer = .Extra
+		if spec.extra != "" && button(c, spec.extra, width = CONFIRM_BUTTON, id = extra_id).clicked do answer = .Extra
 		spacer(c, fill())
-		if spec.cancel != "" && button(c, cancel_id, spec.cancel, width = CONFIRM_BUTTON).clicked do answer = .Cancel
+		if spec.cancel != "" && button(c, spec.cancel, width = CONFIRM_BUTTON, id = cancel_id).clicked do answer = .Cancel
 		kind: Button_Kind = .Destructive if spec.destructive else .Primary
-		if button(c, confirm_id, spec.confirm, kind, width = CONFIRM_BUTTON).clicked do answer = .Confirm
+		if button(c, spec.confirm, kind, width = CONFIRM_BUTTON, id = confirm_id).clicked do answer = .Confirm
 	}
 	if answer == .None && shortcut(c, {key = .Enter}) do answer = default_answer
 	if answer != .None do overlay_close(c, id)
