@@ -347,13 +347,14 @@ menu_item :: proc(c: ^ui.Context, command: Command) -> bool {
 	}
 	item := ui.stack_box(c, ui.id(c, command.title), .Row, style)
 	item.disabled = command.disabled
-	ui.within(c, item)
 	s := ui.signal(c, item)
-	if s.hovered && c.mouse_moved do ui.focus(c, item.id)
-	if s.focused do item.paint.fill = colors.accent
-	ink := colors.on_accent if s.focused else colors.text_faint if command.disabled else colors.text
-	words(c, command.title, .Body, ink).width = ui.fill()
-	words(c, command.hint, .Caption, ink if s.focused || command.disabled else colors.text_muted)
-	ui.box_describe(item, .Menu_Item, command.title, command.hint)
+	if ui.within(c, item) {
+		if s.hovered && c.mouse_moved do ui.focus(c, item.id)
+		if s.focused do item.paint.fill = colors.accent
+		ink := colors.on_accent if s.focused else colors.text_faint if command.disabled else colors.text
+		words(c, command.title, .Body, ink).width = ui.fill()
+		words(c, command.hint, .Caption, ink if s.focused || command.disabled else colors.text_muted)
+		ui.box_describe(item, .Menu_Item, command.title, command.hint)
+	}
 	return s.clicked
 }

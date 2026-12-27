@@ -489,8 +489,7 @@ confirm :: proc(c: ^Context, id: Id, spec: Confirm) -> (answer: Confirm_Answer) 
 	box_describe(card, .Dialog, spec.title, spec.message)
 	if box_key(c, card, {key = .Left}) do focus_move(c, id, -1)
 	if box_key(c, card, {key = .Right}) do focus_move(c, id, 1)
-	{
-		within(c, scroll_column(c, id_child(id, "body"), {pad = {20, 18, 20, 0}, gap = 6}))
+	if within(c, scroll_column(c, id_child(id, "body"), {pad = {20, 18, 20, 0}, gap = 6})) {
 		put_text(c, spec.title, .Title, c.theme.colors.text_strong, {wrap = .Word}, fill())
 		if spec.message != "" do put_text(c, spec.message, .Body, c.theme.colors.text_muted, {wrap = .Word}, fill())
 	}
@@ -607,13 +606,14 @@ item_fill :: proc(
 	if expanded do marks += {.Expanded}
 	box_describe(b, .Menu_Item, title, hint, marks)
 
-	within(c, b)
-	put_text(c, GLYPH_CHECK if item.checked else item.glyph, .Icon_Small, ink, {}, dip(MARK_WIDTH))
-	put_text(c, title, .Body, ink, {trim = .Ellipsis}, fill())
-	if hint != "" do put_text(c, hint, .Caption, soft).pad[0] = 18
-	if opens {
-		arrow := put_text(c, GLYPH_CHEVRON, .Icon_Small, soft)
-		arrow.text.params.style.size_dip = 9
+	if within(c, b) {
+		put_text(c, GLYPH_CHECK if item.checked else item.glyph, .Icon_Small, ink, {}, dip(MARK_WIDTH))
+		put_text(c, title, .Body, ink, {trim = .Ellipsis}, fill())
+		if hint != "" do put_text(c, hint, .Caption, soft).pad[0] = 18
+		if opens {
+			arrow := put_text(c, GLYPH_CHEVRON, .Icon_Small, soft)
+			arrow.text.params.style.size_dip = 9
+		}
 	}
 }
 

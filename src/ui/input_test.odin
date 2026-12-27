@@ -424,9 +424,10 @@ tooltips_wait_then_stay_warm :: proc(t: ^testing.T) {
 				s := tile(r, name, 40, 30)
 				r.flags[name] = tooltip_due(c, s.box)
 				if r.flags[name] {
-					float(c, id_child(s.box.id, "tip"), {layer = .Tooltip, inert = true, anchor = anchor_box(s.box.id)})
-					tip := box(c)
-					tip.width, tip.height = dip(60), dip(20)
+					if float(c, id_child(s.box.id, "tip"), {layer = .Tooltip, inert = true, anchor = anchor_box(s.box.id)}) {
+						tip := box(c)
+						tip.width, tip.height = dip(60), dip(20)
+					}
 				}
 			}
 		}
@@ -508,7 +509,7 @@ Button "close"
 
 @(private = "file")
 place :: proc(r: ^Rig, key: string, at: Rect, layer: draw.Layer, inert := false) -> ^Box {
-	return float(
+	b := float_begin(
 		&r.c,
 		id_root(key),
 		{
@@ -518,6 +519,8 @@ place :: proc(r: ^Rig, key: string, at: Rect, layer: draw.Layer, inert := false)
 			stack = {flags = {.Clickable}, width = dip(at.w), height = dip(at.h)},
 		},
 	)
+	pop(b)
+	return b
 }
 
 @(test)
@@ -528,9 +531,10 @@ only_boxes_that_overlap_a_caption_are_cut_out_of_it :: proc(t: ^testing.T) {
 		if column(&r.c, {flags = {.Clip}, width = dip(100), height = dip(40)}) {
 			bar := box(&r.c, id_root("clipped bar"))
 			bar.width, bar.height, bar.region = dip(300), dip(40), .Caption
-			within(&r.c, bar)
-			title := box(&r.c, id_root("title"))
-			title.width, title.height = dip(20), dip(20)
+			if within(&r.c, bar) {
+				title := box(&r.c, id_root("title"))
+				title.width, title.height = dip(20), dip(20)
+			}
 		}
 		place(r, "over the first", {10, 10, 20, 20}, .Base)
 		place(r, "touches the edge", {0, 40, 20, 20}, .Base)

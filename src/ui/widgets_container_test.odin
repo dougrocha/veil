@@ -85,10 +85,12 @@ list_view :: proc(r: ^Rig) {
 	b.hovered = 0
 	l := list_begin(c, LIST, "Images", bench_items(b), style)
 	for i in l.first ..= l.last {
-		item := list_row(&l, i)
-		box_text(c, box(c), "row", c.theme.text[.Body], item.ink)
-		if item.hovered do b.hovered = b.keys[i]
-		if item.clicked do b.clicked = b.keys[i]
+		if list_row(&l, i) {
+			item := l.item
+			box_text(c, box(c), "row", c.theme.text[.Body], item.ink)
+			if item.hovered do b.hovered = b.keys[i]
+			if item.clicked do b.clicked = b.keys[i]
+		}
 	}
 	bench_apply(b, list_end(&l))
 }
@@ -118,7 +120,7 @@ grid_view :: proc(r: ^Rig) {
 			keys_from = b.keys_from,
 		},
 	)
-	for i in l.first ..= l.last do grid_cell(&l, i)
+	for i in l.first ..= l.last do if grid_cell(&l, i) {}
 	bench_apply(b, grid_end(&l))
 }
 
@@ -689,7 +691,7 @@ lists_fit_their_rows_up_to_a_limit :: proc(t: ^testing.T) {
 		c := &r.c
 		if column(c, {width = dip(200)}) {
 			l := list_begin(c, LIST, "Short", bench_items(b), {width = fill(), height = fit(max = 200), pad = pad_all(6)})
-			for i in l.first ..= l.last do list_row(&l, i)
+			for i in l.first ..= l.last do if list_row(&l, i) {}
 			bench_apply(b, list_end(&l))
 		}
 	})

@@ -173,15 +173,17 @@ library_list :: proc(c: ^ui.Context) {
 		},
 	)
 	for i in l.first ..= l.last {
-		item := ui.list_row(&l, i)
-		item.box.gap = 10
-		item.box.pad = ui.pad_xy(6, 0)
-		name := NAMES[i % len(NAMES)]
-		item.box.name = name
-		picture(c, i, ui.dip(40), ui.dip(40), 8)
-		if ui.column(c, {width = ui.fill(), gap = 1}) {
-			say(c, name, .Body, item.ink, {trim = .Ellipsis})
-			say(c, DETAILS[i % len(DETAILS)], .Caption, item.soft, {trim = .Ellipsis})
+		if ui.list_row(&l, i) {
+			item := l.item
+			item.box.gap = 10
+			item.box.pad = ui.pad_xy(6, 0)
+			name := NAMES[i % len(NAMES)]
+			item.box.name = name
+			picture(c, i, ui.dip(40), ui.dip(40), 8)
+			if ui.column(c, {width = ui.fill(), gap = 1}) {
+				say(c, name, .Body, item.ink, {trim = .Ellipsis})
+				say(c, DETAILS[i % len(DETAILS)], .Caption, item.soft, {trim = .Ellipsis})
+			}
 		}
 	}
 	note_result(ui.list_end(&l), &state.row)
@@ -209,21 +211,23 @@ picture_grid :: proc(c: ^ui.Context) {
 		},
 	)
 	for i in g.first ..= g.last {
-		cell := ui.grid_cell(&g, i)
-		cell.box.gap = 8
-		cell.box.name = NAMES[i % len(NAMES)]
-		art := picture(c, i, ui.fill(), ui.fill(), 10)
-		art.paint.stroke = colors.accent if cell.selected else ui.color_alpha(colors.text, 0.08 + 0.3 * cell.hot_t)
-		art.paint.stroke_width = 2 if cell.selected else 1
-		label := say(
-			c,
-			NAMES[i % len(NAMES)],
-			.Caption,
-			colors.accent_text if cell.selected else ui.color_mix(colors.text_muted, colors.text, cell.hot_t),
-			{trim = .Ellipsis, align = .Center},
-			ui.fill(),
-		)
-		label.height = ui.dip(16)
+		if ui.grid_cell(&g, i) {
+			cell := g.item
+			cell.box.gap = 8
+			cell.box.name = NAMES[i % len(NAMES)]
+			art := picture(c, i, ui.fill(), ui.fill(), 10)
+			art.paint.stroke = colors.accent if cell.selected else ui.color_alpha(colors.text, 0.08 + 0.3 * cell.hot_t)
+			art.paint.stroke_width = 2 if cell.selected else 1
+			label := say(
+				c,
+				NAMES[i % len(NAMES)],
+				.Caption,
+				colors.accent_text if cell.selected else ui.color_mix(colors.text_muted, colors.text, cell.hot_t),
+				{trim = .Ellipsis, align = .Center},
+				ui.fill(),
+			)
+			label.height = ui.dip(16)
+		}
 	}
 	note_result(ui.grid_end(&g), &state.cell)
 }
@@ -259,14 +263,16 @@ library_picker :: proc(c: ^ui.Context) {
 			},
 		)
 		for i in l.first ..= l.last {
-			item := ui.list_row(&l, i)
-			item.box.gap = 10
-			item.box.pad = ui.pad_xy(10, 0)
-			item.box.name = LIBRARIES[i]
-			mark := say(c, GLYPH_CHECK if i == 0 else "", .Icon_Small, item.ink)
-			mark.width = ui.dip(16)
-			say(c, LIBRARIES[i], .Body, item.ink, {trim = .Ellipsis}, ui.fill())
-			if i < 9 do say(c, fmt.tprintf("Ctrl+%d", i + 1), .Caption, item.soft)
+			if ui.list_row(&l, i) {
+				item := l.item
+				item.box.gap = 10
+				item.box.pad = ui.pad_xy(10, 0)
+				item.box.name = LIBRARIES[i]
+				mark := say(c, GLYPH_CHECK if i == 0 else "", .Icon_Small, item.ink)
+				mark.width = ui.dip(16)
+				say(c, LIBRARIES[i], .Body, item.ink, {trim = .Ellipsis}, ui.fill())
+				if i < 9 do say(c, fmt.tprintf("Ctrl+%d", i + 1), .Caption, item.soft)
+			}
 		}
 		note_result(ui.list_end(&l), &state.choice)
 	}
