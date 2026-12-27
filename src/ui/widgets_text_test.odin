@@ -106,11 +106,11 @@ bench_view :: proc(r: ^Rig) {
 					s: Field_Signal
 					switch b.kind {
 					case .Line:
-						s = text_field(c, FIELD, &b.edit, b.style)
+						s = text_field(c, &b.edit, b.style, id = FIELD)
 					case .Search:
-						s = search_field(c, FIELD, &b.edit, "Search images", b.style)
+						s = search_field(c, &b.edit, "Search images", b.style, id = FIELD)
 					case .Editor:
-						s = text_editor(c, FIELD, &b.edit, b.style)
+						s = text_editor(c, &b.edit, b.style, id = FIELD)
 					case .Rename:
 						rename := rename_field(c, FIELD, &b.edit, b.label, &b.editing, b.style)
 						s = rename.field
@@ -1074,8 +1074,8 @@ leaving_a_field_mid_composition_drops_the_ime_for_a_frame :: proc(t: ^testing.T)
 	rig_init(&f.rig, proc(r: ^Rig) {
 		f := (^Two_Fields)(r)
 		if column(&r.c, {width = fill(), height = fill(), gap = 10}) {
-			text_field(&r.c, id_root("a"), &f.a)
-			text_field(&r.c, id_root("b"), &f.b)
+			text_field(&r.c, &f.a, id = id_root("a"))
+			text_field(&r.c, &f.b, id = id_root("b"))
 		}
 	})
 	f.c.text = &sys

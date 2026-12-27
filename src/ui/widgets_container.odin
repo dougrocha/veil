@@ -95,17 +95,18 @@ Thumb :: struct {
 }
 
 @(deferred_in = scroll_area_done, require_results)
-scroll_area :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> bool {
+scroll_area :: proc(c: ^Context, id: Key, s: Scroll_Style = {}) -> bool {
 	scroll_area_begin(c, id, s)
 	return true
 }
 
 @(private = "file")
-scroll_area_done :: proc(c: ^Context, _: Id, _: Scroll_Style) {
+scroll_area_done :: proc(c: ^Context, _: Key, _: Scroll_Style) {
 	scroll_area_end(parent_box(c))
 }
 
-scroll_area_begin :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> ^Box {
+scroll_area_begin :: proc(c: ^Context, id: Key, s: Scroll_Style = {}) -> ^Box {
+	id := key_id(c, id)
 	frame := box(c, id_child(id, "scroll frame"))
 	frame.width, frame.height = s.width, s.height
 	frame.paint = s.paint

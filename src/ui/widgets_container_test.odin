@@ -98,7 +98,7 @@ grid_view :: proc(r: ^Rig) {
 	b := (^Bench)(r)
 	c := &r.c
 	if b.keys_from != 0 {
-		s := search_field(c, b.keys_from, &b.query, "Search", {width = fill(), height = dip(30)})
+		s := search_field(c, &b.query, "Search", {width = fill(), height = dip(30)}, id = b.keys_from)
 		b.submitted += int(s.submitted)
 	}
 	l := grid_begin(

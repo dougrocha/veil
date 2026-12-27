@@ -6,7 +6,7 @@ An immediate-mode UI: the app describes the whole screen again every frame, as b
 ui.begin(&c, frame, &list)
 if ui.row(&c, {width = ui.fill(), gap = 8}) {
 	ui.label(&c, "Dark mode", width = ui.fill())
-	ui.toggle(&c, ui.id(&c, "dark"), &dark)
+	ui.toggle(&c, &dark)
 }
 out := ui.end(&c)
 ```
@@ -30,7 +30,34 @@ Without the `if`, it doesn't compile. `if !ui.menu(...) do return` does compile,
 
 - `ui.parent_box(c)` is the box of the block you are in.
 - When braces don't fit, such as a row that starts in one proc and ends in another, use `row_begin` and `column_begin`, which return the box, and end it with `ui.pop(box)`. `scroll_area`, `menu`, `submenu`, `picker`, `popover` and `modal` have a `_begin` and an `_end`.
-- A row or column that remembers something, such as its scroll position, needs an ID: `if ui.column(c, {flags = {.Scroll_Y}}, id = ui.id(c, "list")) { }`.
+- A row or column that remembers something, such as its scroll position, needs an ID: `if ui.column(c, {flags = {.Scroll_Y}}, id = "list") { }`.
+
+## IDs
+
+Veil knows a part from one frame to the next by its ID. Most parts make their own:
+
+| Part | Its ID comes from |
+| --- | --- |
+| `button`, `pill`, `tab_pill`, `settings_row` | The title |
+| `icon_button` | The tip |
+| `toggle`, `text_field`, `text_editor`, `search_field` | The pointer to the value |
+
+`combo`, `progress`, `image` and `scroll_area` have nothing to make one from, so they take a name first: `ui.combo(c, "device", value)`.
+
+Give a part its own ID with `id`:
+
+```odin
+ui.button(c, "Pause" if playing else "Play", id = "play")
+for device, i in devices do ui.button(c, "Remove", id = ui.id(c, "remove", i))
+```
+
+This is needed when
+
+- the title changes while the part is on screen. Otherwise it loses its focus and animation.
+- two parts in the same block have the same title.
+- the pointer is to a local variable, or into an array that grows.
+
+An ID only has to be unique in its block, if that block has an ID too. `duplicate_ids` in what `ui.end` returns counts the clashes. For a part you refer to from elsewhere, such as a menu, use a fixed one: `ACTIONS := ui.id_root("actions")`.
 
 ## Sizes
 
@@ -62,7 +89,7 @@ Without a style, a part follows the theme. Start from its style and change what 
 ```odin
 square := ui.toggle_style(c.theme)
 square.radius, square.thumb_radius = 4, 2
-ui.toggle(c, id, &dark, style = square)
+ui.toggle(c, &dark, style = square)
 ```
 
 To change every one of them in the app, put the style in the theme:

@@ -191,7 +191,6 @@ icon :: proc(c: ^Context, glyph: string, size: f32 = 16, tone := Tone.Text) -> ^
 
 button :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	kind := Button_Kind.Secondary,
 	glyph := "",
@@ -199,7 +198,9 @@ button :: proc(
 	busy := false,
 	width := Size{},
 	style: Maybe(Button_Style) = nil,
+	id: Key = nil,
 ) -> Signal {
+	id := key_id(c, id, title if title != "" else glyph)
 	look := style.? or_else button_style(c.theme, kind)
 	stack := Stack_Style {
 		flags   = {.Clickable, .Focusable},
@@ -243,7 +244,6 @@ button :: proc(
 
 icon_button :: proc(
 	c: ^Context,
-	id: Id,
 	glyph: string,
 	tip: string,
 	size: f32 = 0,
@@ -252,7 +252,9 @@ icon_button :: proc(
 	dim := false,
 	disabled := false,
 	glyph_size: f32 = BUTTON_GLYPH,
+	id: Key = nil,
 ) -> Signal {
+	id := key_id(c, id, tip)
 	colors := &c.theme.colors
 	side := size if size > 0 else c.theme.metrics.icon_button
 	b := box(c, id, {.Clickable, .Focusable})
@@ -269,14 +271,15 @@ icon_button :: proc(
 
 toggle :: proc(
 	c: ^Context,
-	id: Id,
 	on: ^bool,
 	name := "",
 	disabled := false,
 	style: Maybe(Toggle_Style) = nil,
+	id: Key = nil,
 ) -> (
 	changed: bool,
 ) {
+	id := key_id(c, id, pointer_id(c, on))
 	look := frame_new(c, Toggle_Look)
 	look.style = style.? or_else toggle_style(c.theme)
 	b := box(c, id, {.Clickable, .Focusable})
@@ -303,7 +306,7 @@ combo_menu :: proc(id: Id) -> Id {
 
 combo :: proc(
 	c: ^Context,
-	id: Id,
+	id: Key,
 	value: string,
 	name := "",
 	glyph := "",
@@ -313,6 +316,7 @@ combo :: proc(
 ) -> (
 	out: Combo_Signal,
 ) {
+	id := key_id(c, id)
 	m := &c.theme.metrics
 	colors := &c.theme.colors
 	style := Stack_Style {
@@ -348,16 +352,17 @@ combo :: proc(
 
 pill :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	glyph := "",
 	kind := Pill_Kind.Standard,
 	icon_only := false,
 	removable := false,
 	disabled := false,
+	id: Key = nil,
 ) -> (
 	out: Pill_Signal,
 ) {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	height := c.theme.metrics.control_height
 	side := height if icon_only else 0
@@ -416,7 +421,6 @@ tab_action :: proc(id: Id) -> Id {
 
 tab_pill :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	glyph := "",
 	tile := Color{},
@@ -424,9 +428,11 @@ tab_pill :: proc(
 	action := Tab_Action.None,
 	unread := false,
 	width := Size{kind = .Fit, min = 96, max = 240},
+	id: Key = nil,
 ) -> (
 	out: Tab_Signal,
 ) {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	style := Stack_Style {
 		flags  = {.Clickable, .Focusable, .Context_Menu},
@@ -526,7 +532,8 @@ spinner :: proc(c: ^Context, size: f32 = 16, tone := Tone.Muted) -> ^Box {
 	return b
 }
 
-progress :: proc(c: ^Context, id: Id, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
+progress :: proc(c: ^Context, id: Key, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
+	id := key_id(c, id)
 	colors := &c.theme.colors
 	b := box(c, id)
 	b.width, b.height = width, dip(PROGRESS_HEIGHT)
@@ -553,13 +560,14 @@ progress :: proc(c: ^Context, id: Id, value: Maybe(f32), name := "", width := Si
 
 image :: proc(
 	c: ^Context,
-	id: Id,
+	id: Key,
 	texture: draw.Texture,
 	ready: bool,
 	width, height: Size,
 	style := Image_Style{},
 	name := "",
 ) -> ^Box {
+	id := key_id(c, id)
 	colors := &c.theme.colors
 	b := box(c, id)
 	b.width, b.height = width, height
@@ -691,7 +699,8 @@ badge_dot :: proc(c: ^Context, tone := Tone.Accent, ring := Color{}) -> ^Box {
 }
 
 @(deferred_in = settings_row_end, require_results)
-settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := "", disabled := false) -> bool {
+settings_row :: proc(c: ^Context, title: string, detail := "", glyph := "", disabled := false, id: Key = nil) -> bool {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	b := stack_box(c, id, .Row, {width = fill(), height = fit(min = 44), gap = 14, pad = pad_xy(12, 7)})
 	b.disabled ||= disabled
@@ -707,7 +716,7 @@ settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := 
 }
 
 @(private = "file")
-settings_row_end :: proc(c: ^Context, _: Id, _: string, _: string, _: string, _: bool) {
+settings_row_end :: proc(c: ^Context, _: string, _: string, _: string, _: bool, _: Key) {
 	pop(parent_box(c))
 }
 

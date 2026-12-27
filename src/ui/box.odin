@@ -13,6 +13,11 @@ Rect :: draw.Rect
 
 Id :: distinct u64
 
+Key :: union {
+	Id,
+	string,
+}
+
 Flag :: enum u32 {
 	Clickable,
 	Focusable,
@@ -253,6 +258,22 @@ id :: proc(c: ^Context, key: string, index: int = 0) -> Id {
 	return id_child(parent_box(c).seed, key, index)
 }
 
+@(private)
+key_id :: proc(c: ^Context, key: Key, own: Key = nil) -> Id {
+	switch k in key if key != nil else own {
+	case Id:
+		return k
+	case string:
+		return id(c, k)
+	}
+	return 0
+}
+
+@(private)
+pointer_id :: proc(c: ^Context, pointer: rawptr) -> Id {
+	return id(c, "", int(uintptr(pointer)))
+}
+
 parent_box :: proc(c: ^Context) -> ^Box {
 	return c.stack[len(c.stack) - 1]
 }
@@ -288,31 +309,31 @@ within :: proc(c: ^Context, b: ^Box) -> ^Box {
 }
 
 @(deferred_in = stack_end, require_results)
-row :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> bool {
+row :: proc(c: ^Context, s: Stack_Style = {}, id: Key = nil) -> bool {
 	row_begin(c, s, id)
 	return true
 }
 
-row_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> ^Box {
-	b := stack_box(c, id, .Row, s)
+row_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Key = nil) -> ^Box {
+	b := stack_box(c, key_id(c, id), .Row, s)
 	push(c, b)
 	return b
 }
 
 @(deferred_in = stack_end, require_results)
-column :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> bool {
+column :: proc(c: ^Context, s: Stack_Style = {}, id: Key = nil) -> bool {
 	column_begin(c, s, id)
 	return true
 }
 
-column_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id = 0) -> ^Box {
-	b := stack_box(c, id, .Column, s)
+column_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Key = nil) -> ^Box {
+	b := stack_box(c, key_id(c, id), .Column, s)
 	push(c, b)
 	return b
 }
 
 @(private = "file")
-stack_end :: proc(c: ^Context, _: Stack_Style, _: Id) {
+stack_end :: proc(c: ^Context, _: Stack_Style, _: Key) {
 	pop(parent_box(c))
 }
 

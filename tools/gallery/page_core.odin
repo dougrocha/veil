@@ -61,7 +61,7 @@ core_register :: proc "contextless" () {
 }
 
 core_page :: proc(c: ^ui.Context) {
-	if ui.column(c, {width = ui.fill(), pad = {18, 14, 18, 18}, gap = 18}, id = ui.id(c, "core")) {
+	if ui.column(c, {width = ui.fill(), pad = {18, 14, 18, 18}, gap = 18}, id = "core") {
 		core_type(c)
 		core_colors(c)
 		if ui.row(c, {width = ui.fill(), gap = 18, align = .Start}) {
@@ -232,7 +232,7 @@ core_motion :: proc(c: ^ui.Context) {
 		if ui.row(
 			c,
 			{width = ui.dip(SLIDE_WIDTH), pad = ui.pad_all(KNOB_INSET), paint = {fill = colors.control, radii = 14}},
-			id = ui.id(c, "track"),
+			id = "track",
 		) {
 			track := ui.parent_box(c)
 			t := ui.anim(c, track.id, 1 if core.slid else 0, ui.ANIM_SPRING)
@@ -281,7 +281,7 @@ core_scroll :: proc(c: ^ui.Context) {
 					radii = c.theme.metrics.pane_radius,
 				},
 			},
-			id = ui.id(c, "rows"),
+			id = "rows",
 		) {
 			list := ui.parent_box(c)
 			ui.signal(c, list)

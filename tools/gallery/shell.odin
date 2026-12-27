@@ -98,7 +98,7 @@ title_bar :: proc(h: ^Host) {
 	c := &h.c
 	colors := &c.theme.colors
 	height := ui.dip(c.theme.metrics.title_bar_height)
-	if ui.row(c, {width = ui.fill(), height = height, gap = 8, pad = {12, 0, 0, 0}}, id = ui.id(c, "title bar")) {
+	if ui.row(c, {width = ui.fill(), height = height, gap = 8, pad = {12, 0, 0, 0}}, id = "title bar") {
 		bar := ui.parent_box(c)
 		bar.region = .Caption
 		icon := ui.box(c)
@@ -146,7 +146,7 @@ sidebar :: proc(h: ^Host) {
 		stroke_width = 1,
 		radii        = c.theme.metrics.pane_radius,
 	}
-	if ui.column(c, {width = ui.dip(SIDEBAR_WIDTH), height = ui.fill(), paint = pane}, id = ui.id(c, "sidebar")) {
+	if ui.column(c, {width = ui.dip(SIDEBAR_WIDTH), height = ui.fill(), paint = pane}, id = "sidebar") {
 		if ui.row(
 			c,
 			{width = ui.fill(), height = ui.dip(c.theme.metrics.pane_header), gap = 8, pad = {10, 0, 10, 0}},
@@ -188,7 +188,7 @@ page_list :: proc(h: ^Host) {
 		pad    = {6, 2, 6, 6},
 		gap    = 2,
 	}
-	if ui.column(c, style, id = ui.id(c, "pages")) {
+	if ui.column(c, style, id = "pages") {
 		list := ui.parent_box(c)
 		ui.box_describe(list, .List, "Pages")
 		if ui.box_key(c, list, {key = .Down}) do ui.focus_move(c, list.id, 1)
