@@ -365,3 +365,33 @@ image_fits :: proc(t: ^testing.T) {
 	r, _ = image_place(box, {}, {}, .Contain)
 	testing.expect_value(t, r, box)
 }
+
+@(private = "file")
+styles_view :: proc(r: ^Rig) {
+	c := &r.c
+	column(c, 0, {gap = 10, align = .Start})
+	look := button_style(c.theme, .Primary)
+	look.fill = {1, 2, 3, 255}
+	button(c, SAVE, "Save", .Primary, style = look)
+	button(c, LAST, "Last", .Primary)
+	drawn := toggle_style(c.theme)
+	drawn.draw = proc(_: ^Context, _: ^Box, _: ^draw.List, _: Toggle_Look) {}
+	on := r.flags["on"]
+	if toggle(c, OFF, &on, style = drawn) do r.flags["on"] = on
+}
+
+@(test)
+own_style_beats_the_theme_and_keeps_the_behavior :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, styles_view)
+	testing.expect_value(t, r.c.live[LAST].paint.fill, r.theme.colors.accent)
+	r.theme.buttons[.Primary] = Button_Style {
+		fill = {4, 5, 6, 255},
+	}
+	frame(&r)
+	testing.expect_value(t, r.c.live[LAST].paint.fill, Color{4, 5, 6, 255})
+	testing.expect_value(t, r.c.live[SAVE].paint.fill, Color{1, 2, 3, 255})
+	click_id(&r, OFF)
+	testing.expect(t, r.flags["on"])
+}

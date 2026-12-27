@@ -108,12 +108,6 @@ CLOSE_GLYPH_SCALE :: 0.72
 BUTTON_GLYPH :: 12
 
 @(private = "file")
-TOGGLE_WIDTH :: 34
-
-@(private = "file")
-TOGGLE_HEIGHT :: 20
-
-@(private = "file")
 PROGRESS_HEIGHT :: 4
 
 @(private = "file")
@@ -136,14 +130,6 @@ RINGED_DOT_SIDE :: 8
 
 @(private = "file")
 DOT_RING :: 1.5
-
-@(private = "file")
-Face :: struct {
-	rest, hover, down: Color,
-	stroke:            Color,
-	ink:               Color,
-	raised:            bool,
-}
 
 tone_color :: proc(c: ^Context, tone: Tone) -> Color {
 	colors := &c.theme.colors
@@ -170,6 +156,22 @@ tone_color :: proc(c: ^Context, tone: Tone) -> Color {
 	return colors.text
 }
 
+text :: proc(
+	c: ^Context,
+	str: string,
+	style: Text_Style,
+	color: Color,
+	options := Text_Options{},
+	width := Size{},
+) -> ^Box {
+	b := box(c)
+	b.width = width
+	box_text(c, b, str, style, color, options)
+	if b.disabled do b.opacity = DISABLED_OPACITY
+	box_describe(b, .Text, str)
+	return b
+}
+
 label :: proc(
 	c: ^Context,
 	str: string,
@@ -178,10 +180,7 @@ label :: proc(
 	options := Text_Options{},
 	width := Size{},
 ) -> ^Box {
-	b := words(c, str, role, tone_color(c, tone), options, width)
-	if b.disabled do b.opacity = DISABLED_OPACITY
-	box_describe(b, .Text, str)
-	return b
+	return text(c, str, c.theme.text[role], tone_color(c, tone), options, width)
 }
 
 icon :: proc(c: ^Context, glyph: string, size: f32 = 16, tone := Tone.Text) -> ^Box {
@@ -199,22 +198,23 @@ button :: proc(
 	disabled := false,
 	busy := false,
 	width := Size{},
+	style: Maybe(Button_Style) = nil,
 ) -> Signal {
-	m := &c.theme.metrics
-	style := Stack_Style {
+	look := style.? or_else button_style(c.theme, kind)
+	stack := Stack_Style {
 		flags   = {.Clickable, .Focusable},
 		width   = width,
-		height  = dip(m.control_height),
+		height  = dip(look.height),
 		gap     = 7,
-		pad     = pad_xy(12, 0),
+		pad     = pad_xy(look.pad, 0),
 		justify = .Center,
 	}
-	b := stack_box(c, id, .Row, style)
+	b := stack_box(c, id, .Row, stack)
 	b.disabled ||= disabled
-	b.paint.radii = m.control_radius
+	b.paint.radii = look.radius
 	b.ring = .Outside
 	s := signal(c, b)
-	ink := face_apply(c, b, button_face(c, kind), s)
+	ink := look_apply(b, look, s)
 	box_describe(b, .Button, title, "", {.Busy} if busy else {})
 	within(c, b)
 	if busy {
@@ -234,8 +234,9 @@ button :: proc(
 		glyph_box(c, glyph, BUTTON_GLYPH, ink)
 	}
 	if title != "" {
-		text := words(c, title, .Body, ink, {trim = .Ellipsis})
-		if busy && glyph == "" do text.opacity = 0
+		words := box(c)
+		box_text(c, words, title, look.text, ink, {trim = .Ellipsis})
+		if busy && glyph == "" do words.opacity = 0
 	}
 	return s
 }
@@ -266,27 +267,32 @@ icon_button :: proc(
 	return s
 }
 
-toggle :: proc(c: ^Context, id: Id, on: ^bool, name := "", disabled := false) -> (changed: bool) {
+toggle :: proc(
+	c: ^Context,
+	id: Id,
+	on: ^bool,
+	name := "",
+	disabled := false,
+	style: Maybe(Toggle_Style) = nil,
+) -> (
+	changed: bool,
+) {
+	look := frame_new(c, Toggle_Look)
+	look.style = style.? or_else toggle_style(c.theme)
 	b := box(c, id, {.Clickable, .Focusable})
 	b.disabled ||= disabled
-	b.width, b.height = dip(TOGGLE_WIDTH), dip(TOGGLE_HEIGHT)
+	b.width, b.height = dip(look.style.width), dip(look.style.height)
+	b.paint.radii = look.style.radius
 	b.ring = .Outside
 	s := signal(c, b)
 	if s.clicked {
 		on^ = !on^
 		changed = true
 	}
-	colors := &c.theme.colors
-	t := anim(c, b.id, 1 if on^ else 0, ANIM_NORMAL)
-	track_off := color_alpha(colors.text, (0.2 if c.theme.dark else 0.28) + 0.08 * s.hot_t)
-	track_on := color_mix(color_mix(colors.accent, colors.accent_hover, s.hot_t), colors.accent_down, s.down_t)
-	b.paint.fill = color_mix(track_off, track_on, t)
-	b.paint.radii = TOGGLE_HEIGHT / 2
+	look.on, look.hover, look.down = anim(c, b.id, 1 if on^ else 0, ANIM_NORMAL), s.hot_t, s.down_t
 	if b.disabled do b.opacity = DISABLED_OPACITY
-	thumb := frame_new(c, Thumb)
-	thumb^ = {t, s.down_t, color_mix(draw.WHITE, colors.on_accent, t)}
-	b.draw_data = thumb
-	b.draw = thumb_draw
+	b.draw_data = look
+	b.draw = toggle_draw
 	box_describe(b, .Toggle, name_or_parent(c, name), "On" if on^ else "Off", {.Checked} if on^ else {})
 	return
 }
@@ -322,9 +328,9 @@ combo :: proc(
 	b.ring = .Outside
 	out.signal = signal(c, b)
 	out.expanded = overlay_is_open(c, combo_menu(b.id))
-	face := button_face(c, .Secondary)
-	if out.expanded do face.rest = face.hover
-	ink := face_apply(c, b, face, out.signal)
+	look := button_style_derived(c.theme, .Secondary)
+	if out.expanded do look.fill = look.fill_hover
+	ink := look_apply(b, look, out.signal)
 	if !b.disabled && !out.expanded {
 		out.open = out.clicked
 		for want in ([?]input.Key_Combo{{key = .Down}, {.Down, {.Alt}}, {key = .F4}}) {
@@ -368,22 +374,22 @@ pill :: proc(
 	b.paint.radii = height / 2
 	b.ring = .Outside
 	out.signal = signal(c, b)
-	face: Face
+	look: Button_Style
 	switch kind {
 	case .Standard:
-		face = button_face(c, .Secondary)
+		look = button_style_derived(c.theme, .Secondary)
 	case .Primary:
-		face = button_face(c, .Primary)
+		look = button_style_derived(c.theme, .Primary)
 	case .Tag:
 		tint := color_alpha(colors.accent, 0.2 if c.theme.dark else 0.12)
-		face = {
-			rest  = tint,
-			hover = color_alpha(colors.accent, 0.3 if c.theme.dark else 0.18),
-			down  = tint,
-			ink   = colors.text,
+		look = {
+			fill       = tint,
+			fill_hover = color_alpha(colors.accent, 0.3 if c.theme.dark else 0.18),
+			fill_down  = tint,
+			ink        = colors.text,
 		}
 	}
-	ink := face_apply(c, b, face, out.signal)
+	ink := look_apply(b, look, out.signal)
 	box_describe(b, .Pill, title)
 	if removable && !b.disabled {
 		out.remove = box_key(c, b, {key = .Delete}, false) || box_key(c, b, {key = .Backspace}, false)
@@ -700,12 +706,6 @@ settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := 
 }
 
 @(private = "file")
-Thumb :: struct {
-	t, down: f32,
-	color:   Color,
-}
-
-@(private = "file")
 Arc :: struct {
 	color:  Color,
 	moving: bool,
@@ -773,40 +773,13 @@ ghost_square :: proc(c: ^Context, b: ^Box, glyph: string, side, size: f32, ink: 
 }
 
 @(private = "file")
-button_face :: proc(c: ^Context, kind: Button_Kind) -> Face {
-	colors := &c.theme.colors
-	switch kind {
-	case .Primary:
-		return {colors.accent, colors.accent_hover, colors.accent_down, {}, colors.on_accent, false}
-	case .Destructive:
-		return {
-			rest = colors.danger,
-			hover = color_mix(colors.danger, draw.WHITE, 0.1),
-			down = color_mix(colors.danger, {0, 0, 0, 255}, 0.12),
-			ink = colors.on_danger,
-		}
-	case .Ghost:
-		return {{}, colors.hover, colors.down, {}, colors.text, false}
-	case .Secondary, .Secondary_Destructive:
-	}
-	return {
-		colors.control,
-		colors.control_hover,
-		colors.control_down,
-		colors.control_border,
-		colors.danger_text if kind == .Secondary_Destructive else colors.text,
-		!c.theme.dark,
-	}
-}
-
-@(private = "file")
-face_apply :: proc(c: ^Context, b: ^Box, face: Face, s: Signal) -> Color {
-	b.paint.fill = color_mix(color_mix(face.rest, face.hover, s.hot_t), face.down, s.down_t)
-	b.paint.stroke = face.stroke
+look_apply :: proc(b: ^Box, look: Button_Style, s: Signal) -> Color {
+	b.paint.fill = color_mix(color_mix(look.fill, look.fill_hover, s.hot_t), look.fill_down, s.down_t)
+	b.paint.stroke = look.border
 	b.paint.stroke_width = 1
-	if face.raised do b.paint.shadows[0] = {color_alpha({0, 0, 0, 0x14}, 1 - s.down_t), 2, {0, 1}, 0}
+	if look.raised do b.paint.shadows[0] = {color_alpha({0, 0, 0, 0x14}, 1 - s.down_t), 2, {0, 1}, 0}
 	if b.disabled do b.opacity = DISABLED_OPACITY
-	return face.ink
+	return look.ink
 }
 
 @(private = "file")
@@ -829,18 +802,6 @@ in_view :: proc(b: ^Box, l: ^draw.List) -> bool {
 @(private = "file")
 turn :: proc(c: ^Context, seconds: f64) -> f32 {
 	return f32(math.mod(c.now, seconds) / seconds)
-}
-
-@(private = "file")
-thumb_draw :: proc(c: ^Context, b: ^Box, l: ^draw.List) {
-	thumb := (^Thumb)(b.draw_data)
-	inset := px(c, 3)
-	side := b.rect.h - 2 * inset
-	width := side + px(c, 3) * thumb.down
-	travel := b.rect.w - 2 * inset - width
-	r := Rect{b.rect.x + inset + travel * thumb.t, b.rect.y + inset, width, side}
-	draw.shadow(l, r, side / 2, 2 * c.scale, {0, c.scale}, {0, 0, 0, 0x33})
-	draw.rect(l, r, thumb.color, side / 2)
 }
 
 @(private = "file")

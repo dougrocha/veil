@@ -113,6 +113,8 @@ Theme :: struct {
 	text:    [Text_Role]Text_Style,
 	metrics: Metrics,
 	motion:  Motion,
+	buttons: [Button_Kind]Maybe(Button_Style),
+	toggle:  Maybe(Toggle_Style),
 }
 
 DEFAULT_ACCENT :: Color{0x00, 0x78, 0xD4, 0xFF}
