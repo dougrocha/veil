@@ -235,7 +235,7 @@ typing_undo_and_a_new_width_lay_out_as_a_whole_text :: proc(t: ^testing.T) {
 	defer edit_destroy(&e)
 	p := EDITOR
 	spliced := 0
-	for i in 0 ..< 300 {
+	for _ in 0 ..< 300 {
 		switch below(&r, 10) {
 		case 0:
 			for _ in 0 ..< 3 do edit_op(&e, nil, .Undo)
