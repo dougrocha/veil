@@ -689,7 +689,7 @@ key_route :: proc(c: ^Context, e: input.Key_Event) {
 		return
 	}
 	if !e.down do return
-	if e.key == .Escape && (c.press.dragging || c.key_press != 0) {
+	if e.key == .Escape && (c.press.id != 0 && c.press.dragging || c.key_press != 0) {
 		press_cancel(c)
 		c.key_press = 0
 		c.queue[index].used = true
