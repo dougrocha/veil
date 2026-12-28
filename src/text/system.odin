@@ -17,6 +17,10 @@ System :: struct {
 	frame:        u64,
 	allocator:    runtime.Allocator,
 	empty:        Layout,
+
+	// Keys in layouts, which may be gone.
+	splice_sources: [SPLICE_SOURCES]u64,
+	splice_next:    int,
 }
 
 Cached_Layout :: struct {
@@ -105,7 +109,10 @@ layout :: proc(s: ^System, str: string, p: Params, spans: []Span = nil) -> ^Layo
 		cached_free(s, entry)
 		delete_key(&s.layouts, key)
 	}
-	built, ok := layout_make(s, str, p, spans, s.allocator)
+	built, ok := layout_splice(s, str, p, spans, s.allocator)
+	if !ok {
+		built, ok = layout_make(s, str, p, spans, s.allocator)
+	}
 	if !ok {
 		return &s.empty
 	}
@@ -118,6 +125,7 @@ layout :: proc(s: ^System, str: string, p: Params, spans: []Span = nil) -> ^Layo
 	entry.bytes = cached_bytes(entry)
 	s.layouts[key] = entry
 	s.layout_bytes += entry.bytes
+	splice_remember(s, key, str, p, spans)
 	return &entry.layout
 }
 
