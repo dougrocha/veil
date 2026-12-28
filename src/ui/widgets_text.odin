@@ -198,21 +198,24 @@ Shape :: struct {
 	caret:   Rect,
 }
 
-text_field :: proc(c: ^Context, id: Id, e: ^txt.Edit, style := Field_Style{}) -> Field_Signal {
+text_field :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Id_Key = nil) -> Field_Signal {
+	id := key_id(c, id, pointer_id(c, e))
 	return field_build(c, id, e, style, .Line)
 }
 
-text_editor :: proc(c: ^Context, id: Id, e: ^txt.Edit, style := Field_Style{}) -> Field_Signal {
+text_editor :: proc(c: ^Context, e: ^txt.Edit, style := Field_Style{}, id: Id_Key = nil) -> Field_Signal {
+	id := key_id(c, id, pointer_id(c, e))
 	return field_build(c, id, e, style, .Editor)
 }
 
 search_field :: proc(
 	c: ^Context,
-	id: Id,
 	e: ^txt.Edit,
 	placeholder := "Search",
 	style := Field_Style{},
+	id: Id_Key = nil,
 ) -> Field_Signal {
+	id := key_id(c, id, pointer_id(c, e))
 	style := style
 	style.placeholder = placeholder
 	if style.icon == "" do style.icon = GLYPH_SEARCH
@@ -309,10 +312,12 @@ key_recorder :: proc(
 	colors := &c.theme.colors
 	m := &c.theme.metrics
 	view := data(c, id, Recorder_View)
-	line := row(c, id_child(id, "line"), {flags = {.Block}, gap = 4, height = dip(m.control_height)})
+	line := row_begin(c, {flags = {.Block}, gap = 4, height = dip(m.control_height)}, id = id_child(id, "line"))
+	defer pop(line)
 	line.disabled ||= style.disabled
 	{
-		slot := row(c, 0, {width = dip(22), height = dip(22)})
+		slot := row_begin(c, {width = dip(22), height = dip(22)})
+		defer pop(slot)
 		slot.disabled = line.disabled
 		shown := style.can_reset && !view.recording && (mouse_over(c, line.id) || c.focus == id && c.focus_ring)
 		if style.can_reset && field_button(c, "reset", "Use Default", GLYPH_RESET, 22, shown) {
@@ -320,9 +325,8 @@ key_recorder :: proc(
 		}
 	}
 
-	b := row(
+	b := row_begin(
 		c,
-		id,
 		{
 			flags = {.Clickable, .Focusable, .Context_Menu},
 			width = style.width if style.width != {} else dip(RECORDER_WIDTH),
@@ -330,7 +334,9 @@ key_recorder :: proc(
 			pad = pad_xy(10, 0),
 			justify = .Center,
 		},
+		id = id,
 	)
+	defer pop(b)
 	if b.disabled do b.opacity = DISABLED_FADE
 	s := signal(c, b)
 	out.signal = s
@@ -505,9 +511,8 @@ field_button :: proc(c: ^Context, key, name, glyph: string, side: f32, shown: bo
 rename_label :: proc(c: ^Context, id: Id, name: string, style: Field_Style) -> Signal {
 	colors := &c.theme.colors
 	m := &c.theme.metrics
-	b := row(
+	b := row_begin(
 		c,
-		id,
 		{
 			flags = {.Clickable, .Focusable, .Context_Menu},
 			width = fit(0, style.width.max) if style.width.kind == .Fit else style.width,
@@ -516,7 +521,9 @@ rename_label :: proc(c: ^Context, id: Id, name: string, style: Field_Style) -> S
 			pad = pad_xy(9, 0),
 			paint = {radii = style.radius.? or_else m.control_radius},
 		},
+		id = id,
 	)
+	defer pop(b)
 	if style.align == .Center do b.justify = .Center
 	b.disabled ||= style.disabled
 	b.ring = .Inside
@@ -660,7 +667,8 @@ field_message :: proc(c: ^Context, id: Id, style: Field_Style) {
 	failed := style.error != ""
 	str := style.error if failed else style.note
 	caption := c.theme.text[.Caption]
-	line := row(c, 0, {gap = 5, pad = {2, 0, 2, 0}, height = fit(caption.line_height)})
+	line := row_begin(c, {gap = 5, pad = {2, 0, 2, 0}, height = fit(caption.line_height)})
+	defer pop(line)
 	if style.width.kind != .Fit do line.width = fill()
 	if style.align == .Center do line.justify = .Center
 	shown := anim(c, id, 1 if failed else 0, ANIM_NORMAL, u32(Field_Channel.Message), 0)

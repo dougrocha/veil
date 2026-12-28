@@ -13,6 +13,11 @@ Rect :: draw.Rect
 
 Id :: distinct u64
 
+Id_Key :: union {
+	Id,
+	string,
+}
+
 Flag :: enum u32 {
 	Clickable,
 	Focusable,
@@ -153,6 +158,7 @@ Box :: struct {
 	opacity:   f32,
 	scale:     f32,
 	disabled:  bool,
+	block:     bool,
 	cursor:    Maybe(input.Cursor),
 	region:    Region,
 	text:      ^Box_Text,
@@ -253,6 +259,22 @@ id :: proc(c: ^Context, key: string, index: int = 0) -> Id {
 	return id_child(parent_box(c).seed, key, index)
 }
 
+@(private)
+key_id :: proc(c: ^Context, key: Id_Key, own: Id_Key = nil) -> Id {
+	switch k in key {
+	case Id:
+		if k != 0 do return k
+	case string:
+		return id(c, k)
+	}
+	return key_id(c, own) if own != nil else 0
+}
+
+@(private)
+pointer_id :: proc(c: ^Context, pointer: rawptr) -> Id {
+	return id(c, "", int(uintptr(pointer)))
+}
+
 parent_box :: proc(c: ^Context) -> ^Box {
 	return c.stack[len(c.stack) - 1]
 }
@@ -281,24 +303,59 @@ pop :: proc(b: ^Box) {
 	assert(top == b, "ui: boxes popped out of order")
 }
 
-@(deferred_out = pop)
-within :: proc(c: ^Context, b: ^Box) -> ^Box {
+@(private)
+UNPOPPED :: "ui: a box pushed inside a block was never popped"
+
+block_push :: proc(c: ^Context, b: ^Box) {
+	b.block = true
+	push(c, b)
+}
+
+block_end :: proc(c: ^Context) {
+	b := parent_box(c)
+	assert(b.block, UNPOPPED)
+	pop(b)
+}
+
+@(deferred_in = within_end, require_results)
+within :: proc(c: ^Context, b: ^Box) -> bool {
+	push(c, b)
+	return true
+}
+
+@(private = "file")
+within_end :: proc(c: ^Context, b: ^Box) {
+	assert(parent_box(c) == b, UNPOPPED)
+	pop(b)
+}
+
+@(deferred_in = stack_end, require_results)
+row :: proc(c: ^Context, s: Stack_Style = {}, id: Id_Key = nil) -> bool {
+	block_push(c, stack_box(c, key_id(c, id), .Row, s))
+	return true
+}
+
+row_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id_Key = nil) -> ^Box {
+	b := stack_box(c, key_id(c, id), .Row, s)
 	push(c, b)
 	return b
 }
 
-@(deferred_out = pop)
-row :: proc(c: ^Context, id: Id = 0, s: Stack_Style = {}) -> ^Box {
-	b := stack_box(c, id, .Row, s)
+@(deferred_in = stack_end, require_results)
+column :: proc(c: ^Context, s: Stack_Style = {}, id: Id_Key = nil) -> bool {
+	block_push(c, stack_box(c, key_id(c, id), .Column, s))
+	return true
+}
+
+column_begin :: proc(c: ^Context, s: Stack_Style = {}, id: Id_Key = nil) -> ^Box {
+	b := stack_box(c, key_id(c, id), .Column, s)
 	push(c, b)
 	return b
 }
 
-@(deferred_out = pop)
-column :: proc(c: ^Context, id: Id = 0, s: Stack_Style = {}) -> ^Box {
-	b := stack_box(c, id, .Column, s)
-	push(c, b)
-	return b
+@(private = "file")
+stack_end :: proc(c: ^Context, _: Stack_Style, _: Id_Key) {
+	block_end(c)
 }
 
 stack_box :: proc(c: ^Context, id: Id, axis: Axis, s: Stack_Style) -> ^Box {
@@ -411,8 +468,8 @@ box_new :: proc(c: ^Context, id: Id, flags: Flags, parent: ^Box) -> ^Box {
 	b.seed = parent.seed if parent != nil else 0
 	c.box_count += 1
 	if id == 0 do return b
+	if b.id in c.live do c.duplicate_ids += 1
 	for (b.id in c.live) {
-		c.duplicate_ids += 1
 		b.id = id_child(b.id, "duplicate")
 	}
 	b.seed = b.id

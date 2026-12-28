@@ -20,13 +20,18 @@ main_pass_build :: proc(input: FrameInput, layout: ^LayoutBuilder, cull: ^CullBu
 	}
 	aspect := extent_aspect(input.targets.extent)
 	frustum := frustum_create_from_camera(&packet.camera, aspect)
-	list := build_draw_list(view, frustum, packet.camera.position, cull != nil)
+	list: DrawList
+	if cull != nil && input.opaque_runs != nil {
+		list = opaque_runs_draw_list(input.opaque_runs, view, frustum, packet.camera.position)
+	} else {
+		list = build_draw_list(view, frustum, packet.camera.position, cull != nil)
+	}
 	if cull != nil {
 		draws := cull_push_main(cull, list.opaque, frustum)
 		p.opaque = draws
 		draw_counters_add(&p.counters, draws.counters)
 	} else {
-		draws, _ := layout_push_runs(layout, list.opaque, nil)
+		draws, _ := layout_push_runs(layout, list.opaque, false)
 		p.opaque = draws
 		draw_counters_add(&p.counters, draws.counters)
 		p.draws_visible, p.meshes_culled = list.draws_visible, list.meshes_culled

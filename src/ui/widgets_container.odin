@@ -94,12 +94,21 @@ Thumb :: struct {
 	limit:         f32,
 }
 
-@(deferred_out = scroll_area_end)
-scroll_area :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> ^Box {
-	return scroll_area_begin(c, id, s)
+@(deferred_in = scroll_area_done, require_results)
+scroll_area :: proc(c: ^Context, id: Id_Key, s: Scroll_Style = {}) -> bool {
+	scroll_area_begin(c, id, s).block = true
+	return true
 }
 
-scroll_area_begin :: proc(c: ^Context, id: Id, s: Scroll_Style = {}) -> ^Box {
+@(private = "file")
+scroll_area_done :: proc(c: ^Context, _: Id_Key, _: Scroll_Style) {
+	region := parent_box(c)
+	assert(region.block, UNPOPPED)
+	scroll_area_end(region)
+}
+
+scroll_area_begin :: proc(c: ^Context, id: Id_Key, s: Scroll_Style = {}) -> ^Box {
+	id := key_id(c, id)
 	frame := box(c, id_child(id, "scroll frame"))
 	frame.width, frame.height = s.width, s.height
 	frame.paint = s.paint
@@ -364,6 +373,7 @@ List :: struct {
 	width:       f32,
 	content:     f32,
 	state:       ^List_State,
+	item:        List_Item,
 	result:      List_Result,
 }
 
@@ -453,14 +463,16 @@ grid_begin :: proc(c: ^Context, id: Id, name: string, items: Items, style: Grid_
 	return l
 }
 
-@(deferred_out = item_end)
-list_row :: proc(l: ^List, index: int) -> List_Item {
-	return item_begin(l, index)
+@(deferred_in = item_end, require_results)
+list_row :: proc(l: ^List, index: int) -> bool {
+	l.item = item_begin(l, index)
+	return true
 }
 
-@(deferred_out = item_end)
-grid_cell :: proc(l: ^List, index: int) -> List_Item {
-	return item_begin(l, index)
+@(deferred_in = item_end, require_results)
+grid_cell :: proc(l: ^List, index: int) -> bool {
+	l.item = item_begin(l, index)
+	return true
 }
 
 list_end :: proc(l: ^List) -> List_Result {
@@ -696,13 +708,13 @@ item_begin :: proc(l: ^List, index: int) -> (item: List_Item) {
 	if item.double_clicked do l.result.activate = index
 	if item.drag_started do l.result.drag = index
 	if at, asked := item.context_at.?; asked do l.result.context_menu = List_Context{index, at}
-	push(c, b)
+	block_push(c, b)
 	return
 }
 
 @(private = "file")
-item_end :: proc(item: List_Item) {
-	pop(item.box)
+item_end :: proc(l: ^List, _: int) {
+	block_end(l.ctx)
 }
 
 @(private = "file")
@@ -864,20 +876,24 @@ split_begin :: proc(c: ^Context, id: Id, size: ^f32, style: Split_Style = {}) ->
 	return s
 }
 
-@(deferred_out = pop)
-split_first :: proc(s: ^Split) -> ^Box {
+@(deferred_in = split_pane_end, require_results)
+split_first :: proc(s: ^Split) -> bool {
 	b := split_pane(s, "first")
 	if s.axis == .Row do b.width = dip(to_dip(s.ctx, s.size))
 	else do b.height = dip(to_dip(s.ctx, s.size))
-	push(s.ctx, b)
-	return b
+	block_push(s.ctx, b)
+	return true
 }
 
-@(deferred_out = pop)
-split_second :: proc(s: ^Split) -> ^Box {
-	b := split_pane(s, "second")
-	push(s.ctx, b)
-	return b
+@(deferred_in = split_pane_end, require_results)
+split_second :: proc(s: ^Split) -> bool {
+	block_push(s.ctx, split_pane(s, "second"))
+	return true
+}
+
+@(private = "file")
+split_pane_end :: proc(s: ^Split) {
+	block_end(s.ctx)
 }
 
 split_end :: proc(s: ^Split) -> Split_Result {

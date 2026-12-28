@@ -3,11 +3,15 @@ package main
 import "core:fmt"
 import "core:math/linalg"
 import "core:strings"
+import "core:sync"
+import "core:thread"
 import gfx "veil:graphics"
 import "veil:handles"
 
 main :: proc() {
 	check_shared_layout()
+	check_local_shadow_kinds()
+	check_shadow_near_limit()
 	check_id_overflow()
 	check_cull_batches()
 	check_cull_pass()
@@ -23,12 +27,18 @@ main :: proc() {
 	check_overlay_counters()
 	check_pool_nil()
 	check_history_sync()
+	check_shadow_casters_sync()
 	check_pick_ray()
 	check_runs_front_to_back()
+	check_opaque_runs_sync()
 	check_cascade_cache()
+	check_shadow_atlas_growth()
 	check_gpu_cull_compare()
+	check_image_decode()
+	check_image_cancel()
+	check_texture_stand_ins()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, pick ray, GPU cull compare, front-to-back runs, cascade cache",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, texture stand-ins, shadow atlas growth",
 	)
 }
 
@@ -92,12 +102,12 @@ check_shared_layout :: proc() {
 		material = {index = 9},
 	}
 	layout := gfx.layout_builder_make({instance_ids = 8, indirect_commands = 1})
-	shadow, dropped := gfx.layout_push_runs(&layout, {{mesh = &a, ids = {2, 3}}}, gfx.PipelineKind.Shadow)
+	shadow, dropped := gfx.layout_push_runs(&layout, {{mesh = &a, kind = .Shadow_Directional, ids = {2, 3}}}, true)
 	assert(!dropped)
 	assert(shadow.counters == gfx.DrawCounters{draw_calls = 1, indirect_calls = 1, triangles = 4})
-	assert(len(shadow.groups) == 1 && shadow.groups[0].kind == .Shadow)
+	assert(len(shadow.groups) == 1 && shadow.groups[0].kind == .Shadow_Local)
 	assert(shadow.groups[0].indirect == gfx.IndirectSpan{0, 1})
-	main, _ := gfx.layout_push_runs(&layout, {{mesh = &b, kind = .Mesh, ids = {4}}}, nil)
+	main, _ := gfx.layout_push_runs(&layout, {{mesh = &b, kind = .Mesh, ids = {4}}}, false)
 	assert(main.counters == gfx.DrawCounters{draw_calls = 1, triangles = 3})
 	assert(main.groups[0].indirect.count == 0 && len(main.groups[0].direct) == 1)
 	assert(
@@ -113,6 +123,60 @@ check_shared_layout :: proc() {
 	assert(result.indirect[0] == gfx.DrawIndexedIndirectCommand{6, 2, 10, 2, 0})
 }
 
+check_local_shadow_kinds :: proc() {
+	mesh := gfx.Mesh {
+		index_count = 6,
+	}
+	runs := []gfx.DrawRun {
+		{mesh = &mesh, kind = .Shadow_Directional, ids = {0}},
+		{mesh = &mesh, kind = .Shadow_Directional_Masked, ids = {1}},
+	}
+	layout := gfx.layout_builder_make({instance_ids = 8, indirect_commands = 8})
+	cpu, _ := gfx.layout_push_runs(&layout, runs, true)
+	assert(len(cpu.groups) == 2)
+	assert(cpu.groups[0].kind == .Shadow_Local && cpu.groups[1].kind == .Shadow_Local_Masked)
+	cull := gfx.cull_builder_make({instance_ids = 8, indirect_commands = 8})
+	gpu := gfx.cull_push_runs(&cull, runs, gfx.cull_push_view(&cull, {}, false), true, nil)
+	assert(len(gpu.groups) == 2)
+	assert(gpu.groups[0].kind == .Shadow_Local && gpu.groups[1].kind == .Shadow_Local_Masked)
+}
+
+check_shadow_near_limit :: proc() {
+	depth_at :: proc(view_proj: gfx.Mat4x4, pos: gfx.Vec3) -> f32 {
+		clip := view_proj * gfx.Vec4{pos.x, pos.y, pos.z, 1}
+		return clip.z / clip.w
+	}
+	RANGE :: f32(10)
+	assert(gfx.shadow_near_limited(0.1, RANGE) == 0.1)
+	assert(gfx.shadow_near_limited(0.1, 0) == 0.1)
+	for near in ([?]f32{0, 1e-6, 0.1, RANGE, RANGE * 2}) {
+		limited := gfx.shadow_near_limited(near, RANGE)
+		assert(limited > 0 && limited < RANGE)
+		point := gfx.PointLight {
+			range       = RANGE,
+			shadow_near = near,
+		}
+		spot := gfx.SpotLight {
+			direction    = {1, 0, 0},
+			range        = RANGE,
+			shadow_near  = near,
+			outer_cutoff = 0.7,
+		}
+		point_view_proj := gfx.compute_point_light_view_proj(point)[0]
+		spot_view_proj := gfx.compute_spot_light_view_proj(spot)
+		proj := gfx.point_shadow_proj(point)
+		last := f32(-1)
+		for step in 0 ..= 4 {
+			distance := limited + (RANGE - limited) * f32(step) / 4
+			depth := depth_at(point_view_proj, {distance, 0, 0})
+			assert(depth > last && depth > -1e-4 && depth < 1 + 1e-4)
+			assert(abs(depth - (proj.x + proj.y / distance)) < 1e-4)
+			assert(abs(depth - depth_at(spot_view_proj, {distance, 0, 0})) < 1e-4)
+			last = depth
+		}
+	}
+}
+
 check_id_overflow :: proc() {
 	mesh := gfx.Mesh {
 		index_count = 6,
@@ -126,7 +190,7 @@ check_id_overflow :: proc() {
 			{mesh = &mesh, kind = .Mesh, ids = {3, 4}},
 			{mesh = &mesh, kind = .Mesh, ids = {5}},
 		},
-		nil,
+		false,
 	)
 	assert(dropped && draws.counters.draw_calls == 1)
 	result := gfx.layout_finish(&layout)
@@ -135,6 +199,141 @@ check_id_overflow :: proc() {
 	single, ok := gfx.layout_push_single(&layout, {mesh = &mesh, id = 6}).(gfx.DirectDraw)
 	assert(ok && single.instances == gfx.InstanceSpan{2, 1})
 	assert(gfx.layout_push_single(&layout, {mesh = &mesh, id = 7}) == nil)
+}
+
+check_opaque_runs_sync :: proc() {
+	models := gfx.pool_init(3, gfx.Model)
+	materials := gfx.pool_init(4, gfx.Material)
+	defer gfx.pool_destroy(&models)
+	defer gfx.pool_destroy(&materials)
+	solid := gfx.pool_alloc(&materials, gfx.Material{})
+	masked := gfx.pool_alloc(&materials, gfx.Material{alpha_mode = .Mask})
+	two_sided := gfx.pool_alloc(&materials, gfx.Material{double_sided = true})
+	blended := gfx.pool_alloc(&materials, gfx.Material{alpha_mode = .Blend})
+
+	mesh_materials := [3][]gfx.MaterialHandle{{solid, masked}, {two_sided, blended}, {blended, solid, blended}}
+	handles: [3]gfx.ModelHandle
+	meshes: [3][dynamic]gfx.Mesh
+	defer for list in meshes do delete(list)
+	sort_key: u64
+	for list, m in mesh_materials {
+		for material in list {
+			sort_key += 1
+			append(&meshes[m], gfx.Mesh{sort_key = sort_key, material = material, bounds = {extents = 1}})
+		}
+		handles[m] = gfx.pool_alloc(&models, gfx.Model{meshes = meshes[m], bounds = {radius = 2}})
+	}
+
+	State :: struct {
+		history:   gfx.DrawHistory,
+		kept:      gfx.OpaqueRuns,
+		draws:     [40]gfx.Draw,
+		blended:   int,
+		models:    ^gfx.Pool(gfx.Model),
+		materials: ^gfx.Pool(gfx.Material),
+	}
+	s := State {
+		models    = &models,
+		materials = &materials,
+	}
+	gfx.draw_history_create(&s.history)
+	defer gfx.draw_history_destroy(&s.history)
+	defer gfx.opaque_runs_destroy(&s.kept)
+
+	sync :: proc(s: ^State, changed: []u32, gpu_cull := true) -> gfx.DrawInput {
+		gfx.draw_history_sync(&s.history, s.models, s.draws[:], changed)
+		view := gfx.DrawInput{gfx.draw_history_live(&s.history), s.models, s.materials}
+		gfx.opaque_runs_sync(&s.kept, view, s.history.changes[:], gpu_cull)
+		return view
+	}
+	// Syncs one frame, then compares the kept runs with the ones built from all draws, for two cameras.
+	frame :: proc(s: ^State, changed: []u32, what: string) {
+		view := sync(s, changed)
+		for z in ([]f32{0, -60}) {
+			camera := gfx.Camera {
+				position   = {0, 0, z},
+				front      = {0, 0, -1},
+				up         = {0, 1, 0},
+				right      = {1, 0, 0},
+				projection = gfx.Perspective_Projection{fov_y = 1},
+				near       = 0.1,
+				far        = 100,
+			}
+			frustum := gfx.frustum_create_from_camera(&camera, 1)
+			kept := gfx.opaque_runs_draw_list(&s.kept, view, frustum, camera.position)
+			full := gfx.build_draw_list(view, frustum, camera.position, true)
+			fmt.assertf(gfx.draw_lists_match(kept, full), "the kept runs are wrong after: %s", what)
+			s.blended += len(full.transparent)
+		}
+		gfx.draw_history_commit(&s.history, 0)
+	}
+	at :: proc(x, z: f32) -> gfx.Mat4x4 {return linalg.matrix4_translate_f32({x, 0, z})}
+
+	ids: [30]u32
+	for &id, i in ids {
+		id = u32(i)
+		s.draws[i] = {
+			model = handles[i % 3],
+			world = at(f32(i % 5) - 2, -4 - f32((i * 7) % 30)),
+		}
+	}
+	frame(&s, ids[:], "first frame")
+	frame(&s, {}, "nothing changed")
+	s.draws[4].world = at(0, -100)
+	s.draws[5].world = at(500, -10)
+	frame(&s, {4, 5}, "moved, one out of view")
+	s.draws[6].model = handles[1]
+	frame(&s, {6}, "another model")
+	s.draws[7].model = handles[2]
+	s.draws[7].world = at(1, -9)
+	frame(&s, {7}, "another model and moved")
+	s.draws[8] = {}
+	s.draws[29] = {}
+	frame(&s, {8, 29}, "despawned")
+	s.draws[8] = {
+		model = handles[2],
+		world = at(0, -7),
+	}
+	s.draws[35] = {
+		model = handles[0],
+		world = at(0, -8),
+	}
+	frame(&s, {8, 35}, "spawned, one past the old end")
+
+	s.draws[10] = {}
+	sync(&s, {10})
+	s.draws[11].world = at(2, -11)
+	frame(&s, {11}, "a frame that was not drawn")
+
+	sync(&s, {}, gpu_cull = false)
+	gfx.draw_history_commit(&s.history, 0)
+	s.draws[12] = {}
+	sync(&s, {12}, gpu_cull = false)
+	gfx.draw_history_commit(&s.history, 0)
+	frame(&s, {}, "culling on the GPU again")
+
+	r := u32(1)
+	next :: proc(r: ^u32, n: u32) -> u32 {
+		r^ = r^ * 1664525 + 1013904223
+		return (r^ >> 16) % n
+	}
+	for _ in 0 ..< 300 {
+		id := next(&r, len(s.draws))
+		switch next(&r, 4) {
+		case 0:
+			s.draws[id] = {}
+		case 1:
+			s.draws[id].world = at(f32(next(&r, 9)) - 4, -f32(next(&r, 90)))
+		case:
+			s.draws[id] = {
+				model = handles[next(&r, 3)],
+				world = at(f32(next(&r, 9)) - 4, -f32(next(&r, 90))),
+			}
+		}
+		frame(&s, {id}, "a random change")
+		free_all(context.temp_allocator)
+	}
+	assert(s.blended > 0, "no blended mesh was in view")
 }
 
 check_cull_batches :: proc() {
@@ -824,6 +1023,62 @@ check_cascade_cache :: proc() {
 	assert(len(plan_views(&lights, nil, camera, &cache).views) == gfx.SHADOW_MAP_CASCADE_COUNT)
 }
 
+check_shadow_atlas_growth :: proc() {
+	lights: gfx.LightData
+	for &light in lights.directional_lights do light.direction = {0, -1, 0}
+	for &light in lights.spot_lights do light = {direction = {0, -1, 0}, range = 5, shadow_near = 0.1, outer_cutoff = 0.7}
+	for &light in lights.point_lights do light = {range = 5, shadow_near = 0.1}
+	camera := gfx.camera_create()
+	least := [gfx.ShadowAtlasKind]u32 {
+		.Atlas_2D = gfx.SHADOW_2D_MIN_LAYERS,
+		.Cube     = gfx.SHADOW_CUBE_MIN_LAYERS,
+	}
+	most := [gfx.ShadowAtlasKind]u32 {
+		.Atlas_2D = gfx.MAX_SHADOW_2D_SLOTS,
+		.Cube     = gfx.MAX_POINT_SHADOW_LIGHTS * 6,
+	}
+
+	assert(gfx.shadow_layers_needed(&lights, gfx.LIGHT_TYPES_ALL) == {}, "no lights need no layers")
+
+	// Lights appear one at a time, past every maximum.
+	have: [gfx.ShadowAtlasKind]u32
+	grown: [gfx.ShadowAtlasKind]int
+	for i in 0 ..= u32(gfx.MAX_POINT_LIGHTS) {
+		lights.directional_light_count = min(i, gfx.MAX_DIRECTIONAL_LIGHTS)
+		lights.spot_light_count = min(i, gfx.MAX_SPOT_LIGHTS)
+		lights.point_light_count = i
+		need := gfx.shadow_layers_needed(&lights, gfx.LIGHT_TYPES_ALL)
+		cache: gfx.ShadowCache
+		plan := gfx.shadow_plan(&lights, nil, camera, 1, &cache, gfx.LIGHT_TYPES_ALL)
+		last: [gfx.ShadowAtlasKind]u32
+		for view in plan.views do last[view.atlas] = max(last[view.atlas], view.layer + 1)
+		assert(last == need, "the needed layers must end at the last planned view")
+		for kind in gfx.ShadowAtlasKind {
+			layers := gfx.shadow_atlas_grown_layers(have[kind], need[kind], least[kind], most[kind])
+			assert(layers >= need[kind] && layers >= have[kind] && layers <= most[kind])
+			assert(layers == 0 || layers >= least[kind], "a single layer or cube would not get an array view")
+			assert(kind != .Cube || layers % 6 == 0)
+			if layers != have[kind] do grown[kind] += 1
+			have[kind] = layers
+		}
+	}
+	assert(have == most && grown[.Atlas_2D] <= 4 && grown[.Cube] <= 4, "one light at a time must not grow every time")
+
+	assert(gfx.shadow_layers_needed(&lights, {}) == {}, "shadows off need no layers")
+	only_sun := gfx.shadow_layers_needed(&lights, {.Directional})
+	assert(only_sun[.Atlas_2D] == gfx.MAX_DIRECTIONAL_LIGHTS * gfx.SHADOW_MAP_CASCADE_COUNT && only_sun[.Cube] == 0)
+	for kind in gfx.ShadowAtlasKind {
+		assert(gfx.shadow_atlas_grown_layers(have[kind], 0, least[kind], most[kind]) == have[kind], "an atlas never shrinks")
+	}
+
+	cache: gfx.ShadowCache
+	cache.cascade[0].valid, cache.spot[0].valid, cache.point[0].valid = true, true, true
+	gfx.shadow_cache_invalidate_atlas(&cache, .Atlas_2D)
+	assert(!cache.cascade[0].valid && !cache.spot[0].valid && cache.point[0].valid, "only the grown atlas loses its maps")
+	gfx.shadow_cache_invalidate_atlas(&cache, .Cube)
+	assert(!cache.point[0].valid)
+}
+
 check_pool_nil :: proc() {
 	Item :: struct {
 		value: int,
@@ -865,36 +1120,101 @@ check_history_sync :: proc() {
 	identity := gfx.Mat4x4(1)
 	moved := linalg.matrix4_translate_f32({5, 0, 0})
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
-	)
+	draws: [4]gfx.Draw
+	draws[0] = {
+		model = a,
+		world = identity,
+	}
+	draws[3] = draws[0]
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
 	assert(len(history.changes) == 2 && history.changes[0].kind == .Spawn && history.high == 4)
 	assert(history.records[3].bounds.radius == 1)
 	for slot in history.dirty do assert(slot[0] == 0b1001)
 	clear(&history.changes)
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = identity}, {id = 3, model = a, world = identity}},
-	)
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
 	assert(len(history.changes) == 0)
 
-	gfx.draw_history_sync(
-		&history,
-		&models,
-		{{id = 0, model = a, world = moved}, {id = 3, model = b, world = identity}},
-	)
+	draws[0].world = moved
+	draws[3].model = b
+	assert(!gfx.draw_history_matches(&history, draws[:]))
+	gfx.draw_history_sync(&history, &models, draws[:], {0, 3})
+	assert(gfx.draw_history_matches(&history, draws[:]))
 	assert(len(history.changes) == 2)
 	assert(history.changes[0].kind == .Update && history.changes[0].new.bounds.center == {5, 0, 0})
 	assert(history.changes[1].kind == .Replace && history.records[3].bounds.radius == 2)
 	clear(&history.changes)
 
-	gfx.draw_history_sync(&history, &models, {{id = 0, model = a, world = moved}})
+	draws[3] = {}
+	gfx.draw_history_sync(&history, &models, draws[:], {3})
 	assert(len(history.changes) == 1 && history.changes[0].kind == .Despawn && history.changes[0].id == 3)
 	assert(history.records[3].model == gfx.INVALID_MODEL)
+
+	assert(gfx.draw_history_matches(&history, draws[:]))
+	assert(!gfx.draw_history_matches(&history, draws[:0]))
+	longer: [6]gfx.Draw
+	longer[0] = draws[0]
+	assert(gfx.draw_history_matches(&history, longer[:]))
+	longer[5] = draws[0]
+	assert(!gfx.draw_history_matches(&history, longer[:]))
+}
+
+check_shadow_casters_sync :: proc() {
+	history: gfx.DrawHistory
+	gfx.draw_history_create(&history)
+	defer gfx.draw_history_destroy(&history)
+	models := gfx.pool_init(1, gfx.Model)
+	materials := gfx.pool_init(1, gfx.Material)
+	defer gfx.pool_destroy(&models)
+	defer gfx.pool_destroy(&materials)
+	model := gfx.Model {
+		meshes = make([dynamic]gfx.Mesh),
+		bounds = {radius = 2},
+	}
+	defer delete(model.meshes)
+	append(&model.meshes, gfx.Mesh{index_count = 6, bounds = {extents = {1, 1, 1}}})
+	handle := gfx.pool_alloc(&models, model)
+	casters: gfx.ShadowCasters
+	defer gfx.shadow_casters_destroy(&casters)
+
+	// Syncs one frame that draws the model at each x, and checks the caster bounds against those places.
+	frame :: proc(
+		history: ^gfx.DrawHistory,
+		casters: ^gfx.ShadowCasters,
+		models: ^gfx.Pool(gfx.Model),
+		materials: ^gfx.Pool(gfx.Material),
+		model: gfx.ModelHandle,
+		xs: []f32,
+	) {
+		draws := make([]gfx.Draw, max(len(xs), history.high), context.temp_allocator)
+		changed := make([]u32, len(draws), context.temp_allocator)
+		for &id, i in changed do id = u32(i)
+		for x, i in xs {
+			draws[i] = {
+				model        = model,
+				world        = linalg.matrix4_translate_f32({x, 0, 0}),
+				casts_shadow = true,
+			}
+		}
+		gfx.draw_history_sync(history, models, draws, changed)
+		view := gfx.DrawInput {
+			draws     = gfx.draw_history_live(history),
+			models    = models,
+			materials = materials,
+		}
+		gfx.shadow_casters_sync(casters, view, history.changes[:])
+		gfx.draw_history_commit(history, 0)
+		assert(len(casters.bounds) == len(xs))
+		for id, i in casters.ids {
+			assert(casters.bounds[i].sphere.center.x == xs[id] && casters.bounds[i].aabb.center.x == xs[id])
+		}
+	}
+	frame(&history, &casters, &models, &materials, handle, {0, 5})
+	frame(&history, &casters, &models, &materials, handle, {0, 5})
+	frame(&history, &casters, &models, &materials, handle, {0, 7})
+	frame(&history, &casters, &models, &materials, handle, {0, 7})
+	frame(&history, &casters, &models, &materials, handle, {3})
+	frame(&history, &casters, &models, &materials, handle, {3, 9})
 }
 
 check_pick_ray :: proc() {
@@ -978,4 +1298,115 @@ check_gpu_cull_compare :: proc() {
 
 	visible_sum := gfx.gpu_visible_sum(commands)
 	assert(visible_sum.valid && visible_sum.instances == 2 && visible_sum.triangles == 2)
+}
+
+check_image_decode :: proc() {
+	WIDTH, HEIGHT :: 8, 4
+	SIZE :: WIDTH * HEIGHT * 4
+	ppm :: proc(shade: int) -> []byte {
+		header := fmt.tprintf("P6 %d %d 255\n", WIDTH, HEIGHT)
+		file := make([]byte, len(header) + WIDTH * HEIGHT * 3, context.temp_allocator)
+		copy(file, header)
+		for &b in file[len(header):] do b = u8(shade)
+		return file
+	}
+
+	corrupt := ppm(0)
+	corrupt[1] = 'x'
+	transparent_tga := make([]byte, 18 + SIZE, context.temp_allocator)
+	copy(transparent_tga, []byte{2 = 2, 12 = WIDTH, 14 = HEIGHT, 16 = 32, 17 = 8})
+	for &b in transparent_tga[18:] do b = 255
+	transparent_tga[len(transparent_tga) - 1] = 254
+	// Without workers the caller decodes. The second round reuses the queue.
+	for workers in ([]int{0, 1, 8}) {
+		queue := gfx.DecodeQueue {
+			max_bytes = 2 * SIZE,
+		}
+		for _ in 0 ..< 2 {
+			images: [40]gfx.ImageDecode
+			for &image, i in images {
+				image = {
+					data  = ppm(i),
+					bytes = SIZE,
+				}
+				if i == 7 do image.data = corrupt
+				if i == 8 do image.data = transparent_tga
+				if i == 9 do image.path = "no/such/image.png"
+				if i == 20 do image.bytes = 100 * SIZE
+				gfx.decode_add(&queue, &image, workers)
+			}
+			for &image, i in images {
+				gfx.decode_wait(&queue, &image)
+				{
+					sync.guard(&queue.mutex)
+					assert(queue.bytes <= queue.max_bytes || (i == 20 && queue.bytes == image.bytes))
+				}
+				if i == 7 || i == 9 {
+					assert(image.image.pixels == nil && image.image.failure != nil)
+				} else if i == 8 {
+					assert(image.image.width == WIDTH && image.image.height == HEIGHT && image.image.transparent)
+				} else {
+					assert(image.image.width == WIDTH && image.image.height == HEIGHT)
+					assert(image.image.pixels[0] == u8(i) && image.image.pixels[SIZE - 2] == u8(i))
+					assert(image.image.pixels[SIZE - 1] == 255 && !image.image.transparent)
+				}
+				gfx.decode_release(&queue, &image)
+			}
+			gfx.decode_stop(&queue)
+		}
+	}
+}
+
+check_image_cancel :: proc() {
+	pixel := transmute([]byte)string("P6 1 1 255\nabc")
+	for workers in ([]int{0, 1, 8}) {
+		queue := gfx.DecodeQueue {
+			max_bytes = 4,
+		}
+		images: [20]gfx.ImageDecode
+		for &image in images {
+			image = {
+				data  = pixel,
+				bytes = 4,
+			}
+			gfx.decode_add(&queue, &image, workers)
+		}
+		// No worker can have started these: there is only room for the first.
+		for &image in images[10:] do gfx.decode_cancel(&queue, &image)
+		for &image, i in images {
+			for !gfx.decode_ready(&queue, &image) do thread.yield()
+			assert((image.image.pixels != nil) == (i < 10))
+			gfx.decode_release(&queue, &image)
+		}
+		gfx.decode_stop(&queue)
+	}
+}
+
+check_texture_stand_ins :: proc() {
+	ts: gfx.TextureSystem
+	ts.textures = handles.pool_init(16, gfx.Texture, context.temp_allocator)
+	for &handle in ts.defaults do handle = handles.pool_alloc(&ts.textures, gfx.Texture{})
+	file := handles.pool_alloc(&ts.textures, gfx.Texture{flags = {.Loading}})
+	material := gfx.Material {
+		base_color_texture         = file,
+		metallic_roughness_texture = file,
+		normal_map_texture         = file,
+		occlusion_texture          = file,
+		emissive_texture           = file,
+		emissive                   = {1, 2, 3},
+	}
+
+	loading := gfx.material_to_gpu(&ts, material)
+	assert(loading.base_color_texture == gfx.texture_index(ts.defaults[.White]))
+	assert(loading.metallic_roughness_texture == gfx.texture_index(ts.defaults[.Metallic_Roughness]))
+	assert(loading.normal_map_texture == gfx.texture_index(ts.defaults[.Flat_Normal]))
+	assert(loading.occlusion_texture == gfx.texture_index(ts.defaults[.Occlusion]))
+	assert(loading.emissive == {}, "a texture that is still loading must not glow")
+
+	handles.pool_get(&ts.textures, file).flags = {}
+	loaded := gfx.material_to_gpu(&ts, material)
+	index := gfx.texture_index(file)
+	assert(loaded.base_color_texture == index && loaded.metallic_roughness_texture == index)
+	assert(loaded.normal_map_texture == index && loaded.occlusion_texture == index && loaded.emissive_texture == index)
+	assert(loaded.emissive == {1, 2, 3, 0})
 }

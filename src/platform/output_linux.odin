@@ -36,7 +36,10 @@ output_remove :: proc(p: ^Platform, id: u32) {
 	for o, i in p.outputs {
 		if o.id != id do continue
 		ordered_remove(&p.outputs, i)
-		for w in p.windows do window_left(w, o)
+		for w in p.windows {
+			window_left(w, o)
+			if w.lock_output == id do w.closed = true
+		}
 		output_destroy(o)
 		return
 	}

@@ -31,17 +31,29 @@ float3 face_dir(uint face, float2 uv) {
     }
 }
 
+// Projected depth is close to 1 almost everywhere, so point and spot maps show it linear, over the light's range.
+float linear_depth(float depth, float z_at_light, float range) {
+    return z_at_light / (z_at_light - range * (1.0 - depth));
+}
+
 [shader("fragment")]
 float4 fragment_main(VSOutput input) : SV_TARGET {
     if (pc.mode == DEBUG_VIEW_MODE_SHADOW_CUBE_FACE) {
         float2 uv = input.uv * 2.0 - 1.0;
         float3 dir = face_dir(pc.face, uv);
         float depth = shadow_cubes.Sample(float4(dir, float(pc.index))).r;
+        depth = linear_depth(depth, pc.scene_data.point_shadow_proj[pc.index].y, pc.scene_data.point_lights[pc.index].position_range.w);
         return float4(depth, depth, depth, 1.0);
     }
 
     if (pc.mode == DEBUG_VIEW_MODE_SHADOW_2D) {
         float depth = shadow_2d_maps.Sample(float3(input.uv, float(pc.index))).r;
+        uint first_spot = MAX_DIRECTIONAL_LIGHTS * SHADOW_MAP_CASCADE_COUNT;
+        if (pc.index >= first_spot) {
+            float4 position_range = pc.scene_data.spot_lights[pc.index - first_spot].position_range;
+            float z_at_light = mul(pc.scene_data.shadow_2d_view_proj[pc.index], float4(position_range.xyz, 1.0)).z;
+            depth = linear_depth(depth, z_at_light, position_range.w);
+        }
         return float4(depth, depth, depth, 1.0);
     }
 

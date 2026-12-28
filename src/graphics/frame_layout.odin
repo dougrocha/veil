@@ -77,12 +77,16 @@ layout_builder_make :: proc(budget := FRAME_BUDGET_DEFAULT) -> LayoutBuilder {
 	}
 }
 
-// Packs the runs' ids and sorts their draws into groups. group_kind overrides each run's kind; point and
-// spot shadow views use it to draw one fixed kind. A full id list drops the remaining runs in this call and reports it.
+shadow_kind_local :: proc(kind: PipelineKind) -> PipelineKind {
+	return .Shadow_Local_Masked if kind == .Shadow_Directional_Masked else .Shadow_Local
+}
+
+// Packs the runs' ids and sorts their draws into groups. Point and spot shadow views set local_shadow, because
+// caster runs carry the directional kinds. A full id list drops the remaining runs in this call and reports it.
 layout_push_runs :: proc(
 	b: ^LayoutBuilder,
 	runs: []DrawRun,
-	group_kind: Maybe(PipelineKind),
+	local_shadow: bool,
 ) -> (
 	draws: DrawGroups,
 	dropped_any: bool,
@@ -96,8 +100,7 @@ layout_push_runs :: proc(
 			dropped_any = true
 			break
 		}
-		kind := run.kind
-		if fixed, ok := group_kind.(PipelineKind); ok do kind = fixed
+		kind := shadow_kind_local(run.kind) if local_shadow else run.kind
 		if len(groups) == 0 || groups[len(groups) - 1].kind != kind {
 			if len(groups) > 0 do groups[len(groups) - 1].direct = direct[group_start:]
 			group_start = len(direct)
@@ -303,14 +306,14 @@ cull_push_casters :: proc(b: ^CullBuilder, casters: ^ShadowCasters) -> u32 {
 cull_push_main :: proc(b: ^CullBuilder, runs: []DrawRun, frustum: Frustum) -> CullDraws {
 	assert(len(b.runs) == 0 && len(b.candidates) == 0 && len(b.views) == 0, "main culls first")
 	view := cull_push_view(b, frustum, false)
-	return cull_push_runs(b, runs, view, nil, nil)
+	return cull_push_runs(b, runs, view, false, nil)
 }
 
 cull_push_runs :: proc(
 	b: ^CullBuilder,
 	runs: []DrawRun,
 	view: u32,
-	group_kind: Maybe(PipelineKind),
+	local_shadow: bool,
 	shared: Maybe(u32),
 ) -> (
 	draws: CullDraws,
@@ -319,7 +322,7 @@ cull_push_runs :: proc(
 	shared_next := shared.? or_else 0
 	first_batch := u32(len(b.runs))
 	for run in runs {
-		kind := group_kind.? or_else run.kind
+		kind := shadow_kind_local(run.kind) if local_shadow else run.kind
 		if len(groups) == 0 || groups[len(groups) - 1].kind != kind {
 			append(&groups, CullGroup{kind = kind, commands = {first = u32(len(b.runs))}})
 		}
@@ -327,7 +330,11 @@ cull_push_runs :: proc(
 		first_candidate := shared_next
 		if shared == nil {
 			first_candidate = u32(len(b.candidates))
-			for id in run.ids do append(&b.candidates, instance_id_pack(id, mesh.material))
+			if run.packed != nil {
+				append(&b.candidates, ..run.packed)
+			} else {
+				for id in run.ids do append(&b.candidates, instance_id_pack(id, mesh.material))
+			}
 		}
 		shared_next += u32(len(run.ids))
 		for batch_index in 0 ..< gpu_cull_batch_count(len(run.ids)) {

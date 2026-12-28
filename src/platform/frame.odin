@@ -32,10 +32,11 @@ window_present :: proc(
 ) -> (
 	presented: bool,
 ) {
-	// The present is what commits both of these.
+	// The present is what commits all of these.
 	when ODIN_OS == .Linux {
 		frame_request(w)
 		window_send_scale(w)
+		window_ack_lock(w)
 	}
 	presented = end(gpu, swapchain, cmd)
 	if presented do window_presented(w)

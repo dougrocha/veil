@@ -9,7 +9,7 @@ import "../input"
 SAVE := id_root("save")
 
 @(private = "file")
-OFF := id_root("off")
+OFF := id_child(id_root("buttons"), "Off")
 
 @(private = "file")
 LAST := id_root("last")
@@ -48,10 +48,11 @@ wants_frames :: proc(out: Frame_Out) -> bool {
 @(private = "file")
 buttons_view :: proc(r: ^Rig) {
 	c := &r.c
-	row(c, 0, {gap = 10, pad = pad_all(10), align = .Start})
-	note(r, "save", button(c, SAVE, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"]))
-	note(r, "off", button(c, OFF, "Off", disabled = true))
-	note(r, "last", icon_button(c, LAST, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}))
+	if row(c, {gap = 10, pad = pad_all(10), align = .Start}, id = id_root("buttons")) {
+		note(r, "save", button(c, "Save", .Primary, busy = r.flags["busy"], disabled = r.flags["gone"], id = SAVE))
+		note(r, "off", button(c, "Off", disabled = true))
+		note(r, "last", icon_button(c, ICON_COPY, "Copy", combo = input.Key_Combo{.C, {.Ctrl}}, id = LAST))
+	}
 }
 
 @(test)
@@ -138,38 +139,38 @@ icon_button_shows_its_tip :: proc(t: ^testing.T) {
 @(private = "file")
 settings_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, 0, {width = fill()})
-	{
-		settings_row(c, id_root("hide"), "Hide after copying")
-		on := r.flags["on"]
-		if toggle(c, SAVE, &on) {
-			r.flags["on"] = on
-			r.count += 1
+	if column(c, {width = fill()}) {
+		if settings_row(c, "Hide after copying", id = id_root("hide")) {
+			on := r.flags["on"]
+			if toggle(c, &on, id = SAVE) {
+				r.flags["on"] = on
+				r.count += 1
+			}
 		}
-	}
-	separator(c)
-	{
-		long := "A long explanation that has to wrap because the row is only so wide"
-		settings_row(c, id_root("play"), "Play GIFs", long)
-		s := combo(c, LAST, "Always", width = dip(120))
-		r.flags["expanded"] = s.expanded
-		if s.open {
-			r.clicks["open"] += 1
-			overlay_open(c, combo_menu(LAST))
+		separator(c)
+		{
+			long := "A long explanation that has to wrap because the row is only so wide"
+			if settings_row(c, "Play GIFs", long, id = id_root("play")) {
+				s := combo(c, LAST, "Always", width = dip(120))
+				r.flags["expanded"] = s.expanded
+				if s.open {
+					r.clicks["open"] += 1
+					overlay_open(c, combo_menu(LAST))
+				}
+			}
 		}
+		if settings_row(c, "Not yet", disabled = true, id = id_root("none")) {
+			on := true
+			if toggle(c, &on, id = OFF) do r.count += 100
+		}
+		style := Overlay_Style {
+			width   = dip(100),
+			height  = dip(60),
+			anchor  = anchor_box(LAST),
+			dismiss = {.Escape, .Outside},
+		}
+		if overlay_begin(c, combo_menu(LAST), style) != nil do overlay_end(c)
 	}
-	{
-		settings_row(c, id_root("none"), "Not yet", disabled = true)
-		on := true
-		if toggle(c, OFF, &on) do r.count += 100
-	}
-	style := Overlay_Style {
-		width   = dip(100),
-		height  = dip(60),
-		anchor  = anchor_box(LAST),
-		dismiss = {.Escape, .Outside},
-	}
-	if overlay_begin(c, combo_menu(LAST), style) != nil do overlay_end(c)
 }
 
 @(test)
@@ -222,15 +223,16 @@ combo_asks_for_its_menu :: proc(t: ^testing.T) {
 @(private = "file")
 pills_view :: proc(r: ^Rig) {
 	c := &r.c
-	row(c, 0, {gap = 10, pad = pad_all(10), align = .Start})
-	tag := pill(c, SAVE, "cats", kind = .Tag, removable = true)
-	note(r, "tag", tag)
-	if tag.remove do r.clicks["remove"] += 1
-	tab := tab_pill(c, LAST, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count))
-	note(r, "tab", tab)
-	if tab.close do r.clicks["close"] += 1
-	if tab.menu do r.clicks["menu"] += 1
-	note(r, "off", pill(c, OFF, "Off", removable = true, disabled = true))
+	if row(c, {gap = 10, pad = pad_all(10), align = .Start}) {
+		tag := pill(c, "cats", kind = .Tag, removable = true, id = SAVE)
+		note(r, "tag", tag)
+		if tag.remove do r.clicks["remove"] += 1
+		tab := tab_pill(c, "Images", ICON_PICTURE, selected = true, action = Tab_Action(r.count), id = LAST)
+		note(r, "tab", tab)
+		if tab.close do r.clicks["close"] += 1
+		if tab.menu do r.clicks["menu"] += 1
+		note(r, "off", pill(c, "Off", removable = true, disabled = true, id = OFF))
+	}
 }
 
 @(test)
@@ -282,11 +284,12 @@ tab_pill_close_and_menu :: proc(t: ^testing.T) {
 @(private = "file")
 progress_view :: proc(r: ^Rig) {
 	c := &r.c
-	column(c, 0, {width = fill(), height = fill()})
-	spacer(c, dip(r.width))
-	if r.flags["spin"] do spinner(c)
-	if r.flags["slide"] do progress(c, SAVE, nil, "Scanning")
-	progress(c, LAST, f32(r.count) / 100, "Uploading")
+	if column(c, {width = fill(), height = fill()}) {
+		spacer(c, dip(r.width))
+		if r.flags["spin"] do spinner(c)
+		if r.flags["slide"] do progress(c, SAVE, nil, "Scanning")
+		progress(c, LAST, f32(r.count) / 100, "Uploading")
+	}
 }
 
 @(test)
@@ -364,4 +367,59 @@ image_fits :: proc(t: ^testing.T) {
 	testing.expect_value(t, uv, [4]f32{0.625, 0, 0.875, 1})
 	r, _ = image_place(box, {}, {}, .Contain)
 	testing.expect_value(t, r, box)
+}
+
+@(private = "file")
+styles_view :: proc(r: ^Rig) {
+	c := &r.c
+	if column(c, {gap = 10, align = .Start}) {
+		look := button_style(c.theme, .Primary)
+		look.fill = {1, 2, 3, 255}
+		button(c, "Save", .Primary, style = look, id = SAVE)
+		button(c, "Last", .Primary, id = LAST)
+		drawn := toggle_style(c.theme)
+		drawn.draw = proc(_: ^Context, _: ^Box, _: ^draw.List, _: Toggle_Look) {}
+		on := r.flags["on"]
+		if toggle(c, &on, style = drawn, id = OFF) do r.flags["on"] = on
+	}
+}
+
+@(test)
+own_style_beats_the_theme_and_keeps_the_behavior :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, styles_view)
+	testing.expect_value(t, r.c.live[LAST].paint.fill, r.theme.colors.accent)
+	look := button_style(&r.theme, .Primary)
+	look.fill = {4, 5, 6, 255}
+	r.theme.buttons[.Primary] = look
+	frame(&r)
+	testing.expect_value(t, r.c.live[LAST].paint.fill, Color{4, 5, 6, 255})
+	testing.expect_value(t, r.c.live[SAVE].paint.fill, Color{1, 2, 3, 255})
+	click_id(&r, OFF)
+	testing.expect(t, r.flags["on"])
+}
+
+@(private = "file")
+own_ids_view :: proc(r: ^Rig) {
+	c := &r.c
+	if column(c, {gap = 10, align = .Start}, id = "own ids") {
+		if button(c, "Save", id = Id(0)).clicked do r.clicks["save"] += 1
+		toggle(c, &r.flags["first"])
+		toggle(c, &r.flags["second"], id = Id(0))
+	}
+}
+
+@(test)
+parts_without_an_id_work_and_stay_apart :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	r.flags["first"], r.flags["second"] = false, false
+	rig_init(&r, own_ids_view)
+	testing.expect_value(t, r.out.duplicate_ids, 0)
+	block := id_root("own ids")
+	click_id(&r, id_child(block, "Save"))
+	testing.expect_value(t, r.clicks["save"], 1)
+	click_id(&r, id_child(block, "", int(uintptr(&r.flags["second"]))))
+	testing.expect(t, !r.flags["first"] && r.flags["second"])
 }

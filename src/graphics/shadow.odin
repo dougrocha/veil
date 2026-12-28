@@ -24,13 +24,10 @@ GpuShadowCascadeData :: struct #max_field_align(16) {
 @(shader_shared)
 ShadowPushConstants :: struct #max_field_align(16) {
 	view_proj:        Mat4x4,
-	scene_data:       backend.GPUPtr(SceneData),
 	vertex_buffer:    backend.GPUPtr(Vertex),
 	material_buffer:  backend.GPUPtr(GpuMaterial),
 	transform_buffer: backend.GPUPtr(GpuTransform),
 	instance_ids:     backend.GPUPtr(u32),
-	light_type:       LightType,
-	light_index:      u32,
 }
 
 Shadows :: struct {
@@ -49,10 +46,42 @@ shadows_create :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
 			SHADOW_DEPTH_FORMAT,
 		)
 	}
-	shadows.point_atlas = shadow_atlas_create(ctx, POINT_SHADOW_MAP_SIZE, MAX_POINT_SHADOW_LIGHTS * 6, cube = true)
-	backend.bindless_write_fixed(ctx, .Depth_Cube_Array, shadows.point_atlas.image, shadows.point_atlas.sampler)
-	shadows.atlas_2d = shadow_atlas_create(ctx, SHADOW_MAP_SIZE, MAX_SHADOW_2D_SLOTS, cube = false)
-	backend.bindless_write_fixed(ctx, .Depth_2D_Array, shadows.atlas_2d.image, shadows.atlas_2d.sampler)
+	shadows.point_atlas = shadow_atlas_create(ctx, .Cube)
+	shadows.atlas_2d = shadow_atlas_create(ctx, .Atlas_2D)
+}
+
+// Grows the atlases to hold every light that casts a shadow in packet. Call between frames, before planning the
+// next one. The old image is freed before the new one is allocated, so memory never peaks above the final size;
+// its cached maps go with it and render again this frame.
+shadows_fit :: proc(ctx: ^backend.Context, shadows: ^Shadows, packet: ^FramePacket) {
+	need := shadow_layers_needed(packet.lights, packet_shadow_lights(packet))
+	layers_2d := shadow_atlas_grown_layers(
+		shadows.atlas_2d.layers,
+		need[.Atlas_2D],
+		SHADOW_2D_MIN_LAYERS,
+		MAX_SHADOW_2D_SLOTS,
+	)
+	layers_cube := shadow_atlas_grown_layers(
+		shadows.point_atlas.layers,
+		need[.Cube],
+		SHADOW_CUBE_MIN_LAYERS,
+		MAX_POINT_SHADOW_LIGHTS * 6,
+	)
+	grow_2d := layers_2d != shadows.atlas_2d.layers
+	grow_cube := layers_cube != shadows.point_atlas.layers
+	if !grow_2d && !grow_cube do return
+
+	if grow_2d do backend.image_destroy(ctx, shadows.atlas_2d.image)
+	if grow_cube do backend.image_destroy(ctx, shadows.point_atlas.image)
+	backend.device_drain(ctx)
+	if grow_2d {
+		shadow_atlas_image_create(ctx, &shadows.atlas_2d, .Atlas_2D, layers_2d)
+		shadow_cache_invalidate_atlas(&shadows.cache, .Atlas_2D)
+	}
+	if grow_cube {
+		shadow_atlas_image_create(ctx, &shadows.point_atlas, .Cube, layers_cube)
+		shadow_cache_invalidate_atlas(&shadows.cache, .Cube)
+	}
 }
 
 shadows_destroy :: proc(ctx: ^backend.Context, shadows: ^Shadows) {
@@ -82,11 +111,20 @@ CUBE_FACE_DIRS := [6]struct {
 	{{0, 0, -1}, {0, -1, 0}},
 }
 
+// Projected depth loses its precision below this near plane, and is 1 everywhere at zero.
+SHADOW_NEAR_MIN :: 1e-4
+SHADOW_NEAR_MAX :: 0.99
+
+shadow_near_limited :: proc(near, range: f32) -> f32 {
+	if range <= 0 do return near
+	return clamp(near, range * SHADOW_NEAR_MIN, range * SHADOW_NEAR_MAX)
+}
+
 compute_point_light_view_proj :: proc(light: PointLight) -> [6]Mat4x4 {
 	light_proj := matrix4_perspective_z0_f32(
 		linalg.to_radians(f32(90.0)),
 		1.0,
-		light.shadow_near,
+		shadow_near_limited(light.shadow_near, light.range),
 		light.range,
 		flip_y_axis = false,
 	)
@@ -97,6 +135,13 @@ compute_point_light_view_proj :: proc(light: PointLight) -> [6]Mat4x4 {
 		view_proj[face_i] = light_proj * light_view
 	}
 	return view_proj
+}
+
+// Depth in every cube face is x + y / the distance along the face's axis.
+point_shadow_proj :: proc(light: PointLight) -> Vec4 {
+	near := shadow_near_limited(light.shadow_near, light.range)
+	scale := light.range / (light.range - near)
+	return {scale, -near * scale, 0, 0}
 }
 
 // Cascade radii round up to 1/16 unit and centers snap to whole texels on all three light-space axes,
@@ -179,7 +224,8 @@ compute_spot_light_view_proj :: proc(light: SpotLight) -> Mat4x4 {
 
 	spot_fov := 2 * math.acos(light.outer_cutoff)
 	spot_view := linalg.matrix4_look_at(light.pos, light.pos + light.direction, up)
-	spot_proj := matrix4_perspective_z0_f32(spot_fov, 1.0, light.shadow_near, light.range)
+	near := shadow_near_limited(light.shadow_near, light.range)
+	spot_proj := matrix4_perspective_z0_f32(spot_fov, 1.0, near, light.range)
 
 	return spot_proj * spot_view
 }
@@ -204,9 +250,15 @@ shadow_passes_build :: proc(
 	plan: ShadowPlan,
 ) {
 	packet := input.packet
-	shadow_lights := packet.settings.lights if packet.settings.shadows else LightTypes{}
 	aspect := extent_aspect(input.targets.extent)
-	plan = shadow_plan(packet.lights, input.history.changes[:], packet.camera, aspect, input.cache, shadow_lights)
+	plan = shadow_plan(
+		packet.lights,
+		input.history.changes[:],
+		packet.camera,
+		aspect,
+		input.cache,
+		packet_shadow_lights(packet),
+	)
 	for kind in ShadowAtlasKind {
 		views := make([dynamic]ShadowPassView, context.temp_allocator)
 		p := ShadowPass {
@@ -216,7 +268,7 @@ shadow_passes_build :: proc(
 			if view.atlas != kind do continue
 			frustum := frustum_from_view_proj(view.view_proj)
 			skip_near := view.light_type == .Directional
-			pipeline: Maybe(PipelineKind) = nil if view.light_type == .Directional else PipelineKind.Shadow
+			local := view.light_type != .Directional
 			draws: ViewDraws
 			if cull != nil {
 				first := cull_push_casters(cull, input.casters)
@@ -224,12 +276,12 @@ shadow_passes_build :: proc(
 					cull,
 					input.casters.runs[:],
 					cull_push_view(cull, frustum, skip_near),
-					pipeline,
+					local,
 					first,
 				)
 			} else {
 				runs := shadow_casters_filter(input.casters, {frustum}, skip_near)
-				groups, dropped := layout_push_runs(layout, runs, pipeline)
+				groups, dropped := layout_push_runs(layout, runs, local)
 				draws = groups
 				if dropped {
 					switch view.light_type {
@@ -271,13 +323,10 @@ record_shadow :: proc(r: ^Recorder, p: ^ShadowPass) {
 		backend.cmd_set_depth_bias(encoder, 1.25, 0, 1.75)
 		pc := ShadowPushConstants {
 			view_proj        = view.view_proj,
-			scene_data       = rec_scene_data(r),
 			vertex_buffer    = r.geometry.vertices,
 			material_buffer  = r.geometry.materials,
 			transform_buffer = backend.buffer_address(r.ctx, r.frame.transforms_buffer),
 			instance_ids     = backend.buffer_address(r.ctx, r.frame.instance_ids_buffer),
-			light_type       = view.light_type,
-			light_index      = view.light_index,
 		}
 		switch draws in planned.draws {
 		case DrawGroups:

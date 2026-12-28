@@ -29,6 +29,21 @@ ShadowPlan :: struct {
 	dropped_spot:        [MAX_SPOT_LIGHTS]bool,
 }
 
+packet_shadow_lights :: proc(packet: ^FramePacket) -> LightTypes {
+	return packet.settings.lights if packet.settings.shadows else {}
+}
+
+// The layers each atlas must have for shadow_plan to render, and the shaders to sample, these lights.
+shadow_layers_needed :: proc(lights: ^LightData, shadow_lights: LightTypes) -> (layers: [ShadowAtlasKind]u32) {
+	dir_count := min(lights.directional_light_count, MAX_DIRECTIONAL_LIGHTS)
+	spot_count := min(lights.spot_light_count, MAX_SPOT_LIGHTS)
+	point_count := min(lights.point_light_count, MAX_POINT_SHADOW_LIGHTS)
+	if .Directional in shadow_lights do layers[.Atlas_2D] = dir_count * SHADOW_MAP_CASCADE_COUNT
+	if .Spot in shadow_lights && spot_count > 0 do layers[.Atlas_2D] = SPOT_SHADOW_SLOT_BASE + spot_count
+	if .Point in shadow_lights do layers[.Cube] = point_count * 6
+	return
+}
+
 shadow_plan :: proc(
 	lights: ^LightData,
 	changes: []DrawChange,

@@ -1,5 +1,6 @@
 package platform
 
+import "core:mem"
 import "core:mem/virtual"
 import "core:strings"
 
@@ -18,6 +19,7 @@ event_queue_init :: proc(q: ^Event_Queue) -> bool {
 
 @(private)
 event_queue_destroy :: proc(q: ^Event_Queue) {
+	event_queue_clear(q)
 	delete(q.events)
 	virtual.arena_destroy(&q.text_arena)
 }
@@ -25,6 +27,7 @@ event_queue_destroy :: proc(q: ^Event_Queue) {
 // Frees the events and their strings together, so no event can outlive its text.
 @(private)
 event_queue_clear :: proc(q: ^Event_Queue) {
+	mem.zero_explicit(raw_data(q.events), len(q.events) * size_of(input.Event))
 	clear(&q.events)
 	virtual.arena_free_all(&q.text_arena)
 }
@@ -45,7 +48,17 @@ event_push :: proc(q: ^Event_Queue, event: input.Event) {
 			}
 		}
 	}
+	if len(q.events) == cap(q.events) do event_queue_grow(q)
 	append(&q.events, event)
+}
+
+@(private = "file")
+event_queue_grow :: proc(q: ^Event_Queue) {
+	old := q.events
+	q.events = make([dynamic]input.Event, len(old), 2 * cap(old), old.allocator)
+	copy(q.events[:], old[:])
+	mem.zero_explicit(raw_data(old), len(old) * size_of(input.Event))
+	delete(old)
 }
 
 @(private)

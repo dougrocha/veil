@@ -22,7 +22,8 @@ shadow_casters_destroy :: proc(casters: ^ShadowCasters) {
 
 shadow_casters_sync :: proc(casters: ^ShadowCasters, view: DrawInput, changes: []DrawChange) {
 	if casters.built && !caster_set_changed(changes) {
-		shadow_casters_update_bounds(casters, view.draws)
+		// Models never change after creation, so bounds move only with a draw.
+		if len(changes) > 0 do shadow_casters_update_bounds(casters, view.draws)
 		return
 	}
 	casters.built = true

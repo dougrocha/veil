@@ -6,6 +6,7 @@ import "core:sys/linux"
 import "core:sys/posix"
 
 import wl "shared:odin-wayland"
+import "shared:odin-wayland/ext"
 import "shared:odin-wayland/wlr"
 import "shared:odin-wayland/wp"
 import "shared:odin-wayland/xdg"
@@ -18,6 +19,9 @@ Platform :: struct {
 	viewporter:        ^wp.viewporter, // optional, as is fractional_scales
 	fractional_scales: ^wp.fractional_scale_manager_v1,
 	layer_shell:       ^wlr.layer_shell_v1, // optional, only window_create_overlay needs it
+	lock_manager:      ^ext.session_lock_manager_v1,
+	lock:              ^ext.session_lock_v1,
+	lock_state:        Lock_State,
 	seat:              ^wl.seat,
 	pointer:           ^wl.pointer,
 	cursor_shapes:     ^wp.cursor_shape_manager_v1, // optional
@@ -67,6 +71,7 @@ init :: proc(p: ^Platform) -> bool {
 
 shutdown :: proc(p: ^Platform) {
 	if p.display == nil do return
+	session_lock_drop_without_unlocking(p)
 	for len(p.windows) > 0 do window_destroy(p.windows[len(p.windows) - 1])
 	delete(p.windows)
 	for o in p.outputs do output_destroy(o)
@@ -79,6 +84,7 @@ shutdown :: proc(p: ^Platform) {
 	if p.viewporter != nil do wp.viewporter_destroy(p.viewporter)
 	// Its destroy request is newer than the oldest version bound, and disconnecting ends it anyway.
 	if p.layer_shell != nil do wl.proxy_destroy((^wl.proxy)(p.layer_shell))
+	if p.lock_manager != nil do ext.session_lock_manager_v1_destroy(p.lock_manager)
 	if p.wm_base != nil do xdg.wm_base_destroy(p.wm_base)
 	if p.compositor != nil do wl.compositor_destroy(p.compositor)
 	wl.registry_destroy(p.registry)
@@ -171,6 +177,15 @@ registry_listener := wl.registry_listener {
 		case "zwlr_layer_shell_v1":
 			p.layer_shell = (^wlr.layer_shell_v1)(
 				wl.registry_bind(registry, name, &wlr.layer_shell_v1_interface, min(version, LAYER_SHELL_VERSION)),
+			)
+		case "ext_session_lock_manager_v1":
+			p.lock_manager = (^ext.session_lock_manager_v1)(
+				wl.registry_bind(
+					registry,
+					name,
+					&ext.session_lock_manager_v1_interface,
+					min(version, SESSION_LOCK_VERSION),
+				),
 			)
 		case "wp_viewporter":
 			p.viewporter = (^wp.viewporter)(

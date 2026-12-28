@@ -122,10 +122,11 @@ pane_dress :: proc(c: ^ui.Context, pane: ^ui.Box, glyph, title, detail: string) 
 		radii        = c.theme.metrics.pane_radius,
 	}
 	colors := &c.theme.colors
-	ui.row(c, 0, {width = ui.fill(), height = ui.dip(c.theme.metrics.pane_header), gap = 6, pad = {10, 0, 10, 0}})
-	say(c, glyph, .Icon_Small, colors.text)
-	say(c, title, .Body, colors.text, {trim = .Ellipsis}, ui.fill())
-	say(c, detail, .Caption, colors.text_muted)
+	if ui.row(c, {width = ui.fill(), height = ui.dip(c.theme.metrics.pane_header), gap = 6, pad = {10, 0, 10, 0}}) {
+		say(c, glyph, .Icon_Small, colors.text)
+		say(c, title, .Body, colors.text, {trim = .Ellipsis}, ui.fill())
+		say(c, detail, .Caption, colors.text_muted)
+	}
 }
 
 @(private = "file")
@@ -172,15 +173,18 @@ library_list :: proc(c: ^ui.Context) {
 		},
 	)
 	for i in l.first ..= l.last {
-		item := ui.list_row(&l, i)
-		item.box.gap = 10
-		item.box.pad = ui.pad_xy(6, 0)
-		name := NAMES[i % len(NAMES)]
-		item.box.name = name
-		picture(c, i, ui.dip(40), ui.dip(40), 8)
-		ui.column(c, 0, {width = ui.fill(), gap = 1})
-		say(c, name, .Body, item.ink, {trim = .Ellipsis})
-		say(c, DETAILS[i % len(DETAILS)], .Caption, item.soft, {trim = .Ellipsis})
+		if ui.list_row(&l, i) {
+			item := l.item
+			item.box.gap = 10
+			item.box.pad = ui.pad_xy(6, 0)
+			name := NAMES[i % len(NAMES)]
+			item.box.name = name
+			picture(c, i, ui.dip(40), ui.dip(40), 8)
+			if ui.column(c, {width = ui.fill(), gap = 1}) {
+				say(c, name, .Body, item.ink, {trim = .Ellipsis})
+				say(c, DETAILS[i % len(DETAILS)], .Caption, item.soft, {trim = .Ellipsis})
+			}
+		}
 	}
 	note_result(ui.list_end(&l), &state.row)
 }
@@ -207,21 +211,23 @@ picture_grid :: proc(c: ^ui.Context) {
 		},
 	)
 	for i in g.first ..= g.last {
-		cell := ui.grid_cell(&g, i)
-		cell.box.gap = 8
-		cell.box.name = NAMES[i % len(NAMES)]
-		art := picture(c, i, ui.fill(), ui.fill(), 10)
-		art.paint.stroke = colors.accent if cell.selected else ui.color_alpha(colors.text, 0.08 + 0.3 * cell.hot_t)
-		art.paint.stroke_width = 2 if cell.selected else 1
-		label := say(
-			c,
-			NAMES[i % len(NAMES)],
-			.Caption,
-			colors.accent_text if cell.selected else ui.color_mix(colors.text_muted, colors.text, cell.hot_t),
-			{trim = .Ellipsis, align = .Center},
-			ui.fill(),
-		)
-		label.height = ui.dip(16)
+		if ui.grid_cell(&g, i) {
+			cell := g.item
+			cell.box.gap = 8
+			cell.box.name = NAMES[i % len(NAMES)]
+			art := picture(c, i, ui.fill(), ui.fill(), 10)
+			art.paint.stroke = colors.accent if cell.selected else ui.color_alpha(colors.text, 0.08 + 0.3 * cell.hot_t)
+			art.paint.stroke_width = 2 if cell.selected else 1
+			label := say(
+				c,
+				NAMES[i % len(NAMES)],
+				.Caption,
+				colors.accent_text if cell.selected else ui.color_mix(colors.text_muted, colors.text, cell.hot_t),
+				{trim = .Ellipsis, align = .Center},
+				ui.fill(),
+			)
+			label.height = ui.dip(16)
+		}
 	}
 	note_result(ui.grid_end(&g), &state.cell)
 }
@@ -229,9 +235,8 @@ picture_grid :: proc(c: ^ui.Context) {
 @(private = "file")
 library_picker :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	ui.column(
+	if ui.column(
 		c,
-		0,
 		{
 			width = ui.dip(250),
 			height = ui.fill(),
@@ -243,98 +248,105 @@ library_picker :: proc(c: ^ui.Context) {
 				shadows = {{colors.shadow_near, 8, {0, 2}, 0}, {colors.shadow_far, 24, {0, 8}, -4}},
 			},
 		},
-	)
-	l := ui.list_begin(
-		c,
-		ui.id_root("containers picker"),
-		"Libraries",
-		{count = len(LIBRARIES), selected = state.choice},
-		{
-			width = ui.fill(),
-			height = ui.fill(),
-			pad = ui.pad_all(c.theme.metrics.popup_pad),
-			look = .Accent,
-			paint = {radii = c.theme.metrics.popup_radius},
-		},
-	)
-	for i in l.first ..= l.last {
-		item := ui.list_row(&l, i)
-		item.box.gap = 10
-		item.box.pad = ui.pad_xy(10, 0)
-		item.box.name = LIBRARIES[i]
-		mark := say(c, GLYPH_CHECK if i == 0 else "", .Icon_Small, item.ink)
-		mark.width = ui.dip(16)
-		say(c, LIBRARIES[i], .Body, item.ink, {trim = .Ellipsis}, ui.fill())
-		if i < 9 do say(c, fmt.tprintf("Ctrl+%d", i + 1), .Caption, item.soft)
+	) {
+		l := ui.list_begin(
+			c,
+			ui.id_root("containers picker"),
+			"Libraries",
+			{count = len(LIBRARIES), selected = state.choice},
+			{
+				width = ui.fill(),
+				height = ui.fill(),
+				pad = ui.pad_all(c.theme.metrics.popup_pad),
+				look = .Accent,
+				paint = {radii = c.theme.metrics.popup_radius},
+			},
+		)
+		for i in l.first ..= l.last {
+			if ui.list_row(&l, i) {
+				item := l.item
+				item.box.gap = 10
+				item.box.pad = ui.pad_xy(10, 0)
+				item.box.name = LIBRARIES[i]
+				mark := say(c, GLYPH_CHECK if i == 0 else "", .Icon_Small, item.ink)
+				mark.width = ui.dip(16)
+				say(c, LIBRARIES[i], .Body, item.ink, {trim = .Ellipsis}, ui.fill())
+				if i < 9 do say(c, fmt.tprintf("Ctrl+%d", i + 1), .Caption, item.soft)
+			}
+		}
+		note_result(ui.list_end(&l), &state.choice)
 	}
-	note_result(ui.list_end(&l), &state.choice)
 }
 
 @(private = "file")
 wide_table :: proc(c: ^ui.Context) {
 	colors := &c.theme.colors
-	pane := ui.column(c, ui.id(c, "table pane"), {width = ui.fill(), height = ui.fill()})
-	pane_dress(c, pane, GLYPH_TEXT, "Both directions", state.last if state.last != "" else "Nothing yet")
-	ui.scroll_area(
-		c,
-		ui.id_root("containers table"),
-		{
-			axes = .Both,
-			bar = .Always,
-			gutter = true,
-			flags = {.Focusable},
-			width = ui.fill(),
-			height = ui.fill(),
-			pad = {10, 4, 0, 0},
-			paint = {radii = c.theme.metrics.pane_radius},
-		},
-	)
-	for i in 0 ..< 24 {
-		ui.row(c, 0, {height = ui.dip(24), gap = 24})
-		say(c, fmt.tprintf("%02d", i + 1), .Caption, colors.text_faint, width = ui.dip(16))
-		say(c, NAMES[i % len(NAMES)], .Body, colors.text, width = ui.dip(210))
-		say(c, DETAILS[i % len(DETAILS)], .Body, colors.text_muted, width = ui.dip(130))
-		say(c, "Added on 18 December 2026 from this PC", .Body, colors.text_muted)
+	if ui.column(c, {width = ui.fill(), height = ui.fill()}, id = "table pane") {
+		pane := ui.parent_box(c)
+		pane_dress(c, pane, GLYPH_TEXT, "Both directions", state.last if state.last != "" else "Nothing yet")
+		if ui.scroll_area(
+			c,
+			ui.id_root("containers table"),
+			{
+				axes = .Both,
+				bar = .Always,
+				gutter = true,
+				flags = {.Focusable},
+				width = ui.fill(),
+				height = ui.fill(),
+				pad = {10, 4, 0, 0},
+				paint = {radii = c.theme.metrics.pane_radius},
+			},
+		) {
+			for i in 0 ..< 24 {
+				if ui.row(c, {height = ui.dip(24), gap = 24}) {
+					say(c, fmt.tprintf("%02d", i + 1), .Caption, colors.text_faint, width = ui.dip(16))
+					say(c, NAMES[i % len(NAMES)], .Body, colors.text, width = ui.dip(210))
+					say(c, DETAILS[i % len(DETAILS)], .Body, colors.text_muted, width = ui.dip(130))
+					say(c, "Added on 18 December 2026 from this PC", .Body, colors.text_muted)
+				}
+			}
+		}
 	}
 }
 
 @(private = "file")
 containers_page :: proc(c: ^ui.Context) {
 	gap := c.theme.metrics.pane_gap
-	ui.column(c, ui.id(c, "containers"), {width = ui.fill(), height = ui.fill(), pad = ui.pad_all(gap)})
-	sides := ui.split_begin(
-		c,
-		ui.id_root("containers sides"),
-		&state.sidebar,
-		{width = ui.fill(), height = ui.fill(), min_first = 220, max_first = 420, min_second = 440, reset = 280},
-	)
-	{
-		pane := ui.split_first(&sides)
-		first, last := ui.list_visible(c, ui.id_root("containers list"))
-		shown := fmt.tprintf("%d to %d of %d", first + 1, last + 1, LIBRARY_COUNT)
-		pane_dress(c, pane, GLYPH_LIST, "Library", shown)
-		library_list(c)
-	}
-	{
-		ui.split_second(&sides)
-		halves := ui.split_begin(
+	if ui.column(c, {width = ui.fill(), height = ui.fill(), pad = ui.pad_all(gap)}, id = "containers") {
+		sides := ui.split_begin(
 			c,
-			ui.id_root("containers halves"),
-			&state.upper,
-			{width = ui.fill(), height = ui.fill(), stacked = true, min_first = 180, min_second = 160, reset = 330},
+			ui.id_root("containers sides"),
+			&state.sidebar,
+			{width = ui.fill(), height = ui.fill(), min_first = 220, max_first = 420, min_second = 440, reset = 280},
 		)
-		{
-			pane := ui.split_first(&halves)
-			pane_dress(c, pane, GLYPH_GRID, "Pictures", fmt.tprintf("%d pictures", GRID_COUNT))
-			picture_grid(c)
+		if ui.split_first(&sides) {
+			pane := ui.parent_box(c)
+			first, last := ui.list_visible(c, ui.id_root("containers list"))
+			shown := fmt.tprintf("%d to %d of %d", first + 1, last + 1, LIBRARY_COUNT)
+			pane_dress(c, pane, GLYPH_LIST, "Library", shown)
+			library_list(c)
 		}
-		{
-			ui.split_second(&halves)
-			ui.row(c, 0, {width = ui.fill(), height = ui.fill(), gap = gap})
-			library_picker(c)
-			wide_table(c)
+		if ui.split_second(&sides) {
+			halves := ui.split_begin(
+				c,
+				ui.id_root("containers halves"),
+				&state.upper,
+				{width = ui.fill(), height = ui.fill(), stacked = true, min_first = 180, min_second = 160, reset = 330},
+			)
+			if ui.split_first(&halves) {
+				pane := ui.parent_box(c)
+				pane_dress(c, pane, GLYPH_GRID, "Pictures", fmt.tprintf("%d pictures", GRID_COUNT))
+				picture_grid(c)
+			}
+			if ui.split_second(&halves) {
+				if ui.row(c, {width = ui.fill(), height = ui.fill(), gap = gap}) {
+					library_picker(c)
+					wide_table(c)
+				}
+			}
+			ui.split_end(&halves)
 		}
-		ui.split_end(&halves)
+		ui.split_end(&sides)
 	}
-	ui.split_end(&sides)
 }

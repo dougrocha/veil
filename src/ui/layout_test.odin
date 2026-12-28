@@ -21,12 +21,13 @@ row_shares_space :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		row(&r.c, id_root("row"), {width = fill(), height = dip(40), pad = {10, 4, 10, 4}, gap = 8})
-		block(r, "fixed", dip(50), dip(20))
-		block(r, "one", fill(), fill())
-		block(r, "two", fill(2), dip(10))
-		words(r, "label", "hello")
-		block(r, "part", percent(0.1), dip(10))
+		if row(&r.c, {width = fill(), height = dip(40), pad = {10, 4, 10, 4}, gap = 8}, id = id_root("row")) {
+			block(r, "fixed", dip(50), dip(20))
+			block(r, "one", fill(), fill())
+			block(r, "two", fill(2), dip(10))
+			words(r, "label", "hello")
+			block(r, "part", percent(0.1), dip(10))
+		}
 	})
 	expect_rect(t, at(&r, "row"), {0, 0, 400, 40})
 	expect_rect(t, at(&r, "fixed"), {10, 10, 50, 20})
@@ -41,11 +42,12 @@ column_fits_content :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, id_root("card"), {pad = pad_all(12), gap = 4, width = fit(100)})
-		words(r, "title", "Settings")
-		words(r, "body", "a wider line of text")
-		b := block(r, "button", dip(30), dip(28))
-		b.self = .End
+		if column(&r.c, {pad = pad_all(12), gap = 4, width = fit(100)}, id = id_root("card")) {
+			words(r, "title", "Settings")
+			words(r, "body", "a wider line of text")
+			b := block(r, "button", dip(30), dip(28))
+			b.self = .End
+		}
 	})
 	expect_rect(t, at(&r, "card"), {0, 0, 144, 92})
 	expect_rect(t, at(&r, "title"), {12, 12, 48, 16})
@@ -78,11 +80,12 @@ a_fill_minimum_takes_its_room_from_what_can_shrink :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		row(&r.c, id_root("row"), {width = dip(300), height = dip(20)})
-		name := box(&r.c, id_root("name"))
-		label := "a very long image name that does not fit.png"
-		box_text(&r.c, name, label, r.theme.text[.Body], r.theme.colors.text, {trim = .Ellipsis})
-		block(r, "rest", fill(1, 250), fill())
+		if row(&r.c, {width = dip(300), height = dip(20)}, id = id_root("row")) {
+			name := box(&r.c, id_root("name"))
+			label := "a very long image name that does not fit.png"
+			box_text(&r.c, name, label, r.theme.text[.Body], r.theme.colors.text, {trim = .Ellipsis})
+			block(r, "rest", fill(1, 250), fill())
+		}
 	})
 	testing.expect_value(t, at(&r, "name").w, 50)
 	testing.expect_value(t, at(&r, "rest").w, 250)
@@ -95,12 +98,14 @@ fill_bounds_ignore_order :: proc(t: ^testing.T) {
 	rig_init(&r, proc(r: ^Rig) {
 		cases := fill_cases()
 		each := cases[r.count]
-		row(&r.c, id_root("row"), {flags = each.flags, width = dip(each.width), height = dip(10)})
-		for n in 0 ..< 3 {
-			k := 2 - n if r.flags["reversed"] else n
-			row(&r.c, id_root("cell", k), {width = each.sizes[k]})
-			inside := box(&r.c, id_root("inside", k))
-			inside.width = dip(each.content[k])
+		if row(&r.c, {flags = each.flags, width = dip(each.width), height = dip(10)}, id = id_root("row")) {
+			for n in 0 ..< 3 {
+				k := 2 - n if r.flags["reversed"] else n
+				if row(&r.c, {width = each.sizes[k]}, id = id_root("cell", k)) {
+					inside := box(&r.c, id_root("inside", k))
+					inside.width = dip(each.content[k])
+				}
+			}
 		}
 	})
 	for each, i in fill_cases() {
@@ -129,10 +134,11 @@ text_gives_way_before_controls :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		row(&r.c, id_root("row"), {width = dip(200), gap = 10})
-		words(r, "name", "a very long image name that does not fit.png", {trim = .Ellipsis})
-		block(r, "button", dip(40), dip(28))
-		words(r, "rigid", "Copy")
+		if row(&r.c, {width = dip(200), gap = 10}, id = id_root("row")) {
+			words(r, "name", "a very long image name that does not fit.png", {trim = .Ellipsis})
+			block(r, "button", dip(40), dip(28))
+			words(r, "rigid", "Copy")
+		}
 	})
 	expect_rect(t, at(&r, "name"), {0, 6, 116, 16})
 	testing.expect_value(t, at(&r, "button").w, 40)
@@ -144,9 +150,10 @@ wrapped_text_sets_height :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, id_root("card"), {width = dip(100), pad = pad_all(5)})
-		words(r, "text", "one two three four five six", {wrap = .Word})
-		block(r, "below", fill(), dip(10))
+		if column(&r.c, {width = dip(100), pad = pad_all(5)}, id = id_root("card")) {
+			words(r, "text", "one two three four five six", {wrap = .Word})
+			block(r, "below", fill(), dip(10))
+		}
 	})
 	expect_rect(t, at(&r, "text"), {5, 5, 90, 32})
 	expect_rect(t, at(&r, "below"), {5, 37, 90, 10})
@@ -158,15 +165,15 @@ flow_wraps_children :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, id_root("outer"), {width = dip(100)})
-		{
-			row(&r.c, id_root("pills"), {flags = {.Flow}, width = fill(), gap = 4, line_gap = 6})
-			block(r, "a", dip(40), dip(20))
-			block(r, "b", dip(40), dip(24))
-			block(r, "c", dip(50), dip(20))
-			block(r, "d", dip(200), dip(20))
+		if column(&r.c, {width = dip(100)}, id = id_root("outer")) {
+			if row(&r.c, {flags = {.Flow}, width = fill(), gap = 4, line_gap = 6}, id = id_root("pills")) {
+				block(r, "a", dip(40), dip(20))
+				block(r, "b", dip(40), dip(24))
+				block(r, "c", dip(50), dip(20))
+				block(r, "d", dip(200), dip(20))
+			}
+			block(r, "after", fill(), dip(5))
 		}
-		block(r, "after", fill(), dip(5))
 	})
 	expect_rect(t, at(&r, "a"), {0, 2, 40, 20})
 	expect_rect(t, at(&r, "b"), {44, 0, 40, 24})
@@ -180,14 +187,16 @@ justify_and_place :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		{
-			row(&r.c, id_root("between"), {width = dip(100), height = dip(20), justify = .Between, align = .End})
+		if row(&r.c, {width = dip(100), height = dip(20), justify = .Between, align = .End}, id = id_root("between")) {
 			block(r, "l", dip(10), dip(10))
 			block(r, "m", dip(10), dip(10))
 			block(r, "r", dip(10), dip(10))
 		}
-		{
-			column(&r.c, id_root("center"), {width = dip(100), height = dip(50), justify = .Center, align = .Center})
+		if column(
+			&r.c,
+			{width = dip(100), height = dip(50), justify = .Center, align = .Center},
+			id = id_root("center"),
+		) {
 			block(r, "x", dip(20), dip(10))
 			badge := box(&r.c, id_root("badge"), {.Floating})
 			badge.width, badge.height = dip(16), dip(16)
@@ -210,11 +219,12 @@ scales_stay_on_pixels :: proc(t: ^testing.T) {
 		r: Rig
 		defer rig_destroy(&r)
 		rig_init(&r, proc(r: ^Rig) {
-				row(&r.c, id_root("row"), {width = fill(), height = dip(33), pad = pad_all(5), gap = 3})
-				block(r, "a", fill(), dip(13))
-				block(r, "b", fill(2), fill())
-				words(r, "c", "label")
-				block(r, "d", percent(0.33), fill())
+				if row(&r.c, {width = fill(), height = dip(33), pad = pad_all(5), gap = 3}, id = id_root("row")) {
+					block(r, "a", fill(), dip(13))
+					block(r, "b", fill(2), fill())
+					words(r, "c", "label")
+					block(r, "d", percent(0.33), fill())
+				}
 			}, {777, 300}, scale)
 		for name in ([?]string{"a", "b", "c", "d"}) do expect_whole(t, at(&r, name))
 		last := at(&r, "d")
@@ -227,10 +237,15 @@ scroll_clips_and_clamps :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, id_root("list"), {flags = {.Scroll_Y}, width = dip(100), height = dip(100), pad = {0, 10, 0, 10}})
-		for i in 0 ..< max(r.count, 3) {
-			b := box(&r.c, id_root("row", i))
-			b.width, b.height = fill(), dip(40)
+		if column(
+			&r.c,
+			{flags = {.Scroll_Y}, width = dip(100), height = dip(100), pad = {0, 10, 0, 10}},
+			id = id_root("list"),
+		) {
+			for i in 0 ..< max(r.count, 3) {
+				b := box(&r.c, id_root("row", i))
+				b.width, b.height = fill(), dip(40)
+			}
 		}
 	})
 	r.count = 10
@@ -257,24 +272,26 @@ popups_flip_and_shrink :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
 	rig_init(&r, proc(r: ^Rig) {
-		column(&r.c, id_root("page"), {width = fill(), height = fill(), pad = {10, 200, 10, 0}})
-		block(r, "opener", dip(120), dip(30))
-		{
-			float(&r.c, id_root("menu"), {anchor = anchor_box(id_root("opener"), match_width = true), layer = .Popup})
-			block(r, "items", dip(80), dip(90))
-		}
-		{
-			float(&r.c, id_root("long"), {anchor = anchor_box(id_root("opener"), .Below, .End), layer = .Popup})
-			column(&r.c, id_root("scroller"), {flags = {.Scroll_Y}})
-			block(r, "tall", dip(60), dip(900))
-		}
-		{
-			float(&r.c, id_root("corner"), {anchor = anchor_point({395, 40}), layer = .Popup})
-			block(r, "wide", dip(100), dip(20))
-		}
-		{
-			float(&r.c, id_root("dialog"), {anchor = anchor_window(), layer = .Popup})
-			block(r, "body", dip(200), dip(100))
+		if column(&r.c, {width = fill(), height = fill(), pad = {10, 200, 10, 0}}, id = id_root("page")) {
+			block(r, "opener", dip(120), dip(30))
+			if float(
+					&r.c,
+					id_root("menu"),
+					{anchor = anchor_box(id_root("opener"), match_width = true), layer = .Popup},
+				) {
+				block(r, "items", dip(80), dip(90))
+			}
+			if float(&r.c, id_root("long"), {anchor = anchor_box(id_root("opener"), .Below, .End), layer = .Popup}) {
+				if column(&r.c, {flags = {.Scroll_Y}}, id = id_root("scroller")) {
+					block(r, "tall", dip(60), dip(900))
+				}
+			}
+			if float(&r.c, id_root("corner"), {anchor = anchor_point({395, 40}), layer = .Popup}) {
+				block(r, "wide", dip(100), dip(20))
+			}
+			if float(&r.c, id_root("dialog"), {anchor = anchor_window(), layer = .Popup}) {
+				block(r, "body", dip(200), dip(100))
+			}
 		}
 	})
 	expect_rect(t, at(&r, "menu"), {10, 106, 120, 90})

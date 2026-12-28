@@ -24,6 +24,7 @@ Engine :: struct {
 	ui_renderer:              UIRenderer,
 	model_system:             ModelSystem,
 	prev_draws:               DrawHistory,
+	opaque_runs:              OpaqueRuns,
 	material_system:          MaterialSystem,
 	texture_system:           TextureSystem,
 	frame_count:              u32,
@@ -41,6 +42,7 @@ PresentMode :: backend.PresentMode
 
 EngineConfig :: struct {
 	present_mode: PresentMode,
+	app_textures: u32, // FramePacket.app_draw needs at least one
 }
 
 @(shader_shared)
@@ -75,6 +77,7 @@ engine_create :: proc(
 }
 
 engine_destroy :: proc(self: ^Engine) {
+	texture_loads_cancel(self)
 	backend.device_wait_idle(&self.vk_ctx)
 
 	renderer_destroy(self)
@@ -90,7 +93,10 @@ device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
 	ctx := &engine.vk_ctx
 	backend.instance_init(ctx, sdl_instance_desc()) or_return
 	engine.surface = sdl_surface_create(ctx, window) or_return
-	return backend.device_init(ctx, {profile = .Engine, present_to = engine.surface})
+	return backend.device_init(
+		ctx,
+		{profile = .Engine, present_to = engine.surface, mutable_swapchain = engine.config.app_textures > 0},
+	)
 }
 
 @(private = "file")
@@ -103,7 +109,10 @@ device_destroy :: proc(engine: ^Engine) {
 assets_create :: proc(engine: ^Engine) -> bool {
 	// The cube array and the 2 fixed depth slots count against the same per-stage sampled-image limit.
 	limits := backend.limits(&engine.vk_ctx)
-	max_bindless_textures := min(MAX_TEXTURES, limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2)
+	max_bindless_textures := min(
+		MAX_TEXTURES,
+		limits.max_bindless_textures_per_stage - BINDLESS_CUBE_COUNT - 2 - engine.config.app_textures,
+	)
 
 	shader_system_create(engine, max_bindless_textures) or_return
 	texture_system_create(engine, {max_textures_count = max_bindless_textures - 1})
@@ -142,6 +151,7 @@ renderer_destroy :: proc(engine: ^Engine) {
 
 	gpu_profiler_destroy(engine)
 	draw_history_destroy(&engine.prev_draws)
+	opaque_runs_destroy(&engine.opaque_runs)
 	frame_data_destroy(engine)
 	render_targets_destroy(engine)
 	shadows_destroy(&engine.vk_ctx, &engine.shadows)
@@ -150,15 +160,17 @@ renderer_destroy :: proc(engine: ^Engine) {
 // Draws packet from its camera. width/height: the window's drawable size this frame; used when
 // the swapchain must be recreated.
 engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32) -> bool {
+	texture_loads_update(engine)
 	context.temp_allocator = virtual.arena_allocator(&engine.frame_arena)
 	defer free_all(context.temp_allocator)
 	defer stats_memory_sample(engine)
 	frame_ms: f64
 	if engine.last_render != {} do frame_ms = tick_ms(engine.last_render)
 	engine.last_render = time.tick_now()
-	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws)
+	draw_history_sync(&engine.prev_draws, &engine.model_system.models, packet.draws, packet.changed)
 
 	wait_start := time.tick_now()
+	shadows_fit(&engine.vk_ctx, &engine.shadows, packet)
 	cmd, ok := render_targets_begin_frame(engine, width, height)
 	if !ok do return false
 
@@ -171,6 +183,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	shader_poll_hotreload(engine)
 	build_start := time.tick_now()
 	shadow_casters_sync(&engine.shadows.casters, draw_input(engine), engine.prev_draws.changes[:])
+	opaque_runs_sync(&engine.opaque_runs, draw_input(engine), engine.prev_draws.changes[:], packet.settings.gpu_cull)
 	passes, uploads, shadow_plan := frame_build(frame_input(engine, packet))
 	counters := passes_counters(passes, &shadow_plan, &uploads.layout)
 	if uploads.layout.dropped_runs > 0 {
@@ -183,11 +196,12 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	frame_upload(&recorder, &uploads, passes, &engine.line_renderer, &engine.ui_renderer)
 	upload_ms := tick_ms(upload_start)
 	frame_record(&recorder, passes, counters, engine.frame_count)
+	app_draw_record(&recorder, &engine.swapchain, packet.app_draw)
 	record_ms := tick_ms(record_start)
 	submit_start := time.tick_now()
 
 	frame_slot := backend.frame_slot(&engine.vk_ctx)
-	render_targets_end_frame(engine, cmd)
+	render_targets_end_frame(engine, cmd, packet.app_draw.record != nil)
 	if _, has_clusters := pass_find(passes, ClustersPass); has_clusters {
 		cluster_debug_report_overflow(engine, frame_slot)
 	}
@@ -266,6 +280,7 @@ frame_input :: proc(engine: ^Engine, packet: ^FramePacket) -> FrameInput {
 	return {
 		packet = packet,
 		history = &engine.prev_draws,
+		opaque_runs = &engine.opaque_runs,
 		casters = &engine.shadows.casters,
 		cache = &engine.shadows.cache,
 		models = &engine.model_system.models,
@@ -322,6 +337,14 @@ frame_record :: proc(r: ^Recorder, passes: []Pass, counters: FrameCounters, fram
 		assert(r.tally.draw_calls == counters.draw_calls, "planned and recorded draw counts differ")
 		assert(r.tally.indirect_calls == counters.indirect_calls, "planned and recorded indirect counts differ")
 	}
+}
+
+app_draw_record :: proc(r: ^Recorder, swapchain: ^backend.Swapchain, app_draw: AppDraw) {
+	if app_draw.record == nil do return
+	target := backend.frame_blit(r.cmd, swapchain, r.targets.draw)
+	scope := gpu_scope_begin(r, "app")
+	app_draw.record(app_draw.user, r.cmd, target)
+	gpu_scope_end(r, scope)
 }
 
 frame_commit :: proc(

@@ -134,6 +134,11 @@ mods_apply :: proc(k: ^Keyboard) {
 	}
 }
 
+caps_lock_on :: proc(p: ^Platform) -> bool {
+	state := p.keyboard.state
+	return state != nil && xkbcommon.state_mod_name_is_active(state, "Lock", xkbcommon.STATE_MODS_LOCKED) > 0
+}
+
 @(private = "file")
 keymap_sym :: proc(keymap: ^xkbcommon.keymap, code, layout, level: u32) -> u32 {
 	syms: [^]u32

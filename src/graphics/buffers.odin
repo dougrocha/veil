@@ -41,27 +41,29 @@ FrameData :: struct {
 #assert(MAX_DRAWS % 64 == 0)
 
 frame_data_create :: proc(engine: ^Engine) {
+	// cluster_debug_validate reads these back.
+	scene_memory := backend.BufferMemory.Readback if engine.cluster_validate else .Shared
 	for i in 0 ..< backend.MAX_FRAMES_IN_FLIGHT {
 		engine.frame_data[i].scene_data_buffer = backend.buffer_create(
 			SceneData,
 			&engine.vk_ctx,
 			1,
 			{.Uniform},
-			.Shared,
+			scene_memory,
 		)
 		engine.frame_data[i].point_lights_buffer = backend.buffer_create(
 			GpuPointLight,
 			&engine.vk_ctx,
 			MAX_POINT_LIGHTS,
 			{.Storage},
-			.Shared,
+			scene_memory,
 		)
 		engine.frame_data[i].spot_lights_buffer = backend.buffer_create(
 			GpuSpotLight,
 			&engine.vk_ctx,
 			MAX_SPOT_LIGHTS,
 			{.Storage},
-			.Shared,
+			scene_memory,
 		)
 		engine.frame_data[i].transforms_buffer = backend.buffer_create(
 			GpuTransform,

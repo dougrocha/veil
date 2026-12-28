@@ -59,7 +59,7 @@ renderer: gpu-types-check prepare renderer-parts
 
 [parallel]
 [private]
-renderer-parts: vet matrix-index-check backend-imports-check shaders-check test frame-checks
+renderer-parts: vet matrix-index-check backend-imports-check shaders-check test shaderc-test frame-checks
 
 # Regenerate shaders/types.slang and the layout asserts from the @(shader_shared) declarations.
 # Runs every build: the tool only rewrites files whose contents change.
@@ -159,6 +159,10 @@ vma:
 test: prepare
     odin test src/app {{build_flags}} -out:build/veil-test
 
+[private]
+shaderc-test: prepare
+    odin test src/shaderc {{build_flags}} -out:build/shaderc-test
+
 # Exercise the CPU frame build without creating a window or GPU device.
 frame-checks: prepare
     odin build tools/frame_checks {{build_flags}} -out:build/frame-checks
@@ -196,12 +200,13 @@ wayland:
     out=shared/odin-wayland
     # From wlr-protocols, which few systems package.
     layer=$out/protocols/wlr-layer-shell-unstable-v1.xml
-    generated=($out/wayland.odin $out/xdg/shell.odin $out/wlr/layer-shell.odin)
+    lock=$protocols/staging/ext-session-lock/ext-session-lock-v1.xml
+    generated=($out/wayland.odin $out/xdg/shell.odin $out/wlr/layer-shell.odin $out/ext/session-lock.odin)
     for xml in "${wp[@]}"; do generated+=("$out/wp/$(basename "$xml" .xml).odin"); done
     stamp=build/wayland.sources
-    sources=$(cat "$core" "$shell" "${wp[@]}" $layer $out/scanner/scanner.odin | git hash-object --stdin)
+    sources=$(cat "$core" "$shell" "${wp[@]}" $layer "$lock" $out/scanner/scanner.odin | git hash-object --stdin)
     if [ "$(cat $stamp 2>/dev/null)" = "$sources" ] && ls "${generated[@]}" >/dev/null 2>&1; then exit 0; fi
-    mkdir -p build $out/xdg $out/wp $out/wlr
+    mkdir -p build $out/xdg $out/wp $out/wlr $out/ext
     # Moved into place only when complete: builds can run side by side.
     tmp=$(mktemp -d build/wayland.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
@@ -215,6 +220,7 @@ wayland:
     generate "$core" $out/wayland.odin wayland
     generate "$shell" $out/xdg/shell.odin xdg
     generate $layer $out/wlr/layer-shell.odin wlr
+    generate "$lock" $out/ext/session-lock.odin ext
     # Only one file of a package may declare the libwayland procs.
     libwayland=()
     for xml in "${wp[@]}"; do
@@ -223,6 +229,11 @@ wayland:
     done
     echo "$sources" >"$tmp/stamp"
     mv "$tmp/stamp" $stamp
+
+[private]
+session-lock-build: vma wayland
+    mkdir -p build
+    odin build tools/session_lock {{check_flags}} -vet-unused -vet-packages:session_lock -out:build/session_lock
 
 # List the compositor's globals, with the version each one binds at. Linux only.
 wayland-globals: wayland-globals-build

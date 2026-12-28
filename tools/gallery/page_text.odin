@@ -107,22 +107,22 @@ text_page :: proc(c: ^ui.Context) {
 		fresh^ = true
 	}
 	gap := c.theme.metrics.pane_gap
-	area := ui.row(
+	if ui.row(
 		c,
-		ui.id(c, "text"),
 		{flags = {.Scroll_Y}, width = ui.fill(), height = ui.fill(), gap = gap, pad = ui.pad_all(gap), align = .Start},
-	)
-	area.paint.fill = c.theme.colors.window
-	{
-		ui.column(c, 0, {width = ui.fill(), gap = gap})
-		fields_pane(c)
-		tag_pane(c)
-	}
-	{
-		ui.column(c, 0, {width = ui.fill(), gap = gap})
-		search_pane(c)
-		editor_pane(c)
-		recorder_pane(c)
+		id = "text",
+	) {
+		area := ui.parent_box(c)
+		area.paint.fill = c.theme.colors.window
+		if ui.column(c, {width = ui.fill(), gap = gap}) {
+			fields_pane(c)
+			tag_pane(c)
+		}
+		if ui.column(c, {width = ui.fill(), gap = gap}) {
+			search_pane(c)
+			editor_pane(c)
+			recorder_pane(c)
+		}
 	}
 }
 
@@ -138,8 +138,9 @@ pane_begin :: proc(c: ^ui.Context, title: string) -> ^ui.Box {
 		radii        = m.pane_radius,
 	}
 	ui.push(c, pane)
-	ui.row(c, 0, {width = ui.fill(), height = ui.dip(m.pane_header - 4)})
-	words(c, title, .Body, .Main)
+	if ui.row(c, {width = ui.fill(), height = ui.dip(m.pane_header - 4)}) {
+		words(c, title, .Body, .Main)
+	}
 	return pane
 }
 
@@ -160,8 +161,9 @@ words :: proc(c: ^ui.Context, str: string, role: ui.Text_Role, ink := Ink.Muted)
 labelled :: proc(c: ^ui.Context, title: string) -> ^ui.Box {
 	line := ui.stack_box(c, 0, .Row, {width = ui.fill(), gap = 10, align = .Start})
 	ui.push(c, line)
-	ui.row(c, 0, {width = ui.dip(84), height = ui.dip(c.theme.metrics.control_height)})
-	words(c, title, .Body, .Main)
+	if ui.row(c, {width = ui.dip(84), height = ui.dip(c.theme.metrics.control_height)}) {
+		words(c, title, .Body, .Main)
+	}
 	return line
 }
 
@@ -172,12 +174,12 @@ fields_pane :: proc(c: ^ui.Context) {
 	{
 		line := labelled(c, "Name")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("name"), &page.name, {name = "Name"})
+		ui.text_field(c, &page.name, {name = "Name"})
 	}
 	{
 		line := labelled(c, "Empty")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("empty"), &page.empty, {placeholder = "Give it a name"})
+		ui.text_field(c, &page.empty, {placeholder = "Give it a name"})
 	}
 	{
 		line := labelled(c, "Address")
@@ -186,7 +188,7 @@ fields_pane :: proc(c: ^ui.Context) {
 			name = "Address",
 			note = "Shown on the other device under Settings, Devices.",
 		}
-		ui.text_field(c, ui.id_root("address"), &page.noted, style)
+		ui.text_field(c, &page.noted, style)
 	}
 	{
 		line := labelled(c, "Taken")
@@ -195,22 +197,22 @@ fields_pane :: proc(c: ^ui.Context) {
 			name  = "Taken",
 			error = "Another image is already called cat-loaf.gif.",
 		}
-		ui.text_field(c, ui.id_root("taken"), &page.taken, style)
+		ui.text_field(c, &page.taken, style)
 	}
 	{
 		line := labelled(c, "Long")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("long"), &page.long, {name = "Long"})
+		ui.text_field(c, &page.long, {name = "Long"})
 	}
 	{
 		line := labelled(c, "Read only")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("fixed"), &page.fixed, {name = "Read only", read_only = true})
+		ui.text_field(c, &page.fixed, {name = "Read only", read_only = true})
 	}
 	{
 		line := labelled(c, "Disabled")
 		defer ui.pop(line)
-		ui.text_field(c, ui.id_root("locked"), &page.locked, {name = "Disabled", disabled = true})
+		ui.text_field(c, &page.locked, {name = "Disabled", disabled = true})
 	}
 }
 
@@ -218,8 +220,7 @@ fields_pane :: proc(c: ^ui.Context) {
 tag_pane :: proc(c: ^ui.Context) {
 	pane := pane_begin(c, "Inline")
 	defer ui.pop(pane)
-	{
-		ui.column(c, 0, {width = ui.fill(), align = .Center, gap = 8, pad = ui.pad_xy(0, 4)})
+	if ui.column(c, {width = ui.fill(), align = .Center, gap = 8, pad = ui.pad_xy(0, 4)}) {
 		s := ui.rename_field(
 			c,
 			ui.id_root("title"),
@@ -246,7 +247,6 @@ tag_pane :: proc(c: ^ui.Context) {
 		}
 		ui.text_field(
 			c,
-			ui.id_root("tag"),
 			&page.tag,
 			{name = "Tag", placeholder = "Tag", icon = "\uE8EC", width = ui.fit(96, 200), radius = 14},
 		)
@@ -257,16 +257,20 @@ tag_pane :: proc(c: ^ui.Context) {
 search_pane :: proc(c: ^ui.Context) {
 	pane := pane_begin(c, "Search")
 	defer ui.pop(pane)
-	ui.search_field(c, ui.id_root("find"), &page.find, "Search images", {hint = "Ctrl+F"})
-	ui.search_field(c, ui.id_root("filter"), &page.filter, "Filter or create...", {icon = "\uE71C", look = .Quiet})
-	{
-		ui.row(c, 0, {width = ui.fill(), pad = ui.pad_xy(4, 4)})
+	ui.search_field(c, &page.find, "Search images", {hint = "Ctrl+F"})
+	ui.search_field(
+		c,
+		&page.filter,
+		"Filter or create...",
+		{icon = "\uE71C", look = .Quiet},
+	)
+	if ui.row(c, {width = ui.fill(), pad = ui.pad_xy(4, 4)}) {
 		style := ui.Field_Style {
 			text   = .Title,
 			weight = 400,
 			look   = .Bare,
 		}
-		ui.search_field(c, ui.id_root("pick"), &page.pick, "Search your images", style)
+		ui.search_field(c, &page.pick, "Search your images", style)
 	}
 }
 
@@ -274,10 +278,9 @@ search_pane :: proc(c: ^ui.Context) {
 editor_pane :: proc(c: ^ui.Context) {
 	pane := pane_begin(c, "Editor")
 	defer ui.pop(pane)
-	ui.text_editor(c, ui.id_root("caption"), &page.caption, {name = "Caption", height = ui.dip(112)})
+	ui.text_editor(c, &page.caption, {name = "Caption", height = ui.dip(112)})
 	ui.text_editor(
 		c,
-		ui.id_root("blank"),
 		&page.blank,
 		{
 			name = "Blank",
@@ -307,17 +310,18 @@ recorder_row :: proc(
 	warning := false,
 	disabled := false,
 ) {
-	ui.row(c, 0, {width = ui.fill()})
-	words(c, title, .Body, .Main).width = ui.fill()
-	style := ui.Recorder_Style {
-		name      = title,
-		judge     = judge,
-		can_reset = combo^ != standard,
-		warning   = warning,
-		disabled  = disabled,
+	if ui.row(c, {width = ui.fill()}) {
+		words(c, title, .Body, .Main).width = ui.fill()
+		style := ui.Recorder_Style {
+			name      = title,
+			judge     = judge,
+			can_reset = combo^ != standard,
+			warning   = warning,
+			disabled  = disabled,
+		}
+		s := ui.key_recorder(c, ui.id_root(title), combo^, style)
+		if recorded, ok := s.recorded.?; ok do combo^ = recorded
+		if s.cleared do combo^ = nil
+		if s.reset do combo^ = standard
 	}
-	s := ui.key_recorder(c, ui.id_root(title), combo^, style)
-	if recorded, ok := s.recorded.?; ok do combo^ = recorded
-	if s.cleared do combo^ = nil
-	if s.reset do combo^ = standard
 }

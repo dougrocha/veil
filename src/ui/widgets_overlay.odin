@@ -161,6 +161,16 @@ menu_open :: proc(c: ^Context, id: Id, anchor: Anchor) {
 	overlay_open(c, id)
 }
 
+@(deferred_in_out = menu_done, require_results)
+menu :: proc(c: ^Context, id: Id, name := "Menu", width := Size{}) -> bool {
+	return menu_begin(c, id, name, width)
+}
+
+@(private = "file")
+menu_done :: proc(c: ^Context, _: Id, _: string, _: Size, open: bool) {
+	if open do menu_end(c)
+}
+
 menu_begin :: proc(c: ^Context, id: Id, name := "Menu", width := Size{}) -> bool {
 	return menu_layer(c, id, 0, data(c, id, Menu).anchor, name, width)
 }
@@ -182,7 +192,7 @@ menu_end :: proc(c: ^Context) {
 		focus(c, m.entries[0].id, true)
 		m.focus_first = false
 	}
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -195,6 +205,16 @@ menu_item :: proc(c: ^Context, title: string, item := Menu_Item{}) -> bool {
 	item_fill(c, b, s, title, item, c.focus == b.id)
 	if picked do overlay_close(c, m.root)
 	return picked
+}
+
+@(deferred_in_out = submenu_done, require_results)
+submenu :: proc(c: ^Context, title: string, item := Menu_Item{}, width := Size{}) -> bool {
+	return submenu_begin(c, title, item, width)
+}
+
+@(private = "file")
+submenu_done :: proc(c: ^Context, _: string, _: Menu_Item, _: Size, open: bool) {
+	if open do submenu_end(c)
 }
 
 submenu_begin :: proc(c: ^Context, title: string, item := Menu_Item{}, width := Size{}) -> bool {
@@ -240,7 +260,8 @@ submenu_id :: proc(item: Id) -> Id {
 }
 
 menu_group :: proc(c: ^Context, title: string, glyph := "") {
-	head := row(c, 0, {width = fill(), height = dip(GROUP_HEIGHT), gap = 10, pad = pad_xy(10, 0)})
+	head := row_begin(c, {width = fill(), height = dip(GROUP_HEIGHT), gap = 10, pad = pad_xy(10, 0)})
+	defer pop(head)
 	box_describe(head, .Group, title)
 	muted := c.theme.colors.text_muted
 	put_text(c, glyph, .Icon_Small, muted, {}, dip(MARK_WIDTH))
@@ -248,11 +269,29 @@ menu_group :: proc(c: ^Context, title: string, glyph := "") {
 }
 
 menu_separator :: proc(c: ^Context) {
-	line := column(c, 0, {width = fill(), pad = pad_xy(4, 5)})
+	line := column_begin(c, {width = fill(), pad = pad_xy(4, 5)})
+	defer pop(line)
 	box_describe(line, .Separator, "")
 	b := box(c)
 	b.width, b.height = fill(), hairline(c)
 	b.paint.fill = c.theme.colors.divider
+}
+
+@(deferred_in_out = picker_done, require_results)
+picker :: proc(
+	c: ^Context,
+	id: Id,
+	anchor: Anchor,
+	query: ^txt.Edit,
+	placeholder := "Filter...",
+	width := Size{},
+) -> bool {
+	return picker_begin(c, id, anchor, query, placeholder, width)
+}
+
+@(private = "file")
+picker_done :: proc(c: ^Context, _: Id, _: Anchor, _: ^txt.Edit, _: string, _: Size, open: bool) {
+	if open do picker_end(c)
 }
 
 picker_begin :: proc(
@@ -292,10 +331,16 @@ picker_begin :: proc(
 	p.keys = make([dynamic]input.Key, c.allocator)
 	if !txt.edit_composing(query) do picker_take_keys(c, id, p)
 
-	filter := search_field(c, field, query, placeholder, {icon = GLYPH_FILTER, width = fill(), height = dip(30), radius = 15, look = .Quiet})
+	filter := search_field(
+		c,
+		query,
+		placeholder,
+		{icon = GLYPH_FILTER, width = fill(), height = dip(30), radius = 15, look = .Quiet},
+		id = field,
+	)
 	if filter.changed || filter.cleared do p.active = 0
 	spacer(c, dip(4))
-	push(c, scroll_column(c, id_child(id, "rows"), outside = c.theme.metrics.popup_pad))
+	block_push(c, scroll_column(c, id_child(id, "rows"), outside = c.theme.metrics.popup_pad))
 	return true
 }
 
@@ -333,9 +378,9 @@ picker_row :: proc(c: ^Context, title: string, item := Menu_Item{}) -> bool {
 picker_footer :: proc(c: ^Context) {
 	p := data(c, parent_box(c).owner, Picker)
 	picker_note_empty(c, p)
-	pop(parent_box(c))
+	block_end(c)
 	p.footer = true
-	push(c, stack_box(c, 0, .Column, {width = fill()}))
+	block_push(c, stack_box(c, 0, .Column, {width = fill()}))
 	menu_separator(c)
 }
 
@@ -351,8 +396,18 @@ picker_end :: proc(c: ^Context) {
 		}
 	}
 	for key in p.keys do picker_key(c, p, key)
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
+}
+
+@(deferred_in_out = popover_done, require_results)
+popover :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := Popup_Style{}) -> bool {
+	return popover_begin(c, id, anchor, name, style)
+}
+
+@(private = "file")
+popover_done :: proc(c: ^Context, _: Id, _: Anchor, _: string, _: Popup_Style, open: bool) {
+	if open do popover_end(c)
 }
 
 popover_begin :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := Popup_Style{}) -> bool {
@@ -372,8 +427,18 @@ popover_begin :: proc(c: ^Context, id: Id, anchor: Anchor, name := "", style := 
 }
 
 popover_end :: proc(c: ^Context) {
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
+}
+
+@(deferred_in_out = modal_done, require_results)
+modal :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) -> bool {
+	return modal_begin(c, id, title, style)
+}
+
+@(private = "file")
+modal_done :: proc(c: ^Context, _: Id, _: string, _: Popup_Style, open: bool) {
+	if open do modal_end(c)
 }
 
 modal_begin :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) -> bool {
@@ -383,21 +448,22 @@ modal_begin :: proc(c: ^Context, id: Id, title: string, style := Popup_Style{}) 
 	pad := pad_all(16)
 	if title != "" {
 		pad[1] = 4
-		row(c, 0, {width = fill(), height = dip(44), gap = 8, pad = {16, 0, 8, 0}})
-		put_text(c, title, .Title, c.theme.colors.text_strong, {trim = .Ellipsis}, fill())
-		if close_button(c, id_child(id, "close")) do overlay_close(c, id)
+		if row(c, {width = fill(), height = dip(44), gap = 8, pad = {16, 0, 8, 0}}) {
+			put_text(c, title, .Title, c.theme.colors.text_strong, {trim = .Ellipsis}, fill())
+			if close_button(c, id_child(id, "close")) do overlay_close(c, id)
+		}
 	}
 	popup_body(c, id, style, pad)
 	return true
 }
 
 modal_footer :: proc(c: ^Context) {
-	pop(parent_box(c))
-	push(c, stack_box(c, 0, .Row, {width = fill(), gap = 8, pad = {16, 0, 16, 16}, justify = .End}))
+	block_end(c)
+	block_push(c, stack_box(c, 0, .Row, {width = fill(), gap = 8, pad = {16, 0, 16, 16}, justify = .End}))
 }
 
 modal_end :: proc(c: ^Context) {
-	pop(parent_box(c))
+	block_end(c)
 	overlay_end(c)
 }
 
@@ -423,18 +489,16 @@ confirm :: proc(c: ^Context, id: Id, spec: Confirm) -> (answer: Confirm_Answer) 
 	box_describe(card, .Dialog, spec.title, spec.message)
 	if box_key(c, card, {key = .Left}) do focus_move(c, id, -1)
 	if box_key(c, card, {key = .Right}) do focus_move(c, id, 1)
-	{
-		within(c, scroll_column(c, id_child(id, "body"), {pad = {20, 18, 20, 0}, gap = 6}))
+	if within(c, scroll_column(c, id_child(id, "body"), {pad = {20, 18, 20, 0}, gap = 6})) {
 		put_text(c, spec.title, .Title, c.theme.colors.text_strong, {wrap = .Word}, fill())
 		if spec.message != "" do put_text(c, spec.message, .Body, c.theme.colors.text_muted, {wrap = .Word}, fill())
 	}
-	{
-		row(c, 0, {width = fill(), gap = 8, pad = {20, 20, 20, 20}})
-		if spec.extra != "" && button(c, extra_id, spec.extra, width = CONFIRM_BUTTON).clicked do answer = .Extra
+	if row(c, {width = fill(), gap = 8, pad = {20, 20, 20, 20}}) {
+		if spec.extra != "" && button(c, spec.extra, width = CONFIRM_BUTTON, id = extra_id).clicked do answer = .Extra
 		spacer(c, fill())
-		if spec.cancel != "" && button(c, cancel_id, spec.cancel, width = CONFIRM_BUTTON).clicked do answer = .Cancel
+		if spec.cancel != "" && button(c, spec.cancel, width = CONFIRM_BUTTON, id = cancel_id).clicked do answer = .Cancel
 		kind: Button_Kind = .Destructive if spec.destructive else .Primary
-		if button(c, confirm_id, spec.confirm, kind, width = CONFIRM_BUTTON).clicked do answer = .Confirm
+		if button(c, spec.confirm, kind, width = CONFIRM_BUTTON, id = confirm_id).clicked do answer = .Confirm
 	}
 	if answer == .None && shortcut(c, {key = .Enter}) do answer = default_answer
 	if answer != .None do overlay_close(c, id)
@@ -542,13 +606,14 @@ item_fill :: proc(
 	if expanded do marks += {.Expanded}
 	box_describe(b, .Menu_Item, title, hint, marks)
 
-	within(c, b)
-	put_text(c, GLYPH_CHECK if item.checked else item.glyph, .Icon_Small, ink, {}, dip(MARK_WIDTH))
-	put_text(c, title, .Body, ink, {trim = .Ellipsis}, fill())
-	if hint != "" do put_text(c, hint, .Caption, soft).pad[0] = 18
-	if opens {
-		arrow := put_text(c, GLYPH_CHEVRON, .Icon_Small, soft)
-		arrow.text.params.style.size_dip = 9
+	if within(c, b) {
+		put_text(c, GLYPH_CHECK if item.checked else item.glyph, .Icon_Small, ink, {}, dip(MARK_WIDTH))
+		put_text(c, title, .Body, ink, {trim = .Ellipsis}, fill())
+		if hint != "" do put_text(c, hint, .Caption, soft).pad[0] = 18
+		if opens {
+			arrow := put_text(c, GLYPH_CHEVRON, .Icon_Small, soft)
+			arrow.text.params.style.size_dip = 9
+		}
 	}
 }
 
@@ -604,7 +669,7 @@ menu_layer :: proc(c: ^Context, id, parent: Id, anchor: Anchor, name: string, wi
 		c.focus_ring = true
 		overlay_close(c, id)
 	}
-	push(c, scroll_column(c, id_child(id, "items"), outside = c.theme.metrics.popup_pad))
+	block_push(c, scroll_column(c, id_child(id, "items"), outside = c.theme.metrics.popup_pad))
 	return true
 }
 
@@ -781,12 +846,12 @@ popup_body :: proc(c: ^Context, id: Id, style: Popup_Style, pad: Edges) {
 	}
 	body := id_child(id, "body")
 	if style.height.kind == .Fit {
-		push(c, scroll_column(c, body, s))
+		block_push(c, scroll_column(c, body, s))
 		return
 	}
 	s.flags = {.Clip}
 	s.width, s.height = fill(), fill()
-	push(c, stack_box(c, body, .Column, s))
+	block_push(c, stack_box(c, body, .Column, s))
 }
 
 @(private = "file")

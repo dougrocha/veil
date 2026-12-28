@@ -202,7 +202,7 @@ slots_retire :: proc(r: ^Renderer) {
 	for index in r.retiring {
 		slot := &r.slots[index]
 		if slot.retire_at > r.ctx.frame_index do break
-		if r.slots[0].image != {} do backend.bindless_write_texture(r.ctx, index, r.slots[0].image)
+		if r.slots[0].image != {} do backend.bindless_write_texture(r.ctx, r.first_slot + index, r.slots[0].image)
 		slot.state = .Free
 		append(&r.free, index)
 		done += 1
@@ -224,7 +224,7 @@ slot_create_image :: proc(r: ^Renderer, cmd: backend.CommandBuffer, index: u32) 
 			samples = 1,
 		},
 	)
-	backend.bindless_write_texture(r.ctx, index, slot.image)
+	backend.bindless_write_texture(r.ctx, r.first_slot + index, slot.image)
 	backend.image_barrier(cmd, slot.image, .Transfer_Dst, backend.ImageAspectFlags{.Color}, 0, slot.desc.mips)
 	backend.cmd_clear_color(cmd, slot.image, {})
 	slot.state = .Live

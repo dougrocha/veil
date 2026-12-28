@@ -29,7 +29,7 @@ ui() {
     for tool in probe_draw probe_text probe_glyphs; do ./build/$tool.exe; done
 }
 
-# The UI packages that build everywhere. The package name is added to the tests that print SKIPPED.
+# The packages that build everywhere. The package name is added to the tests that print SKIPPED.
 ui_core() {
     mkdir -p build
     for package in draw input platform text ui uitest; do
@@ -43,12 +43,12 @@ renderer() {
 
 wayland() {
     # Builds the tools, which compile every binding and the window layer, but doesn't run them: that needs a compositor.
-    just wayland-globals-build probe-wayland-build
+    just wayland-globals-build probe-wayland-build session-lock-build
 }
 
 # Type-checks what Windows builds, so a shared change that breaks it fails here too.
 windows_types() {
-    for package in draw input platform text ui uitest; do
+    for package in draw input platform shaderc text ui uitest; do
         odin check src/$package $flags -target:windows_amd64 -no-entry-point
     done
     for tool in gallery probe_draw probe_text probe_glyphs probe_window probe_present; do
@@ -77,7 +77,7 @@ files_now() {
 # A pass must not outlive what a build reads from outside the commit: Odin, and the bindings generated from the
 # system's Wayland protocol files.
 toolchain() {
-    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr}/*.odin}; }
+    odin version && { [ $system != linux ] || cat shared/odin-wayland/{wayland.odin,{xdg,wp,wlr,ext}/*.odin}; }
 }
 
 pass_for() {

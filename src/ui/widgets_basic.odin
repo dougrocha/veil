@@ -108,12 +108,6 @@ CLOSE_GLYPH_SCALE :: 0.72
 BUTTON_GLYPH :: 12
 
 @(private = "file")
-TOGGLE_WIDTH :: 34
-
-@(private = "file")
-TOGGLE_HEIGHT :: 20
-
-@(private = "file")
 PROGRESS_HEIGHT :: 4
 
 @(private = "file")
@@ -136,14 +130,6 @@ RINGED_DOT_SIDE :: 8
 
 @(private = "file")
 DOT_RING :: 1.5
-
-@(private = "file")
-Face :: struct {
-	rest, hover, down: Color,
-	stroke:            Color,
-	ink:               Color,
-	raised:            bool,
-}
 
 tone_color :: proc(c: ^Context, tone: Tone) -> Color {
 	colors := &c.theme.colors
@@ -170,6 +156,22 @@ tone_color :: proc(c: ^Context, tone: Tone) -> Color {
 	return colors.text
 }
 
+text :: proc(
+	c: ^Context,
+	str: string,
+	style: Text_Style,
+	color: Color,
+	options := Text_Options{},
+	width := Size{},
+) -> ^Box {
+	b := box(c)
+	b.width = width
+	box_text(c, b, str, style, color, options)
+	if b.disabled do b.opacity = DISABLED_OPACITY
+	box_describe(b, .Text, str)
+	return b
+}
+
 label :: proc(
 	c: ^Context,
 	str: string,
@@ -178,10 +180,7 @@ label :: proc(
 	options := Text_Options{},
 	width := Size{},
 ) -> ^Box {
-	b := words(c, str, role, tone_color(c, tone), options, width)
-	if b.disabled do b.opacity = DISABLED_OPACITY
-	box_describe(b, .Text, str)
-	return b
+	return text(c, str, c.theme.text[role], tone_color(c, tone), options, width)
 }
 
 icon :: proc(c: ^Context, glyph: string, size: f32 = 16, tone := Tone.Text) -> ^Box {
@@ -192,57 +191,61 @@ icon :: proc(c: ^Context, glyph: string, size: f32 = 16, tone := Tone.Text) -> ^
 
 button :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	kind := Button_Kind.Secondary,
 	glyph := "",
 	disabled := false,
 	busy := false,
 	width := Size{},
+	style: Maybe(Button_Style) = nil,
+	id: Id_Key = nil,
 ) -> Signal {
-	m := &c.theme.metrics
-	style := Stack_Style {
+	id := key_id(c, id, title)
+	look := style.? or_else button_style(c.theme, kind)
+	assert(look.height > 0, "ui: this Button_Style has no height. Start from button_style")
+	stack := Stack_Style {
 		flags   = {.Clickable, .Focusable},
 		width   = width,
-		height  = dip(m.control_height),
+		height  = dip(look.height),
 		gap     = 7,
-		pad     = pad_xy(12, 0),
+		pad     = pad_xy(look.pad, 0),
 		justify = .Center,
 	}
-	b := stack_box(c, id, .Row, style)
+	b := stack_box(c, id, .Row, stack)
 	b.disabled ||= disabled
-	b.paint.radii = m.control_radius
+	b.paint.radii = look.radius
 	b.ring = .Outside
 	s := signal(c, b)
-	ink := face_apply(c, b, button_face(c, kind), s)
+	ink := look_apply(b, look, s)
 	box_describe(b, .Button, title, "", {.Busy} if busy else {})
-	within(c, b)
-	if busy {
-		s.clicked, s.activated, s.double_clicked = false, false, false
-	}
-	switch {
-	case busy && glyph != "":
-		spin(c, 12, ink)
-	case busy:
-		wait := spin(c, 14, ink)
-		wait.flags += {.Floating}
-		wait.place = {
-			at    = {0.5, 0.5},
-			pivot = {0.5, 0.5},
+	if within(c, b) {
+		if busy {
+			s.clicked, s.activated, s.double_clicked = false, false, false
 		}
-	case glyph != "":
-		glyph_box(c, glyph, BUTTON_GLYPH, ink)
-	}
-	if title != "" {
-		text := words(c, title, .Body, ink, {trim = .Ellipsis})
-		if busy && glyph == "" do text.opacity = 0
+		switch {
+		case busy && glyph != "":
+			spin(c, 12, ink)
+		case busy:
+			wait := spin(c, 14, ink)
+			wait.flags += {.Floating}
+			wait.place = {
+				at    = {0.5, 0.5},
+				pivot = {0.5, 0.5},
+			}
+		case glyph != "":
+			glyph_box(c, glyph, BUTTON_GLYPH, ink)
+		}
+		if title != "" {
+			words := box(c)
+			box_text(c, words, title, look.text, ink, {trim = .Ellipsis})
+			if busy && glyph == "" do words.opacity = 0
+		}
 	}
 	return s
 }
 
 icon_button :: proc(
 	c: ^Context,
-	id: Id,
 	glyph: string,
 	tip: string,
 	size: f32 = 0,
@@ -251,7 +254,9 @@ icon_button :: proc(
 	dim := false,
 	disabled := false,
 	glyph_size: f32 = BUTTON_GLYPH,
+	id: Id_Key = nil,
 ) -> Signal {
+	id := key_id(c, id, tip)
 	colors := &c.theme.colors
 	side := size if size > 0 else c.theme.metrics.icon_button
 	b := box(c, id, {.Clickable, .Focusable})
@@ -266,27 +271,34 @@ icon_button :: proc(
 	return s
 }
 
-toggle :: proc(c: ^Context, id: Id, on: ^bool, name := "", disabled := false) -> (changed: bool) {
+toggle :: proc(
+	c: ^Context,
+	on: ^bool,
+	name := "",
+	disabled := false,
+	style: Maybe(Toggle_Style) = nil,
+	id: Id_Key = nil,
+) -> (
+	changed: bool,
+) {
+	id := key_id(c, id, pointer_id(c, on))
+	look := frame_new(c, Toggle_Look)
+	look.style = style.? or_else toggle_style(c.theme)
+	assert(look.style.width > 0 && look.style.height > 0, "ui: this Toggle_Style has no size. Start from toggle_style")
 	b := box(c, id, {.Clickable, .Focusable})
 	b.disabled ||= disabled
-	b.width, b.height = dip(TOGGLE_WIDTH), dip(TOGGLE_HEIGHT)
+	b.width, b.height = dip(look.style.width), dip(look.style.height)
+	b.paint.radii = look.style.radius
 	b.ring = .Outside
 	s := signal(c, b)
 	if s.clicked {
 		on^ = !on^
 		changed = true
 	}
-	colors := &c.theme.colors
-	t := anim(c, b.id, 1 if on^ else 0, ANIM_NORMAL)
-	track_off := color_alpha(colors.text, (0.2 if c.theme.dark else 0.28) + 0.08 * s.hot_t)
-	track_on := color_mix(color_mix(colors.accent, colors.accent_hover, s.hot_t), colors.accent_down, s.down_t)
-	b.paint.fill = color_mix(track_off, track_on, t)
-	b.paint.radii = TOGGLE_HEIGHT / 2
+	look.on, look.hover, look.down = anim(c, b.id, 1 if on^ else 0, ANIM_NORMAL), s.hot_t, s.down_t
 	if b.disabled do b.opacity = DISABLED_OPACITY
-	thumb := frame_new(c, Thumb)
-	thumb^ = {t, s.down_t, color_mix(draw.WHITE, colors.on_accent, t)}
-	b.draw_data = thumb
-	b.draw = thumb_draw
+	b.draw_data = look
+	b.draw = toggle_draw
 	box_describe(b, .Toggle, name_or_parent(c, name), "On" if on^ else "Off", {.Checked} if on^ else {})
 	return
 }
@@ -297,7 +309,7 @@ combo_menu :: proc(id: Id) -> Id {
 
 combo :: proc(
 	c: ^Context,
-	id: Id,
+	id: Id_Key,
 	value: string,
 	name := "",
 	glyph := "",
@@ -307,6 +319,7 @@ combo :: proc(
 ) -> (
 	out: Combo_Signal,
 ) {
+	id := key_id(c, id)
 	m := &c.theme.metrics
 	colors := &c.theme.colors
 	style := Stack_Style {
@@ -322,9 +335,9 @@ combo :: proc(
 	b.ring = .Outside
 	out.signal = signal(c, b)
 	out.expanded = overlay_is_open(c, combo_menu(b.id))
-	face := button_face(c, .Secondary)
-	if out.expanded do face.rest = face.hover
-	ink := face_apply(c, b, face, out.signal)
+	look := button_style_derived(c.theme, .Secondary)
+	if out.expanded do look.fill = look.fill_hover
+	ink := look_apply(b, look, out.signal)
 	if !b.disabled && !out.expanded {
 		out.open = out.clicked
 		for want in ([?]input.Key_Combo{{key = .Down}, {.Down, {.Alt}}, {key = .F4}}) {
@@ -332,26 +345,28 @@ combo :: proc(
 		}
 	}
 	box_describe(b, .Combo, name_or_parent(c, name), value, {.Expanded} if out.expanded else {})
-	within(c, b)
-	if glyph != "" do glyph_box(c, glyph, 12, ink)
-	empty := value == ""
-	words(c, placeholder if empty else value, .Body, colors.text_muted if empty else ink, {trim = .Ellipsis}, fill())
-	glyph_box(c, ICON_CHEVRON_DOWN, 9, color_mix(colors.icon, colors.text, out.hot_t))
+	if within(c, b) {
+		if glyph != "" do glyph_box(c, glyph, 12, ink)
+		empty := value == ""
+		words(c, placeholder if empty else value, .Body, colors.text_muted if empty else ink, {trim = .Ellipsis}, fill())
+		glyph_box(c, ICON_CHEVRON_DOWN, 9, color_mix(colors.icon, colors.text, out.hot_t))
+	}
 	return
 }
 
 pill :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	glyph := "",
 	kind := Pill_Kind.Standard,
 	icon_only := false,
 	removable := false,
 	disabled := false,
+	id: Id_Key = nil,
 ) -> (
 	out: Pill_Signal,
 ) {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	height := c.theme.metrics.control_height
 	side := height if icon_only else 0
@@ -368,38 +383,39 @@ pill :: proc(
 	b.paint.radii = height / 2
 	b.ring = .Outside
 	out.signal = signal(c, b)
-	face: Face
+	look: Button_Style
 	switch kind {
 	case .Standard:
-		face = button_face(c, .Secondary)
+		look = button_style_derived(c.theme, .Secondary)
 	case .Primary:
-		face = button_face(c, .Primary)
+		look = button_style_derived(c.theme, .Primary)
 	case .Tag:
 		tint := color_alpha(colors.accent, 0.2 if c.theme.dark else 0.12)
-		face = {
-			rest  = tint,
-			hover = color_alpha(colors.accent, 0.3 if c.theme.dark else 0.18),
-			down  = tint,
-			ink   = colors.text,
+		look = {
+			fill       = tint,
+			fill_hover = color_alpha(colors.accent, 0.3 if c.theme.dark else 0.18),
+			fill_down  = tint,
+			ink        = colors.text,
 		}
 	}
-	ink := face_apply(c, b, face, out.signal)
+	ink := look_apply(b, look, out.signal)
 	box_describe(b, .Pill, title)
 	if removable && !b.disabled {
 		out.remove = box_key(c, b, {key = .Delete}, false) || box_key(c, b, {key = .Backspace}, false)
 	}
-	within(c, b)
-	if glyph != "" do glyph_box(c, glyph, 12, ink)
-	if !icon_only do words(c, title, .Body, ink, {trim = .Ellipsis})
-	if removable {
-		x := box(c, id_child(b.id, "remove"), {.Clickable, .Keep_Focus})
-		quiet := color_mix(colors.text_muted, ink, out.hot_t)
-		sx := ghost_square(c, x, ICON_CLOSE, 18, 12, quiet)
-		x.paint.radii = 9
-		remove := fmt.aprintf("Remove “%s”", title, allocator = c.allocator)
-		box_describe(x, .Button, remove)
-		tooltip(c, sx, remove)
-		if sx.clicked do out.remove = true
+	if within(c, b) {
+		if glyph != "" do glyph_box(c, glyph, 12, ink)
+		if !icon_only do words(c, title, .Body, ink, {trim = .Ellipsis})
+		if removable {
+			x := box(c, id_child(b.id, "remove"), {.Clickable, .Keep_Focus})
+			quiet := color_mix(colors.text_muted, ink, out.hot_t)
+			sx := ghost_square(c, x, ICON_CLOSE, 18, 12, quiet)
+			x.paint.radii = 9
+			remove := fmt.aprintf("Remove “%s”", title, allocator = c.allocator)
+			box_describe(x, .Button, remove)
+			tooltip(c, sx, remove)
+			if sx.clicked do out.remove = true
+		}
 	}
 	return
 }
@@ -410,7 +426,6 @@ tab_action :: proc(id: Id) -> Id {
 
 tab_pill :: proc(
 	c: ^Context,
-	id: Id,
 	title: string,
 	glyph := "",
 	tile := Color{},
@@ -418,9 +433,11 @@ tab_pill :: proc(
 	action := Tab_Action.None,
 	unread := false,
 	width := Size{kind = .Fit, min = 96, max = 240},
+	id: Id_Key = nil,
 ) -> (
 	out: Tab_Signal,
 ) {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	style := Stack_Style {
 		flags  = {.Clickable, .Focusable, .Context_Menu},
@@ -441,61 +458,64 @@ tab_pill :: proc(
 	if !c.theme.dark do b.paint.shadows[0] = {color_alpha(colors.shadow_near, lit), 4, {0, 1}, 0}
 	box_describe(b, .Tab, title, "", {.Selected} if selected else {})
 	ink := color_mix(color_mix(colors.text_muted, colors.text, 0.5), colors.text, max(lit, out.hot_t))
-	within(c, b)
-	if glyph != "" {
-		square := box(c)
-		square.width, square.height = dip(20), dip(20)
-		square.paint = {
-			fill  = tile,
-			radii = 5,
-		}
-		on_tile := draw.WHITE
-		if tile[3] == 0 {
-			square.paint.fill = colors.control
-			square.paint.stroke = colors.control_border
-			square.paint.stroke_width = 1
-			on_tile = ink
-		}
-		box_text(c, square, glyph, c.theme.text[.Icon_Small], on_tile, {align = .Center})
-		if unread {
-			within(c, square)
-			dot := badge_dot(c)
-			dot.flags += {.Floating}
-			dot.place = {
-				at    = {1, 0},
-				pivot = {0.5, 0.5},
+	if within(c, b) {
+		if glyph != "" {
+			square := box(c)
+			square.width, square.height = dip(20), dip(20)
+			square.paint = {
+				fill  = tile,
+				radii = 5,
+			}
+			on_tile := draw.WHITE
+			if tile[3] == 0 {
+				square.paint.fill = colors.control
+				square.paint.stroke = colors.control_border
+				square.paint.stroke_width = 1
+				on_tile = ink
+			}
+			box_text(c, square, glyph, c.theme.text[.Icon_Small], on_tile, {align = .Center})
+			if unread {
+				if within(c, square) {
+					dot := badge_dot(c)
+					dot.flags += {.Floating}
+					dot.place = {
+						at    = {1, 0},
+						pivot = {0.5, 0.5},
+					}
+				}
 			}
 		}
+		words(c, title, .Body, ink, {trim = .Ellipsis}, fill())
+		if action != .None {
+			x := box(c, tab_action(b.id), {.Clickable, .Keep_Focus})
+			quiet := color_mix(colors.icon_dim, colors.icon, max(lit, out.hot_t))
+			sx := ghost_square(c, x, ICON_CLOSE if action == .Close else ICON_MORE, 22, 12, quiet)
+			tip := "Close" if action == .Close else "More"
+			box_describe(x, .Button, tip)
+			tooltip(c, sx, tip)
+			out.close = action == .Close && sx.clicked
+			out.menu = action == .Menu && sx.clicked
+		}
+		if action == .Close && out.middle_clicked do out.close = true
 	}
-	words(c, title, .Body, ink, {trim = .Ellipsis}, fill())
-	if action != .None {
-		x := box(c, tab_action(b.id), {.Clickable, .Keep_Focus})
-		quiet := color_mix(colors.icon_dim, colors.icon, max(lit, out.hot_t))
-		sx := ghost_square(c, x, ICON_CLOSE if action == .Close else ICON_MORE, 22, 12, quiet)
-		tip := "Close" if action == .Close else "More"
-		box_describe(x, .Button, tip)
-		tooltip(c, sx, tip)
-		out.close = action == .Close && sx.clicked
-		out.menu = action == .Menu && sx.clicked
-	}
-	if action == .Close && out.middle_clicked do out.close = true
 	return
 }
 
 keycap :: proc(c: ^Context, combo: input.Key_Combo) -> ^Box {
 	b := stack_box(c, 0, .Row, {gap = 3})
 	box_describe(b, .Text, input.key_label(combo, c.allocator))
-	within(c, b)
-	MOD_NAMES := [input.Mod]string {
-		.Ctrl  = "Ctrl",
-		.Shift = "Shift",
-		.Alt   = "Alt",
-		.Win   = input.WIN_NAME,
+	if within(c, b) {
+		MOD_NAMES := [input.Mod]string {
+			.Ctrl  = "Ctrl",
+			.Shift = "Shift",
+			.Alt   = "Alt",
+			.Win   = input.WIN_NAME,
+		}
+		for mod in ([?]input.Mod{.Ctrl, .Alt, .Shift, .Win}) {
+			if mod in combo.mods do keycap_text(c, MOD_NAMES[mod])
+		}
+		keycap_text(c, input.key_label({key = combo.key}, c.allocator))
 	}
-	for mod in ([?]input.Mod{.Ctrl, .Alt, .Shift, .Win}) {
-		if mod in combo.mods do keycap_text(c, MOD_NAMES[mod])
-	}
-	keycap_text(c, input.key_label({key = combo.key}, c.allocator))
 	return b
 }
 
@@ -520,7 +540,8 @@ spinner :: proc(c: ^Context, size: f32 = 16, tone := Tone.Muted) -> ^Box {
 	return b
 }
 
-progress :: proc(c: ^Context, id: Id, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
+progress :: proc(c: ^Context, id: Id_Key, value: Maybe(f32), name := "", width := Size{kind = .Fill}) -> ^Box {
+	id := key_id(c, id)
 	colors := &c.theme.colors
 	b := box(c, id)
 	b.width, b.height = width, dip(PROGRESS_HEIGHT)
@@ -547,13 +568,14 @@ progress :: proc(c: ^Context, id: Id, value: Maybe(f32), name := "", width := Si
 
 image :: proc(
 	c: ^Context,
-	id: Id,
+	id: Id_Key,
 	texture: draw.Texture,
 	ready: bool,
 	width, height: Size,
 	style := Image_Style{},
 	name := "",
 ) -> ^Box {
+	id := key_id(c, id)
 	colors := &c.theme.colors
 	b := box(c, id)
 	b.width, b.height = width, height
@@ -621,11 +643,13 @@ tooltip :: proc(
 			shadows = {{colors.shadow_near, 10, {0, 3}, 0}, {}},
 		},
 	}
-	tip := float(c, id_child(s.box.id, "tooltip"), style)
-	box_describe(tip, .Tooltip, str)
-	words(c, str, .Body, colors.text, {wrap = .Word})
-	if keys, set := combo.?; set {
-		words(c, input.key_label(keys, c.allocator), .Body, colors.text_muted, {})
+	if float(c, id_child(s.box.id, "tooltip"), style) {
+		tip := parent_box(c)
+		box_describe(tip, .Tooltip, str)
+		words(c, str, .Body, colors.text, {wrap = .Word})
+		if keys, set := combo.?; set {
+			words(c, input.key_label(keys, c.allocator), .Body, colors.text_muted, {})
+		}
 	}
 	return true
 }
@@ -684,25 +708,26 @@ badge_dot :: proc(c: ^Context, tone := Tone.Accent, ring := Color{}) -> ^Box {
 	return b
 }
 
-@(deferred_out = pop)
-settings_row :: proc(c: ^Context, id: Id, title: string, detail := "", glyph := "", disabled := false) -> ^Box {
+@(deferred_in = settings_row_end, require_results)
+settings_row :: proc(c: ^Context, title: string, detail := "", glyph := "", disabled := false, id: Id_Key = nil) -> bool {
+	id := key_id(c, id, title)
 	colors := &c.theme.colors
 	b := stack_box(c, id, .Row, {width = fill(), height = fit(min = 44), gap = 14, pad = pad_xy(12, 7)})
 	b.disabled ||= disabled
 	box_describe(b, .Group, title, detail)
-	push(c, b)
+	block_push(c, b)
 	dim := f32(DISABLED_OPACITY) if b.disabled else 1
 	if glyph != "" do glyph_box(c, glyph, 16, colors.text).opacity = dim
-	column(c, 0, {width = fill(), gap = 1})
-	words(c, title, .Body, colors.text, {trim = .Ellipsis}).opacity = dim
-	if detail != "" do words(c, detail, .Caption, colors.text_muted, {wrap = .Word}).opacity = dim
-	return b
+	if column(c, {width = fill(), gap = 1}) {
+		words(c, title, .Body, colors.text, {trim = .Ellipsis}).opacity = dim
+		if detail != "" do words(c, detail, .Caption, colors.text_muted, {wrap = .Word}).opacity = dim
+	}
+	return true
 }
 
 @(private = "file")
-Thumb :: struct {
-	t, down: f32,
-	color:   Color,
+settings_row_end :: proc(c: ^Context, _: string, _: string, _: string, _: bool, _: Id_Key) {
+	block_end(c)
 }
 
 @(private = "file")
@@ -773,40 +798,13 @@ ghost_square :: proc(c: ^Context, b: ^Box, glyph: string, side, size: f32, ink: 
 }
 
 @(private = "file")
-button_face :: proc(c: ^Context, kind: Button_Kind) -> Face {
-	colors := &c.theme.colors
-	switch kind {
-	case .Primary:
-		return {colors.accent, colors.accent_hover, colors.accent_down, {}, colors.on_accent, false}
-	case .Destructive:
-		return {
-			rest = colors.danger,
-			hover = color_mix(colors.danger, draw.WHITE, 0.1),
-			down = color_mix(colors.danger, {0, 0, 0, 255}, 0.12),
-			ink = colors.on_danger,
-		}
-	case .Ghost:
-		return {{}, colors.hover, colors.down, {}, colors.text, false}
-	case .Secondary, .Secondary_Destructive:
-	}
-	return {
-		colors.control,
-		colors.control_hover,
-		colors.control_down,
-		colors.control_border,
-		colors.danger_text if kind == .Secondary_Destructive else colors.text,
-		!c.theme.dark,
-	}
-}
-
-@(private = "file")
-face_apply :: proc(c: ^Context, b: ^Box, face: Face, s: Signal) -> Color {
-	b.paint.fill = color_mix(color_mix(face.rest, face.hover, s.hot_t), face.down, s.down_t)
-	b.paint.stroke = face.stroke
+look_apply :: proc(b: ^Box, look: Button_Style, s: Signal) -> Color {
+	b.paint.fill = color_mix(color_mix(look.fill, look.fill_hover, s.hot_t), look.fill_down, s.down_t)
+	b.paint.stroke = look.border
 	b.paint.stroke_width = 1
-	if face.raised do b.paint.shadows[0] = {color_alpha({0, 0, 0, 0x14}, 1 - s.down_t), 2, {0, 1}, 0}
+	if look.raised do b.paint.shadows[0] = {color_alpha({0, 0, 0, 0x14}, 1 - s.down_t), 2, {0, 1}, 0}
 	if b.disabled do b.opacity = DISABLED_OPACITY
-	return face.ink
+	return look.ink
 }
 
 @(private = "file")
@@ -829,18 +827,6 @@ in_view :: proc(b: ^Box, l: ^draw.List) -> bool {
 @(private = "file")
 turn :: proc(c: ^Context, seconds: f64) -> f32 {
 	return f32(math.mod(c.now, seconds) / seconds)
-}
-
-@(private = "file")
-thumb_draw :: proc(c: ^Context, b: ^Box, l: ^draw.List) {
-	thumb := (^Thumb)(b.draw_data)
-	inset := px(c, 3)
-	side := b.rect.h - 2 * inset
-	width := side + px(c, 3) * thumb.down
-	travel := b.rect.w - 2 * inset - width
-	r := Rect{b.rect.x + inset + travel * thumb.t, b.rect.y + inset, width, side}
-	draw.shadow(l, r, side / 2, 2 * c.scale, {0, c.scale}, {0, 0, 0, 0x33})
-	draw.rect(l, r, thumb.color, side / 2)
 }
 
 @(private = "file")

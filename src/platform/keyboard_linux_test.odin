@@ -38,8 +38,8 @@ KEY_S :: 31
 
 // The bits of the modifiers in an xkb keymap.
 @(private = "file")
-SHIFT, CTRL, ALT, NUM_LOCK, SUPER, ALT_GR ::
-	u32(1 << 0), u32(1 << 2), u32(1 << 3), u32(1 << 4), u32(1 << 6), u32(1 << 7)
+SHIFT, CAPS_LOCK, CTRL, ALT, NUM_LOCK, SUPER, ALT_GR ::
+	u32(1 << 0), u32(1 << 1), u32(1 << 2), u32(1 << 3), u32(1 << 4), u32(1 << 6), u32(1 << 7)
 
 @(private = "file")
 RU, DE, US :: u32(0), u32(1), u32(2)
@@ -292,4 +292,56 @@ a_keyboard_can_go_away_and_come_back_without_a_keymap :: proc(t: ^testing.T) {
 	// Named by their position, typing nothing, and with no modifier left over from the keymap before.
 	press(&l, KEY_A)
 	testing.expect_value(t, seen(&l), "focus +A")
+}
+
+@(test)
+caps_lock_is_on_only_while_locked :: proc(t: ^testing.T) {
+	l: Lone_Window
+	keyboard_window_init(&l)
+	defer lone_window_destroy(&l)
+
+	cases := [?]struct {
+		name:              string,
+		depressed, locked: u32,
+		want:              bool,
+	} {
+		{"off", 0, 0, false},
+		{"on", 0, CAPS_LOCK, true},
+		{"on, with Shift held", SHIFT, CAPS_LOCK, true},
+		{"Shift alone", SHIFT, 0, false},
+		{"held but not locked", CAPS_LOCK, 0, false},
+		{"Num Lock alone", 0, NUM_LOCK, false},
+		{"both locks", 0, CAPS_LOCK | NUM_LOCK, true},
+	}
+	for c in cases {
+		modifiers(&l, c.depressed, c.locked)
+		testing.expectf(t, caps_lock_on(&l.system) == c.want, "%s: want %v", c.name, c.want)
+	}
+	keyboard_listener.modifiers(&l.system, l.system.keyboard.device, 1, 0, CAPS_LOCK, 0, US)
+	testing.expect(t, !caps_lock_on(&l.system), "a latch is not the lock")
+
+	modifiers(&l, 0, CAPS_LOCK)
+	keymap_send(&l, .xkb_v1)
+	testing.expect(t, caps_lock_on(&l.system), "a new keymap lost the lock")
+
+	keymap_send(&l, .no_keymap)
+	testing.expect(t, !caps_lock_on(&l.system), "on without a keymap")
+
+	keymap_send(&l, .xkb_v1)
+	testing.expect(t, caps_lock_on(&l.system), "the keymap that came back lost the lock")
+	seat_listener.capabilities(&l.system, l.system.seat, .pointer)
+	testing.expect(t, !caps_lock_on(&l.system), "on without a keyboard")
+}
+
+@(test)
+a_caps_lock_change_wakes_wait :: proc(t: ^testing.T) {
+	l: Lone_Window
+	keyboard_window_init(&l)
+	defer lone_window_destroy(&l)
+	wire := make([dynamic]u32, context.temp_allocator)
+	keyboard_event(&wire, &l, 4, 0, 0, 0, CAPS_LOCK, US)
+	linux.write(l.peer, ([^]u8)(raw_data(wire))[:len(wire) * size_of(u32)])
+	testing.expect(t, wait(&l.system, 1000), "wait slept past the change")
+	pump(&l.system)
+	testing.expect(t, caps_lock_on(&l.system))
 }

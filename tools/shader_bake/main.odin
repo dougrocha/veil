@@ -14,8 +14,6 @@ Bake :: struct {
 	output:       string,
 }
 
-SEARCH_PATHS := []string{"shaders"}
-
 BAKES := []Bake {
 	{
 		module = "draw2d",
@@ -39,9 +37,9 @@ compile_runtime_shaders :: proc(compiler: ^shaderc.Compiler) {
 	for module, entries in graphics.pipeline_shaders() {
 		names := make([]string, len(entries), context.temp_allocator)
 		for entry, i in entries do names[i] = entry.name
-		if _, ok := shaderc.compile(compiler, module, names, options, context.temp_allocator); !ok {
-			fail("could not compile %s", module)
-		}
+		_, cacheable, ok := shaderc.compile(compiler, module, names, options, context.temp_allocator)
+		if !ok do fail("could not compile %s", module)
+		if !cacheable do fail("%s can't be cached: Slang gave a message, or it reads a file outside shaders/", module)
 	}
 }
 
@@ -63,7 +61,7 @@ main :: proc() {
 
 	stale := false
 	for bake in BAKES {
-		code, ok := shaderc.compile(&compiler, bake.module, bake.entry_points, {search_paths = SEARCH_PATHS})
+		code, _, ok := shaderc.compile(&compiler, bake.module, bake.entry_points, {source_dir = "shaders"})
 		if !ok do fail("could not compile %s", bake.module)
 		if !is_spirv(code) do fail("%s did not compile to SPIR-V", bake.module)
 		// The files are baked on Linux. Slang writes different, still valid, SPIR-V elsewhere, so only Linux compares it.

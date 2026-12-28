@@ -45,7 +45,9 @@ main :: proc() {
 	// Frame dumps compare pixels across runs, so a fixed size keeps a tiling compositor from resizing mid-capture.
 	_, dumping := os.lookup_env("VEIL_DUMP_FRAME", context.temp_allocator)
 	window_flags := sdl.WindowFlags{.VULKAN, .RESIZABLE}
-	if dumping do window_flags -= {.RESIZABLE}
+	// The old text on macOS has one fixed pixel size, so it would shrink there.
+	when ODIN_OS != .Darwin do window_flags += {.HIGH_PIXEL_DENSITY}
+	if dumping do window_flags -= {.RESIZABLE, .HIGH_PIXEL_DENSITY}
 
 	window = sdl.CreateWindow("veil", i32(width), i32(height), window_flags)
 	if window == nil {
@@ -53,8 +55,10 @@ main :: proc() {
 		return
 	}
 	defer sdl.DestroyWindow(window)
+	pixels_w, pixels_h: i32
+	if sdl.GetWindowSizeInPixels(window, &pixels_w, &pixels_h) do width, height = u32(pixels_w), u32(pixels_h)
 
-	init_ok := gfx.engine_create(&engine, window, width, height)
+	init_ok := gfx.engine_create(&engine, window, width, height, {app_textures = STATS_TEXTURES})
 	if !init_ok {
 		log.errorf("Failed to initialize the engine")
 		return
@@ -62,9 +66,10 @@ main :: proc() {
 	when ODIN_DEBUG do gfx.stats_track_heap(&engine, &heap_tracker)
 	defer gfx.engine_destroy(&engine)
 
-	ui_font, font_ok := gfx.font_load_default_system(&engine, 20)
-	assert(font_ok, "no default system font found")
-	defer gfx.font_destroy(&engine, &ui_font)
+	stats_overlay: StatsOverlay
+	stats_ok := stats_overlay_create(&stats_overlay, &engine)
+	assert(stats_ok, "could not set up the stats text")
+	defer stats_overlay_destroy(&stats_overlay, &engine)
 
 	world_create(&world)
 	defer world_destroy(&world)
@@ -98,7 +103,9 @@ main :: proc() {
 
 		// Drawing slows down when the picture stops changing. An event speeds it up again. Whatever else can change
 		// the picture has to be listed here, or it is only seen every IDLE_WAIT_MS.
-		if draw_always || app.settings.particles || movement_keys() != {} do redraw_request(&redraw, time.tick_now())
+		if draw_always || app.settings.particles || movement_keys() != {} || gfx.textures_loading(&engine) {
+			redraw_request(&redraw, time.tick_now())
+		}
 		waited := redraw_settled(redraw, time.tick_now()) || (!draw_always && .MINIMIZED in sdl.GetWindowFlags(window))
 		if waited {
 			_ = sdl.WaitEventTimeout(nil, IDLE_WAIT_MS)
@@ -168,7 +175,10 @@ main :: proc() {
 		if app.show_stats {
 			post := packet.camera.post
 			post_line := post_control_line(post, app.post_control, gfx.bloom_levels(&engine, post.bloom_max_levels))
-			gfx.stats_draw(&engine, &overlay, &ui_font, 10, 24, 24, {post_line})
+			lines := gfx.stats_lines(&engine)
+			append(&lines, post_line)
+			scale := max(sdl.GetWindowDisplayScale(window), 1)
+			stats_overlay_draw(&stats_overlay, &packet, viewport, scale, lines[:])
 		}
 
 		// Nothing was drawn, so no present holds the loop back. Try again soon, or as soon as an event says why.

@@ -12,11 +12,11 @@ A Vulkan 1.4 renderer in Odin, with SDL3 and Slang. macOS runs through MoltenVK.
 - Bloom and tonemapping
 - Particles, lines, text and UI overlay
 - Object picking, selection outlines and gizmos
-- Slang shaders that compile at runtime and hot-reload on save
+- Slang shaders that compile at runtime, stay cached between release launches and hot-reload on save
 
 ## Build
 
-Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler. The Wayland tools on Linux also need `wayland-protocols` and `libxkbcommon`.
+Requirements: [Odin](https://odin-lang.org), [just](https://github.com/casey/just), SDL3, a Vulkan 1.4 driver, and a C++ compiler. Linux also needs FreeType, HarfBuzz and Fontconfig, and its Wayland tools need `wayland-protocols` and `libxkbcommon`.
 
 ```sh
 git clone --recurse-submodules https://github.com/dougrocha/veil

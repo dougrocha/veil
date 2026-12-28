@@ -64,6 +64,7 @@ def configure(source, scene, replay):
         raise RuntimeError('Cannot locate the stats call')
     # Baselines predate the app-side fixed-size dump window; give both trees the same non-resizable window.
     text = text.replace('{.VULKAN, .RESIZABLE}', '{.VULKAN}')
+    text = text.replace('do window_flags += {.HIGH_PIXEL_DENSITY}', 'do window_flags += {}')
     if replay:
         modern = 'packet.overlay = &overlay' in text
         settings = 'engine.settings'
@@ -72,7 +73,12 @@ def configure(source, scene, replay):
         injected = f'''
         packet.time = 0
         packet.delta_time = 1.0 / 60.0
-        if verify_tick >= 3 do packet.draws[5].world[0, 3] += 0.15
+        if verify_tick >= 3 {{
+            verify_draws := make([]gfx.Draw, len(packet.draws), context.temp_allocator)
+            copy(verify_draws, packet.draws)
+            verify_draws[5].world[0, 3] += 0.15
+            packet.draws = verify_draws
+        }}
         if verify_tick == 2 {{
             {settings}.gpu_cull = false
             {settings}.shadows = false
@@ -80,11 +86,20 @@ def configure(source, scene, replay):
         if verify_tick == 5 do {settings}.shadows = true
         if verify_tick == 6 do {settings}.gpu_cull = true
 '''
+        if 'changed:' in next(source.parents[1].rglob('frame_packet.odin')).read_text():
+            injected += '''
+        if verify_tick == 3 {
+            verify_changed := make([dynamic]u32, context.temp_allocator)
+            append(&verify_changed, ..packet.changed)
+            append(&verify_changed, 5)
+            packet.changed = verify_changed[:]
+        }
+'''
         if modern:
             injected += f'\t\tpacket.settings = {settings}\n'
             injected += '''
         gfx.overlay_line(packet.overlay, {-0.6, 0.2, 0.5}, {0.6, 0.2, 0.5}, {1, 1, 0, 1}, on_top = true)
-        gfx.overlay_text(packet.overlay, &ui_font, "frame contract", 300, 20, {255, 255, 255, 255})
+        gfx.overlay_text(packet.overlay, &verify_font, "frame contract", 300, 20, {255, 255, 255, 255})
         gfx.overlay_texture_view(packet.overlay, engine.render_targets.hdr_texture, {offset = {-20, 600}, extent = {200, 150}})
 '''
         else:
@@ -106,7 +121,9 @@ def configure(source, scene, replay):
             log.info("verification: resize requested 960x540")
         }
 '''
-        text = text.replace('\tmain_loop: for {', '\tverify_tick := 0\n\tmain_loop: for {\n\t\tverify_tick += 1')
+        # Newer trees draw the stats with the 2D text engine and load no engine font of their own.
+        font = '\tverify_font, _ := gfx.font_load_default_system(&engine, 20)\n' if modern else ''
+        text = text.replace('\tmain_loop: for {', font + '\tverify_tick := 0\n\tmain_loop: for {\n\t\tverify_tick += 1')
         marker = '\t\tgizmo_draw('
         if text.count(marker) != 1:
             raise RuntimeError('Cannot locate the overlay call')

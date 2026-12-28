@@ -8,10 +8,11 @@ import "core:strings"
 import "fontconfig"
 import "freetype"
 
-// FreeType's coverage through the shader as a plain alpha blend, which is how GTK draws it.
+// Keep these the same as DWRITE_DEFAULT_GAMMA, so grayscale text gets the same correction as on Windows.
 FREETYPE_GAMMA :: Gamma {
-	gamma           = 1.0,
-	cleartype_level = 1.0,
+	gamma                       = 1.8,
+	grayscale_enhanced_contrast = 1.0,
+	cleartype_level             = 1.0,
 }
 
 Freetype_Rasterizer :: struct {
