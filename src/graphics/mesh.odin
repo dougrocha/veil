@@ -72,22 +72,22 @@ ModelSystem :: struct {
 	parts_map:     map[string][]ModelPart,
 }
 
-MODEL_VERTEX_CAPACITY :: 1 * 1024 * 1024
-MODEL_INDEX_CAPACITY :: 4 * 1024 * 1024
+MODEL_VERTICES_START :: 64 * 1024
+MODEL_INDICES_START :: 256 * 1024
 
 model_system_create :: proc(engine: ^Engine) {
 	engine.model_system.vertex_buffer = backend.buffer_create(
 		Vertex,
 		&engine.vk_ctx,
-		MODEL_VERTEX_CAPACITY,
-		{.Storage, .Transfer_Dst},
+		MODEL_VERTICES_START,
+		{.Storage, .Transfer_Src, .Transfer_Dst},
 		.Gpu,
 	)
 	engine.model_system.index_buffer = backend.buffer_create(
 		u32,
 		&engine.vk_ctx,
-		MODEL_INDEX_CAPACITY,
-		{.Index, .Transfer_Dst},
+		MODEL_INDICES_START,
+		{.Index, .Transfer_Src, .Transfer_Dst},
 		.Gpu,
 	)
 	ms := &engine.model_system
@@ -133,18 +133,8 @@ mesh_geometry_upload :: proc(
 	first_index: u32,
 ) {
 	ms := &engine.model_system
-	fmt.assertf(
-		ms.next_vertex + len(vertices) <= MODEL_VERTEX_CAPACITY,
-		"model vertex buffer capacity exceeded: need %d of %d vertices",
-		ms.next_vertex + len(vertices),
-		MODEL_VERTEX_CAPACITY,
-	)
-	fmt.assertf(
-		ms.next_index + len(indices) <= MODEL_INDEX_CAPACITY,
-		"model index buffer capacity exceeded: need %d of %d indices",
-		ms.next_index + len(indices),
-		MODEL_INDEX_CAPACITY,
-	)
+	backend.buffer_grow(&engine.vk_ctx, &ms.vertex_buffer, ms.next_vertex + len(vertices), ms.next_vertex)
+	backend.buffer_grow(&engine.vk_ctx, &ms.index_buffer, ms.next_index + len(indices), ms.next_index)
 	packed := make([]Vertex, len(vertices), context.temp_allocator)
 	for v, i in vertices {
 		packed[i] = {

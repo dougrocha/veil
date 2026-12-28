@@ -153,12 +153,20 @@ buffer_grown_capacity :: proc(have, need: int) -> int {
 	return have if need <= have else max(need, have * 2)
 }
 
-buffer_grow :: proc(ctx: ^Context, buf: ^Buffer($T), need: int) {
+buffer_grow :: proc(ctx: ^Context, buf: ^Buffer($T), need: int, keep := 0) {
 	have := buffer_capacity(ctx, buf^)
 	if need <= have do return
+	assert(keep <= have, "buffer_grow: keeps more than the buffer holds")
 
 	desc := buffer_desc(ctx, buf^)
 	grown := buffer_create(T, ctx, buffer_grown_capacity(have, need), desc.usage, desc.memory)
+	if keep > 0 {
+		cmd := immediate_submit(ctx)
+		region := vk.BufferCopy {
+			size = vk.DeviceSize(size_of(T) * keep),
+		}
+		vk.CmdCopyBuffer(cmd.handle, buffer_slot(ctx, buf^).buffer, buffer_slot(ctx, grown).buffer, 1, &region)
+	}
 	buffer_destroy(ctx, buf^)
 	buf^ = grown
 }
