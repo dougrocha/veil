@@ -256,6 +256,22 @@ modal_blocks_the_page :: proc(t: ^testing.T) {
 }
 
 @(test)
+escape_closes_after_a_finished_drag :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, modal_view)
+	r.flags["open"] = true
+	frame(&r)
+	settle(&r)
+	ok := middle(&r, "ok")
+	frame(&r, move_to(ok), press_at(ok), move_to(ok + {40, 0}))
+	testing.expect_value(t, r.sig["ok"].dragging, true)
+	frame(&r, release_at(ok + {40, 0}))
+	frame(&r, key(.Escape))
+	testing.expect_value(t, r.flags["open"], false)
+}
+
+@(test)
 disabling_animations_snaps :: proc(t: ^testing.T) {
 	r: Rig
 	defer rig_destroy(&r)
