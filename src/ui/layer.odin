@@ -160,10 +160,6 @@ float_begin :: proc(c: ^Context, id: Id, s: Float_Style) -> ^Box {
 	return root_begin(c, id, owner, s, o.seq if o != nil else 0, {})
 }
 
-float_end :: proc(c: ^Context) {
-	pop(parent_box(c))
-}
-
 @(deferred_in = float_done, require_results)
 float :: proc(c: ^Context, id: Id, s: Float_Style) -> bool {
 	float_begin(c, id, s).block = true

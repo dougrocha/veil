@@ -83,10 +83,6 @@ images_destroy :: proc(ctx: ^Context) {
 	assert(handles.pool_live_count(&ctx.images) == 0, "images_destroy: images still alive")
 }
 
-image_is_valid :: proc(ctx: ^Context, img: Image) -> bool {
-	return handles.pool_is_valid(&ctx.images, img)
-}
-
 @(private)
 image_slot :: proc(ctx: ^Context, img: Image, loc := #caller_location) -> ^ImageSlot {
 	return handles.pool_get_live(&ctx.images, img, loc)

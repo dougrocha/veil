@@ -67,18 +67,6 @@ format_to_vk :: proc(format: Format) -> vk.Format {
 	return .R8G8B8A8_SRGB
 }
 
-channel_count_to_format :: proc(channels: u8, srgb: bool = true) -> vk.Format {
-	switch channels {
-	case 1:
-		return .R8_SRGB if srgb else .R8_UNORM
-	case 2:
-		return .R8G8_SRGB if srgb else .R8G8_UNORM
-	case 4:
-		return .R8G8B8A8_SRGB if srgb else .R8G8B8A8_UNORM
-	}
-	return .R8G8B8A8_SRGB
-}
-
 texture_filter_to_backend :: proc(filter: TextureFilter) -> vk.Filter {
 	switch filter {
 	case .Nearest:

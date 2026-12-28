@@ -86,8 +86,3 @@ gpu_scope_end :: proc(r: ^Recorder, id: int) {
 	scope.end = end
 	scope.ok = scope.ok && ok
 }
-
-gpu_profiler_flush :: proc(engine: ^Engine) {
-	backend.device_wait_idle(&engine.vk_ctx)
-	for slot in 0 ..< backend.MAX_FRAMES_IN_FLIGHT do gpu_profiler_collect_slot(engine, slot)
-}

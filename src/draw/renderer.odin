@@ -272,11 +272,6 @@ uploads_queued :: proc(r: ^Renderer) -> bool {
 	return false
 }
 
-atlas_texture :: proc(r: ^Renderer, page: int) -> (Texture, bool) {
-	if page < 0 || page >= len(r.atlas) do return {}, false
-	return r.atlas[page], true
-}
-
 @(private = "file")
 GAMMA_TARGET_RATIOS := [13][4]f32 {
 	{0.0000 / 4, 0.0000 / 4, 0.0000 / 4, 0.0000 / 4},

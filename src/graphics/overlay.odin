@@ -102,10 +102,6 @@ overlay_texture_view :: proc(o: ^Overlay, texture: TextureHandle, rect: Rect2D) 
 	append(&o.debug_views, DebugViewRequest{mode = .Texture_2D, index = u32(texture.index), rect = rect})
 }
 
-overlay_shadow_view :: proc(o: ^Overlay, mode: DebugViewMode, index, face: u32, rect: Rect2D) {
-	append(&o.debug_views, DebugViewRequest{mode = mode, index = index, face = face, rect = rect})
-}
-
 overlay_pass_build :: proc(o: ^Overlay, settings: RenderSettings, extent: Extent2D) -> OverlayPass {
 	pass: OverlayPass
 	views := make([dynamic]OverlayDebugView, context.temp_allocator)

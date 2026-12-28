@@ -38,16 +38,10 @@ light_spawn_spot :: proc(lights: ^LightSystem, light: gfx.SpotLight) -> int {
 	return int(lights.spot_light_count) - 1
 }
 
-LightKind :: enum {
-	Point,
-	Spot,
-}
-
 LightLink :: struct {
-	kind:                 LightKind,
-	index:                int,
-	entity:               EntityHandle,
-	local_pos, local_dir: gfx.Vec3,
+	index:     int, // of a point light
+	entity:    EntityHandle,
+	local_pos: gfx.Vec3,
 }
 
 light_attach_point :: proc(w: ^World, light_index: int, entity: EntityHandle) {
@@ -60,29 +54,9 @@ light_attach_point :: proc(w: ^World, light_index: int, entity: EntityHandle) {
 	append(
 		&w.light_links,
 		LightLink {
-			kind = .Point,
 			index = light_index,
 			entity = entity,
 			local_pos = (inverse * gfx.Vec4{light.pos.x, light.pos.y, light.pos.z, 1}).xyz,
-		},
-	)
-}
-
-light_attach_spot :: proc(w: ^World, light_index: int, entity: EntityHandle) {
-	assert(
-		light_index >= 0 && light_index < int(w.lights.spot_light_count),
-		"light_attach_spot: no spot light at index",
-	)
-	light := w.lights.spot_lights[light_index]
-	inverse := linalg.inverse(entity_get(w, entity).global_transform)
-	append(
-		&w.light_links,
-		LightLink {
-			kind = .Spot,
-			index = light_index,
-			entity = entity,
-			local_pos = (inverse * gfx.Vec4{light.pos.x, light.pos.y, light.pos.z, 1}).xyz,
-			local_dir = (inverse * gfx.Vec4{light.direction.x, light.direction.y, light.direction.z, 0}).xyz,
 		},
 	)
 }
@@ -95,15 +69,6 @@ lights_follow :: proc(w: ^World) {
 		}
 		m := entity_get(w, link.entity).global_transform
 		pos := (m * gfx.Vec4{link.local_pos.x, link.local_pos.y, link.local_pos.z, 1}).xyz
-		switch link.kind {
-		case .Point:
-			w.lights.point_lights[link.index].pos = pos
-		case .Spot:
-			light := &w.lights.spot_lights[link.index]
-			light.pos = pos
-			light.direction = linalg.normalize(
-				(m * gfx.Vec4{link.local_dir.x, link.local_dir.y, link.local_dir.z, 0}).xyz,
-			)
-		}
+		w.lights.point_lights[link.index].pos = pos
 	}
 }
