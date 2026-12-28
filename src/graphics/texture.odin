@@ -91,7 +91,9 @@ texture_system_create :: proc(engine: ^Engine, config: TextureSystemConfig) {
 	ts.compress = backend.limits(&engine.vk_ctx).bc7 && !engine.config.uncompressed_textures
 	ensure(virtual.arena_init_growing(&ts.arena) == nil, "texture system: could not create arena")
 	allocator := virtual.arena_allocator(&ts.arena)
-	if ts.compress do ts.decodes.cache_dir, _ = diskcache.user_dir("textures", allocator)
+	if ts.compress {
+		if dir, ok := diskcache.user_dir("textures", allocator); ok do ts.decodes.cache_dir = dir
+	}
 	ts.textures = pool_init(config.max_textures_count, Texture, allocator)
 	ts.srgb_texture_map = make(map[string]TextureHandle, allocator)
 	ts.linear_texture_map = make(map[string]TextureHandle, allocator)
@@ -436,15 +438,16 @@ texture_load_upload :: proc(engine: ^Engine, load: ^TextureLoad) {
 	img := load.image
 
 	if img.cache_error != nil do log.debugf("Could not save the compressed image '%s': %v", t.key, img.cache_error)
-	if img.blocks != nil {
+	if img.data != nil {
 		if img.transparent do t.flags += {.Transparent}
 		t.extent = backend.extent3d(u32(img.width), u32(img.height), 1)
-		texture_upload_bc7(&engine.vk_ctx, img.blocks, t, .Bc7_Unorm_Srgb if t.cache == .Srgb else .Bc7_Unorm)
-	} else if img.pixels != nil {
-		if img.transparent do t.flags += {.Transparent}
-		t.extent = backend.extent3d(u32(img.width), u32(img.height), 1)
-		texture_upload(&engine.vk_ctx, img.pixels, t, format)
-	} else {
+	}
+	switch data in img.data {
+	case Bc7Blocks:
+		texture_upload_bc7(&engine.vk_ctx, data, t, .Bc7_Unorm_Srgb if t.cache == .Srgb else .Bc7_Unorm)
+	case Rgba8Pixels:
+		texture_upload(&engine.vk_ctx, data, t, format)
+	case:
 		if load.path != nil {
 			log.errorf("Failed to read image '%s': %s", t.key, img.failure)
 		} else {
@@ -513,13 +516,13 @@ texture_upload :: proc(
 }
 
 @(private = "file")
-texture_upload_bc7 :: proc(ctx: ^backend.Context, blocks: []byte, texture: ^Texture, format: TextureFormat) {
+texture_upload_bc7 :: proc(ctx: ^backend.Context, blocks: Bc7Blocks, texture: ^Texture, format: TextureFormat) {
 	width, height := int(texture.extent.width), int(texture.extent.height)
 	levels := mip_level_count(width, height)
 
 	staging := backend.buffer_create(u8, ctx, len(blocks), {.Transfer_Src}, .Upload)
 	defer backend.buffer_destroy_now(ctx, staging)
-	backend.buffer_write(ctx, staging, blocks)
+	backend.buffer_write(ctx, staging, ([]byte)(blocks))
 
 	desc := backend.image_desc_default(texture.extent, format, {.TransferDst, .Sampled})
 	desc.mip_levels = u32(levels)
@@ -543,12 +546,13 @@ texture_load_cubemap :: proc(engine: ^Engine, path: string) -> TextureHandle {
 	if handle, done := texture_cache_check(ts, .Cube, key, ts.defaults[.Black_Cube]); done do return handle
 
 	img := decode_image(strings.clone_to_cstring(path, context.temp_allocator), nil)
-	if img.pixels == nil {
+	pixels, decoded := img.data.(Rgba8Pixels)
+	if !decoded {
 		log.errorf("Failed to read image '%s': %s", path, img.failure)
 		return ts.defaults[.Black_Cube]
 	}
-	defer stbi.image_free(img.pixels)
-	width, height, pixels := img.width, img.height, img.pixels
+	defer image_data_free(img.data)
+	width, height := img.width, img.height
 
 	if width <= 0 || width % 4 != 0 || height % 3 != 0 || width / 4 != height / 3 {
 		log.errorf("Cubemap '%s' is %dx%d, expected a 4:3 horizontal cross of square faces", path, width, height)

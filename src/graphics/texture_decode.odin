@@ -12,11 +12,16 @@ MAX_DECODE_WORKERS :: 8
 // Decoded images take their place here until they are uploaded. A larger image still loads, but alone.
 MAX_DECODED_BYTES :: 256 * mem.Megabyte
 
+Rgba8Pixels :: distinct [^][4]u8
+Bc7Blocks :: distinct []byte
+
+ImageData :: union {
+	Rgba8Pixels,
+	Bc7Blocks,
+}
+
 DecodedImage :: struct {
-	pixels:                  [^]u8, // RGBA8, nil if the decode failed or gave blocks
-	// Every mip as BC7, in place of pixels. From the heap allocator, because the thread that frees it can have another
-	// context.allocator than the worker that made it.
-	blocks:                  []byte,
+	data:                    ImageData,
 	width, height, channels: i32,
 	transparent:             bool,
 	failure:                 cstring,
@@ -28,7 +33,7 @@ ImageDecode :: struct {
 	data:      []byte,
 	bytes:     int, // the size of the pixels, from the image's header
 	compress:  bool,
-	srgb:      bool, // how compress averages the colors of a mip
+	srgb:      bool,
 	image:     DecodedImage, // a worker writes it; read it only after decode_wait or decode_ready
 	done:      bool,
 	cancelled: bool,
@@ -38,7 +43,7 @@ ImageDecode :: struct {
 // waiting for room can then never hold up the image the caller waits for.
 DecodeQueue :: struct {
 	max_bytes:    int,
-	cache_dir:    string, // of the compressed images; empty for none
+	cache_dir:    Maybe(string),
 	mutex:        sync.Mutex,
 	changed:      sync.Cond,
 	images:       [dynamic]^ImageDecode,
@@ -91,8 +96,7 @@ decode_cancel :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
 }
 
 decode_release :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
-	decoded_pixels_free(&decode.image)
-	delete(decode.image.blocks, runtime.heap_allocator())
+	image_data_free(decode.image.data)
 	{
 		sync.guard(&queue.mutex)
 		queue.bytes -= decode.bytes
@@ -145,7 +149,7 @@ decode_next :: proc(queue: ^DecodeQueue) {
 	image: DecodedImage
 	if !cancelled {
 		if decode.compress {
-			image = decode_compressed(decode.path, decode.data, decode.srgb, queue.cache_dir)
+			image = compressed_image_load(decode.path, decode.data, decode.srgb, queue.cache_dir)
 		} else {
 			image = decode_image(decode.path, decode.data)
 		}
@@ -157,25 +161,35 @@ decode_next :: proc(queue: ^DecodeQueue) {
 	sync.cond_broadcast(&queue.changed)
 }
 
-decoded_pixels_free :: proc(img: ^DecodedImage) {
-	stbi.image_free(img.pixels)
-	img.pixels = nil
+bc7_blocks_make :: proc(size: int) -> Bc7Blocks {
+	return Bc7Blocks(make([]byte, size, runtime.heap_allocator()))
+}
+
+image_data_free :: proc(data: ImageData) {
+	switch data in data {
+	case Rgba8Pixels:
+		stbi.image_free(data)
+	case Bc7Blocks:
+		delete(([]byte)(data), runtime.heap_allocator())
+	}
 }
 
 // Safe on any thread: stb_image keeps its failure reason per thread, so it is read here, and nothing sets its flip flag.
 decode_image :: proc(path: cstring, data: []byte) -> (img: DecodedImage) {
+	pixels: [^]u8
 	if path != nil {
-		img.pixels = stbi.load(path, &img.width, &img.height, &img.channels, 4)
+		pixels = stbi.load(path, &img.width, &img.height, &img.channels, 4)
 	} else {
-		img.pixels = stbi.load_from_memory(raw_data(data), i32(len(data)), &img.width, &img.height, &img.channels, 4)
+		pixels = stbi.load_from_memory(raw_data(data), i32(len(data)), &img.width, &img.height, &img.channels, 4)
 	}
-	if img.pixels == nil {
+	if pixels == nil {
 		img.failure = stbi.failure_reason()
 		return
 	}
+	img.data = Rgba8Pixels(pixels)
 	if img.channels == 4 {
 		for i in 0 ..< int(img.width) * int(img.height) {
-			if img.pixels[i * 4 + 3] < 255 {
+			if pixels[i * 4 + 3] < 255 {
 				img.transparent = true
 				break
 			}

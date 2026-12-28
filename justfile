@@ -155,7 +155,7 @@ vma:
     c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
     ar rcs "$lib" build/vk_mem_alloc.o
 
-# Build the BC7 encoder of basis_universal, as the static library shared/basisu links.
+[doc('Build the BC7 encoder of basis_universal, as the static library shared/basisu links.')]
 basisu:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -164,10 +164,9 @@ basisu:
     case $(uname -m) in arm64 | aarch64) arch=ARM64 cpu= ;; *) arch=x86_64 cpu=-march=x86-64-v2 ;; esac
     lib=libbasisu_${os}_${arch}.a
     [ "$lib" -nt bc7.cpp ] && [ "$lib" -nt basisu.odin ] && exit 0
-    tag=$(sed -n 's/^VERSION :: "\(.*\)"$/\1/p' basisu.odin)
+    tag=$(sed -n 's/^BASIS_UNIVERSAL_TAG :: "\(.*\)"$/\1/p' basisu.odin)
     src=build/$tag
     mkdir -p build
-    # Moved into place only when complete, so an interrupted download is fetched again.
     tmp=$(mktemp -d build/tmp.XXXXXX)
     trap 'rm -rf "$tmp"' EXIT
     if [ ! -d "$src" ]; then

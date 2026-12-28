@@ -1,7 +1,6 @@
 package basisu
 
-// `just basisu` builds this tag of basis_universal.
-VERSION :: "v2_50_final_snapshot"
+BASIS_UNIVERSAL_TAG :: "v2_50_final_snapshot"
 SOURCE :: #load("bc7.cpp", string)
 
 when ODIN_OS == .Windows {
@@ -22,9 +21,6 @@ when ODIN_OS == .Windows {
 
 @(default_calling_convention = "c", link_prefix = "veil_")
 foreign lib {
-	// Call it once, before the others.
-	bc7_init :: proc() ---
-	// RGBA8 in, 16 bytes out for every 4x4 pixels, partial blocks included.
-	bc7_compress :: proc(blocks, pixels: [^]u8, width, height: i32) ---
+	bc7_compress :: proc(blocks: [^][16]u8, pixels: [^][4]u8, width, height: i32) ---
 	bc7_unpack :: proc(block: ^[16]u8, pixels: ^[16][4]u8) -> bool ---
 }

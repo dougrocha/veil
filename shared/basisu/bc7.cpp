@@ -5,15 +5,15 @@
 
 using namespace basist;
 
-extern "C" {
-
-// bc7f::init alone is not enough: the encoder also reads tables that only the transcoder fills.
-void veil_bc7_init() {
-	basisu_transcoder_init();
-	bc7f::init();
+static void init_once() {
+	static const bool ready = (basisu_transcoder_init(), true);
+	(void)ready;
 }
 
+extern "C" {
+
 void veil_bc7_compress(uint8_t *blocks, const uint8_t *pixels, int32_t width, int32_t height) {
+	init_once();
 	for (int32_t y = 0; y < height; y += 4) {
 		for (int32_t x = 0; x < width; x += 4) {
 			color_rgba block[16];
@@ -28,6 +28,7 @@ void veil_bc7_compress(uint8_t *blocks, const uint8_t *pixels, int32_t width, in
 }
 
 bool veil_bc7_unpack(const uint8_t *block, uint8_t *pixels) {
+	init_once();
 	return bc7u::unpack_bc7(block, reinterpret_cast<color_rgba *>(pixels));
 }
 }

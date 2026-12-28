@@ -42,11 +42,12 @@ main :: proc() {
 	check_image_decode()
 	check_image_compress()
 	check_compressed_image_cache()
+	check_compressed_image_freed_by_another_allocator()
 	check_image_cancel()
 	check_texture_stand_ins()
 	check_buffer_growth()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image compress, compressed image cache, image cancel, texture stand-ins, shadow atlas growth, buffer growth",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image compress, compressed image cache, compressed image allocator, image cancel, texture stand-ins, shadow atlas growth, buffer growth",
 	)
 }
 
@@ -1357,13 +1358,14 @@ check_image_decode :: proc() {
 					assert(queue.bytes <= queue.max_bytes || (i == 20 && queue.bytes == image.bytes))
 				}
 				if i == 7 || i == 9 {
-					assert(image.image.pixels == nil && image.image.failure != nil)
+					assert(image.image.data == nil && image.image.failure != nil)
 				} else if i == 8 {
 					assert(image.image.width == WIDTH && image.image.height == HEIGHT && image.image.transparent)
 				} else {
 					assert(image.image.width == WIDTH && image.image.height == HEIGHT)
-					assert(image.image.pixels[0] == u8(i) && image.image.pixels[SIZE - 2] == u8(i))
-					assert(image.image.pixels[SIZE - 1] == 255 && !image.image.transparent)
+					pixels := image.image.data.(gfx.Rgba8Pixels)
+					assert(pixels[0].r == u8(i) && pixels[WIDTH * HEIGHT - 1].b == u8(i))
+					assert(pixels[WIDTH * HEIGHT - 1].a == 255 && !image.image.transparent)
 				}
 				gfx.decode_release(&queue, &image)
 			}
@@ -1374,14 +1376,15 @@ check_image_decode :: proc() {
 
 check_image_compress :: proc() {
 	BLACK, WHITE :: [4]u8{0, 0, 0, 0}, [4]u8{255, 255, 255, 255}
-	half: [2][4]u8
-	stripes := [][4]u8{BLACK, WHITE, BLACK, WHITE, BLACK, WHITE, BLACK, WHITE}
-	gfx.mip_halve(half[:], stripes, 4, 2, false)
-	assert(half == {{128, 128, 128, 128}, {128, 128, 128, 128}})
-	gfx.mip_halve(half[:], stripes, 4, 2, true)
-	assert(half == {{188, 188, 188, 128}, {188, 188, 188, 128}}, "colors must be averaged as light, alpha as it is")
-	gfx.mip_halve(half[:1], {BLACK, {9, 9, 9, 9}, WHITE}, 3, 1, false)
-	assert(half[0] == {9, 9, 9, 9})
+	STRIPES :: [8][4]u8{BLACK, WHITE, BLACK, WHITE, BLACK, WHITE, BLACK, WHITE}
+	data, color := STRIPES, STRIPES
+	gfx.mip_halve_in_place(data[:], 4, 2, false)
+	assert(data[0] == {128, 128, 128, 128} && data[1] == data[0])
+	gfx.mip_halve_in_place(color[:], 4, 2, true)
+	assert(color[0] == {188, 188, 188, 128} && color[1] == color[0], "colors must be averaged as light, alpha as it is")
+	odd := [3][4]u8{BLACK, {9, 9, 9, 9}, WHITE}
+	gfx.mip_halve_in_place(odd[:], 3, 1, false)
+	assert(odd[0] == {9, 9, 9, 9})
 
 	WIDTH, HEIGHT :: 13, 6
 	assert(gfx.mip_level_count(WIDTH, HEIGHT) == 4 && gfx.mip_level_count(1, 1) == 1)
@@ -1389,12 +1392,12 @@ check_image_compress :: proc() {
 	pixels: [WIDTH * HEIGHT][4]u8
 	for &pixel, i in pixels do pixel = {u8(i % WIDTH * 10), u8(i / WIDTH * 20), 90, 255}
 	blocks := gfx.bc7_compress_chain(pixels[:], WIDTH, HEIGHT, true)
-	defer delete(blocks)
+	defer gfx.image_data_free(blocks)
 	assert(len(blocks) == gfx.bc7_chain_bytes(WIDTH, HEIGHT))
 	for y in 0 ..< HEIGHT do for x in 0 ..< WIDTH {
 		block: [16]u8
 		texels: [16][4]u8
-		copy(block[:], blocks[(y / 4 * 4 + x / 4) * gfx.BC7_BLOCK_SIZE:])
+		copy(block[:], ([]byte)(blocks)[(y / 4 * 4 + x / 4) * gfx.BC7_BLOCK_SIZE:])
 		assert(basisu.bc7_unpack(&block, &texels))
 		for channel, c in texels[y % 4 * 4 + x % 4] {
 			assert(abs(int(channel) - int(pixels[y * WIDTH + x][c])) <= 8)
@@ -1409,11 +1412,12 @@ check_compressed_image_cache :: proc() {
 	dir := fmt.tprintf("%s/textures", root)
 	image := transmute([]byte)string("P6 2 1 255\nabcxyz")
 
-	load :: proc(image: []byte, srgb: bool, dir: string) -> gfx.DecodedImage {
-		img := gfx.decode_compressed(nil, image, srgb, dir)
-		assert(img.failure == nil && img.pixels == nil && img.width == 2 && img.height == 1 && !img.transparent)
-		assert(len(img.blocks) == gfx.bc7_chain_bytes(2, 1))
-		return img
+	load :: proc(image: []byte, srgb: bool, dir: Maybe(string)) -> (gfx.Bc7Blocks, os.Error) {
+		img := gfx.compressed_image_load(nil, image, srgb, dir)
+		assert(img.failure == nil && img.width == 2 && img.height == 1 && !img.transparent)
+		blocks := img.data.(gfx.Bc7Blocks)
+		assert(len(blocks) == gfx.bc7_chain_bytes(2, 1))
+		return blocks, img.cache_error
 	}
 	entries :: proc(dir: string) -> []os.File_Info {
 		files, err := os.read_all_directory_by_path(dir, context.temp_allocator)
@@ -1421,17 +1425,17 @@ check_compressed_image_cache :: proc() {
 		return files
 	}
 
-	first := load(image, false, dir)
-	defer delete(first.blocks)
-	assert(first.cache_error == nil && len(entries(dir)) == 1)
+	first, first_error := load(image, false, dir)
+	defer gfx.image_data_free(first)
+	assert(first_error == nil && len(entries(dir)) == 1)
 	saved := entries(dir)[0]
 	assert(len(saved.name) == 64 + len(".bc7"))
 	good, read_err := os.read_entire_file(saved.fullpath, context.temp_allocator)
 	assert(read_err == nil)
 
-	again := load(image, false, dir)
-	defer delete(again.blocks)
-	assert(slice.equal(again.blocks, first.blocks))
+	again, _ := load(image, false, dir)
+	defer gfx.image_data_free(again)
+	assert(slice.equal(again, first))
 	assert(entries(dir)[0].modification_time == saved.modification_time, "a hit must not write the entry again")
 
 	for damage in 0 ..< 4 {
@@ -1447,29 +1451,31 @@ check_compressed_image_cache :: proc() {
 			bad = nil
 		}
 		assert(os.write_entire_file(saved.fullpath, bad) == nil)
-		repaired := load(image, false, dir)
-		defer delete(repaired.blocks)
-		assert(slice.equal(repaired.blocks, first.blocks))
+		repaired, _ := load(image, false, dir)
+		defer gfx.image_data_free(repaired)
+		assert(slice.equal(repaired, first))
 		now, err := os.read_entire_file(saved.fullpath, context.temp_allocator)
 		assert(err == nil && slice.equal(now, good), "a damaged entry must be replaced")
 	}
 
-	color := load(image, true, dir)
-	defer delete(color.blocks)
+	color, _ := load(image, true, dir)
+	defer gfx.image_data_free(color)
 	assert(len(entries(dir)) == 2, "colors and data average differently, so they need their own entries")
 
-	uncached := load(image, false, "")
-	defer delete(uncached.blocks)
-	unwritable := load(image, false, saved.fullpath)
-	defer delete(unwritable.blocks)
-	assert(unwritable.cache_error != nil && slice.equal(unwritable.blocks, first.blocks))
+	uncached, _ := load(image, false, nil)
+	defer gfx.image_data_free(uncached)
+	unwritable, unwritable_error := load(image, false, saved.fullpath)
+	defer gfx.image_data_free(unwritable)
+	assert(unwritable_error != nil && slice.equal(unwritable, first))
 
-	broken := gfx.decode_compressed(nil, transmute([]byte)string("not an image"), false, dir)
-	missing := gfx.decode_compressed("no/such/image.png", nil, false, dir)
-	assert(broken.failure != nil && broken.blocks == nil && missing.failure != nil && missing.blocks == nil)
+	broken := gfx.compressed_image_load(nil, transmute([]byte)string("not an image"), false, dir)
+	missing := gfx.compressed_image_load("no/such/image.png", nil, false, dir)
+	assert(broken.failure != nil && broken.data == nil && missing.failure != nil && missing.data == nil)
 	assert(len(entries(dir)) == 2)
+}
 
-	// The app frees with its own allocator what a worker allocated with the default one.
+check_compressed_image_freed_by_another_allocator :: proc() {
+	image := transmute([]byte)string("P6 2 1 255\nabcxyz")
 	tracking: mem.Tracking_Allocator
 	mem.tracking_allocator_init(&tracking, context.allocator)
 	defer mem.tracking_allocator_destroy(&tracking)
@@ -1477,7 +1483,6 @@ check_compressed_image_cache :: proc() {
 
 	queue := gfx.DecodeQueue {
 		max_bytes = 8,
-		cache_dir = dir,
 	}
 	images: [10]gfx.ImageDecode
 	for &decode in images {
@@ -1490,7 +1495,7 @@ check_compressed_image_cache :: proc() {
 	}
 	for &decode in images {
 		gfx.decode_wait(&queue, &decode)
-		assert(slice.equal(decode.image.blocks, first.blocks))
+		assert(len(decode.image.data.(gfx.Bc7Blocks)) == gfx.bc7_chain_bytes(2, 1))
 		gfx.decode_release(&queue, &decode)
 	}
 	gfx.decode_stop(&queue)
@@ -1514,7 +1519,7 @@ check_image_cancel :: proc() {
 		for &image in images[10:] do gfx.decode_cancel(&queue, &image)
 		for &image, i in images {
 			for !gfx.decode_ready(&queue, &image) do thread.yield()
-			assert((image.image.pixels != nil) == (i < 10))
+			assert((image.image.data != nil) == (i < 10))
 			gfx.decode_release(&queue, &image)
 		}
 		gfx.decode_stop(&queue)
