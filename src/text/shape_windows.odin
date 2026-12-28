@@ -635,7 +635,7 @@ dwrite_line_for :: proc(s: ^DWrite_Shaper, baseline: f32) -> int {
 }
 
 @(private = "file")
-dwrite_renderer_query :: proc "system" (this: ^win.IUnknown, riid: win.REFIID, object: ^rawptr) -> win.HRESULT {
+dwrite_renderer_query :: proc "com" (this: ^win.IUnknown, riid: win.REFIID, object: ^rawptr) -> win.HRESULT {
 	if riid^ == win.IUnknown_UUID^ || riid^ == dwrite.IPixelSnapping_UUID || riid^ == dwrite.ITextRenderer_UUID {
 		object^ = this
 		return win.S_OK
@@ -645,7 +645,7 @@ dwrite_renderer_query :: proc "system" (this: ^win.IUnknown, riid: win.REFIID, o
 }
 
 @(private = "file")
-dwrite_renderer_ref :: proc "system" (this: ^win.IUnknown) -> win.ULONG {
+dwrite_renderer_ref :: proc "com" (this: ^win.IUnknown) -> win.ULONG {
 	return 1
 }
 

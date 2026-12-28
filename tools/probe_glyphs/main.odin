@@ -1,5 +1,6 @@
 package probe_glyphs
 
+import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -544,7 +545,7 @@ write_preview :: proc(p: ^Probe, lines: []Line, path: string) -> bool {
 		}
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	return stbi.write_png(cpath, width, height, 4, raw_data(canvas.pixels), width * 4) != 0
+	return stbi.write_png(cpath, width, height, 4, raw_data(canvas.pixels), c.ptrdiff_t(width * 4)) != 0
 }
 
 fill :: proc(c: ^Canvas, top, rows: i32, rgb: [3]u8) {

@@ -1,6 +1,7 @@
 package probe_window
 
 import "base:runtime"
+import "core:c"
 import "core:fmt"
 import "core:log"
 import "core:math"
@@ -289,7 +290,7 @@ write_png_bgra :: proc(path: string, pixels: []u8, size: [2]i32) {
 		rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3] = pixels[i + 2], pixels[i + 1], pixels[i], 0xFF
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	if stbi.write_png(cpath, size.x, size.y, 4, raw_data(rgba), size.x * 4) != 0 {
+	if stbi.write_png(cpath, size.x, size.y, 4, raw_data(rgba), c.ptrdiff_t(size.x * 4)) != 0 {
 		info("wrote %s (%dx%d)", path, size.x, size.y)
 	}
 }

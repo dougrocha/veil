@@ -45,7 +45,7 @@ write_png :: proc(path: string, b: Bitmap) -> bool {
 		c.int(b.height),
 		4,
 		raw_data(b.pixels),
-		c.int(b.width * 4),
+		c.ptrdiff_t(b.width * 4),
 	)
 	return wrote != 0 && os.write_entire_file(path, sink.bytes[:]) == nil
 }

@@ -1,5 +1,6 @@
 package graphics
 
+import "core:c"
 import "core:fmt"
 import "core:log"
 import "core:os"
@@ -174,7 +175,7 @@ frame_dump_capture :: proc(engine: ^Engine) -> (done: bool) {
 		rgb[i * 3 + 2] = pixels[i * 4 + 2]
 	}
 
-	if stbi.write_png(path_cstr, width, height, 3, raw_data(rgb), width * 3) == 0 {
+	if stbi.write_png(path_cstr, width, height, 3, raw_data(rgb), c.ptrdiff_t(width * 3)) == 0 {
 		log.errorf("frame dump: could not write %s", path)
 	} else {
 		log.infof("frame dump: wrote %s (%dx%d)", path, width, height)

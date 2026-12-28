@@ -1,5 +1,6 @@
 package probe_text
 
+import libc "core:c"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -1255,7 +1256,8 @@ atlas_canvas :: proc(sys: ^text.System) -> Canvas {
 
 write_png :: proc(c: Canvas, path: string) -> bool {
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
-	return stbi.write_png(cpath, c.width, c.height, 4, raw_data(c.pixels), c.width * 4) != 0
+	stride := libc.ptrdiff_t(c.width * 4)
+	return stbi.write_png(cpath, c.width, c.height, 4, raw_data(c.pixels), stride) != 0
 }
 
 dump_layout :: proc(p: ^Probe, name: string) {

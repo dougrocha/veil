@@ -433,7 +433,12 @@ generate_code :: proc(protocol: Protocol, package_name, output_path, wayland_dir
                fmt.sbprintln(&sb, "/*", event.description, "*/")
 
                fmt.sbprint(&sb, "\t")
-               fmt.sbprintf(&sb,`%v : proc "c" (data: rawptr, %v_: ^%v`, event.name, interface.name, interface.name)
+               field_name := event.name
+               for other in protocol.interfaces {
+                  // Odin rejects a field that has the name of a type its signature uses
+                  if other.name == event.name do field_name = fmt.aprintf("%v_", event.name)
+               }
+               fmt.sbprintf(&sb,`%v : proc "c" (data: rawptr, %v_: ^%v`, field_name, interface.name, interface.name)
                for arg, i in event.args {
                   fmt.sbprintf(&sb, ", %v",get_argument_text(arg, true))
 
