@@ -39,9 +39,11 @@ Engine :: struct {
 }
 
 PresentMode :: backend.PresentMode
+Msaa :: backend.Msaa
 
 EngineConfig :: struct {
 	present_mode: PresentMode,
+	msaa:         Msaa,
 	app_textures: u32, // FramePacket.app_draw needs at least one
 }
 
@@ -95,7 +97,12 @@ device_create :: proc(engine: ^Engine, window: ^sdl.Window) -> bool {
 	engine.surface = sdl_surface_create(ctx, window) or_return
 	return backend.device_init(
 		ctx,
-		{profile = .Engine, present_to = engine.surface, mutable_swapchain = engine.config.app_textures > 0},
+		{
+			profile = .Engine,
+			present_to = engine.surface,
+			msaa = engine.config.msaa,
+			mutable_swapchain = engine.config.app_textures > 0,
+		},
 	)
 }
 

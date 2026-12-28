@@ -106,6 +106,12 @@ load_op_to_vk :: proc(op: LoadOp) -> vk.AttachmentLoadOp {
 	return .DONT_CARE
 }
 
+Msaa :: enum {
+	X4,
+	X2,
+	X8,
+}
+
 Limits :: struct {
 	max_bindless_textures_per_stage: u32,
 	msaa_samples:                    u32,

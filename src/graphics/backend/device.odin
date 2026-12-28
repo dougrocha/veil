@@ -35,6 +35,7 @@ DeviceDesc :: struct {
 	prefer:            GpuPreference,
 	present_to:        Surface,
 	max_buffers:       u32,
+	msaa:              Msaa,
 	mutable_swapchain: bool,
 }
 
@@ -76,7 +77,7 @@ device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	upload_pool_create(ctx)
 	frame_sync_create(ctx)
 
-	ctx.msaa_samples = vk_get_max_usable_sample_count(ctx)
+	ctx.msaa_samples = msaa_sample_count(ctx, desc.msaa)
 	properties := vk_get_physical_device_properties(ctx)
 	ctx.max_draw_indirect_count = properties.limits.maxDrawIndirectCount
 	// MoltenVK supports far less than a desktop GPU, so bindless array sizes must be
@@ -553,15 +554,16 @@ vk_get_max_bindless_textures_per_stage :: proc(ctx: ^Context) -> u32 {
 	return descriptor_indexing_props.maxPerStageDescriptorUpdateAfterBindSampledImages
 }
 
-vk_get_max_usable_sample_count :: proc(ctx: ^Context) -> u32 {
-	properties := vk_get_physical_device_properties(ctx)
-	counts := properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts
-
-	if ._64 in counts {return 64}
-	if ._32 in counts {return 32}
-	if ._16 in counts {return 16}
-	if ._8 in counts {return 8}
-	if ._4 in counts {return 4}
-	if ._2 in counts {return 2}
-	return 1
+@(private = "file")
+msaa_sample_count :: proc(ctx: ^Context, msaa: Msaa) -> u32 {
+	limits := vk_get_physical_device_properties(ctx).limits
+	counts := limits.framebufferColorSampleCounts & limits.framebufferDepthSampleCounts
+	switch msaa {
+	case .X4:
+	case .X2:
+		if ._2 in counts do return 2
+	case .X8:
+		if ._8 in counts do return 8
+	}
+	return 4
 }
