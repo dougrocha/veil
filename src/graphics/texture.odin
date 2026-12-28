@@ -9,6 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:time"
 
+import "../diskcache"
 import "backend"
 
 import stbi "vendor:stb/image"
@@ -76,6 +77,7 @@ TextureSystem :: struct {
 	cube_free:          [dynamic]u32,
 	loads:              [dynamic]^TextureLoad,
 	decodes:            DecodeQueue,
+	compress:           bool,
 }
 
 TextureSystemConfig :: struct {
@@ -86,8 +88,10 @@ texture_system_create :: proc(engine: ^Engine, config: TextureSystemConfig) {
 	ts := &engine.texture_system
 	ts.config = config
 	ts.decodes.max_bytes = MAX_DECODED_BYTES
+	ts.compress = backend.limits(&engine.vk_ctx).bc7 && !engine.config.uncompressed_textures
 	ensure(virtual.arena_init_growing(&ts.arena) == nil, "texture system: could not create arena")
 	allocator := virtual.arena_allocator(&ts.arena)
+	if ts.compress do ts.decodes.cache_dir, _ = diskcache.user_dir("textures", allocator)
 	ts.textures = pool_init(config.max_textures_count, Texture, allocator)
 	ts.srgb_texture_map = make(map[string]TextureHandle, allocator)
 	ts.linear_texture_map = make(map[string]TextureHandle, allocator)
@@ -370,6 +374,8 @@ texture_load_add :: proc(
 
 	load := new(TextureLoad)
 	load.decode = decode
+	load.compress = ts.compress
+	load.srgb = cache == .Srgb
 	// The height of a top-down BMP is negative in its header.
 	load.bytes = int(width) * abs(int(height)) * 4
 	load.handle = texture_register(engine, cache, key, Texture{image = white, channel_count = 4, flags = {.Loading}})
@@ -429,7 +435,12 @@ texture_load_upload :: proc(engine: ^Engine, load: ^TextureLoad) {
 	format: TextureFormat = .Rgba8_Unorm_Srgb if t.cache == .Srgb else .Rgba8_Unorm
 	img := load.image
 
-	if img.pixels != nil {
+	if img.cache_error != nil do log.debugf("Could not save the compressed image '%s': %v", t.key, img.cache_error)
+	if img.blocks != nil {
+		if img.transparent do t.flags += {.Transparent}
+		t.extent = backend.extent3d(u32(img.width), u32(img.height), 1)
+		texture_upload_bc7(&engine.vk_ctx, img.blocks, t, .Bc7_Unorm_Srgb if t.cache == .Srgb else .Bc7_Unorm)
+	} else if img.pixels != nil {
 		if img.transparent do t.flags += {.Transparent}
 		t.extent = backend.extent3d(u32(img.width), u32(img.height), 1)
 		texture_upload(&engine.vk_ctx, img.pixels, t, format)
@@ -499,6 +510,30 @@ texture_upload :: proc(
 
 	backend.generate_mipmaps(ctx, img)
 	texture.image = img
+}
+
+@(private = "file")
+texture_upload_bc7 :: proc(ctx: ^backend.Context, blocks: []byte, texture: ^Texture, format: TextureFormat) {
+	width, height := int(texture.extent.width), int(texture.extent.height)
+	levels := mip_level_count(width, height)
+
+	staging := backend.buffer_create(u8, ctx, len(blocks), {.Transfer_Src}, .Upload)
+	defer backend.buffer_destroy_now(ctx, staging)
+	backend.buffer_write(ctx, staging, blocks)
+
+	desc := backend.image_desc_default(texture.extent, format, {.TransferDst, .Sampled})
+	desc.mip_levels = u32(levels)
+	texture.image = backend.image_create(ctx, desc)
+
+	cmd := backend.immediate_submit(ctx)
+	backend.image_barrier(cmd, texture.image, .Transfer_Dst, backend.ImageAspectFlags{.Color}, level_count = u32(levels))
+	offset := 0
+	for level in 0 ..< levels {
+		w, h := mip_size(width, height, level)
+		backend.copy_buffer_to_image(cmd, staging, texture.image, u32(w), u32(h), offset, u32(level))
+		offset += bc7_level_bytes(w, h)
+	}
+	backend.image_barrier(cmd, texture.image, .Shader_Read, backend.ImageAspectFlags{.Color}, level_count = u32(levels))
 }
 
 

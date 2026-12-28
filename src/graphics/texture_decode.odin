@@ -1,6 +1,8 @@
 package graphics
 
+import "base:runtime"
 import "core:mem"
+import "core:os"
 import "core:sync"
 import "core:thread"
 
@@ -11,16 +13,22 @@ MAX_DECODE_WORKERS :: 8
 MAX_DECODED_BYTES :: 256 * mem.Megabyte
 
 DecodedImage :: struct {
-	pixels:                  [^]u8, // always RGBA8, nil if the decode failed; free with stbi.image_free
+	pixels:                  [^]u8, // RGBA8, nil if the decode failed or gave blocks
+	// Every mip as BC7, in place of pixels. From the heap allocator, because the thread that frees it can have another
+	// context.allocator than the worker that made it.
+	blocks:                  []byte,
 	width, height, channels: i32,
 	transparent:             bool,
 	failure:                 cstring,
+	cache_error:             os.Error,
 }
 
 ImageDecode :: struct {
 	path:      cstring, // read from data instead when nil
 	data:      []byte,
 	bytes:     int, // the size of the pixels, from the image's header
+	compress:  bool,
+	srgb:      bool, // how compress averages the colors of a mip
 	image:     DecodedImage, // a worker writes it; read it only after decode_wait or decode_ready
 	done:      bool,
 	cancelled: bool,
@@ -30,6 +38,7 @@ ImageDecode :: struct {
 // waiting for room can then never hold up the image the caller waits for.
 DecodeQueue :: struct {
 	max_bytes:    int,
+	cache_dir:    string, // of the compressed images; empty for none
 	mutex:        sync.Mutex,
 	changed:      sync.Cond,
 	images:       [dynamic]^ImageDecode,
@@ -82,7 +91,8 @@ decode_cancel :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
 }
 
 decode_release :: proc(queue: ^DecodeQueue, decode: ^ImageDecode) {
-	stbi.image_free(decode.image.pixels)
+	decoded_pixels_free(&decode.image)
+	delete(decode.image.blocks, runtime.heap_allocator())
 	{
 		sync.guard(&queue.mutex)
 		queue.bytes -= decode.bytes
@@ -102,6 +112,7 @@ decode_stop :: proc(queue: ^DecodeQueue) {
 	delete(queue.images)
 	queue^ = {
 		max_bytes = queue.max_bytes,
+		cache_dir = queue.cache_dir,
 	}
 }
 
@@ -132,12 +143,23 @@ decode_next :: proc(queue: ^DecodeQueue) {
 
 	sync.unlock(&queue.mutex)
 	image: DecodedImage
-	if !cancelled do image = decode_image(decode.path, decode.data)
+	if !cancelled {
+		if decode.compress {
+			image = decode_compressed(decode.path, decode.data, decode.srgb, queue.cache_dir)
+		} else {
+			image = decode_image(decode.path, decode.data)
+		}
+	}
 	sync.lock(&queue.mutex)
 
 	decode.image = image
 	decode.done = true
 	sync.cond_broadcast(&queue.changed)
+}
+
+decoded_pixels_free :: proc(img: ^DecodedImage) {
+	stbi.image_free(img.pixels)
+	img.pixels = nil
 }
 
 // Safe on any thread: stb_image keeps its failure reason per thread, so it is read here, and nothing sets its flip flag.

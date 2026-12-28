@@ -50,7 +50,7 @@ tags:
     odin-tags --output-path tags "$(odin root)/core" "$(odin root)/vendor" src shared
 
 [private]
-prepare: gpu-types vma slang-glslang vendor-libs-check
+prepare: gpu-types vma basisu slang-glslang vendor-libs-check
     @mkdir -p build
 
 # Every check of the renderer, side by side. gpu-types-check comes first: prepare rewrites stale GPU types, which
@@ -71,12 +71,12 @@ gpu-types-check: gpu-types-tool
     ./build/gpu_types_gen --check
 
 # Bake the offline shaders (shader_bake's table) to the committed SPIR-V beside their packages.
-shaders: gpu-types slang-glslang vma
+shaders: gpu-types slang-glslang vma basisu
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake
 
 # Fails when the committed SPIR-V is stale, or a shader the app compiles at startup doesn't compile.
-shaders-check: gpu-types-check slang-glslang vma
+shaders-check: gpu-types-check slang-glslang vma basisu
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake --check
 
@@ -154,6 +154,35 @@ vma:
     printf '#define VMA_VULKAN_VERSION 1004000\n#define VMA_STATIC_VULKAN_FUNCTIONS 0\n#define VMA_DYNAMIC_VULKAN_FUNCTIONS 0\n#define VMA_IMPLEMENTATION\n#include "vk_mem_alloc.h"\n' >build/vk_mem_alloc.cpp
     c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
     ar rcs "$lib" build/vk_mem_alloc.o
+
+# Build the BC7 encoder of basis_universal, as the static library shared/basisu links.
+basisu:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd shared/basisu
+    case $(uname -s) in Darwin) os=macosx ;; *) os=linux ;; esac
+    case $(uname -m) in arm64 | aarch64) arch=ARM64 cpu= ;; *) arch=x86_64 cpu=-march=x86-64-v2 ;; esac
+    lib=libbasisu_${os}_${arch}.a
+    [ "$lib" -nt bc7.cpp ] && [ "$lib" -nt basisu.odin ] && exit 0
+    tag=$(sed -n 's/^VERSION :: "\(.*\)"$/\1/p' basisu.odin)
+    src=build/$tag
+    mkdir -p build
+    # Moved into place only when complete, so an interrupted download is fetched again.
+    tmp=$(mktemp -d build/tmp.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    if [ ! -d "$src" ]; then
+        git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse -b "$tag" https://github.com/BinomialLLC/basis_universal.git "$tmp/src"
+        git -C "$tmp/src" sparse-checkout set transcoder
+        mv "$tmp/src" "$src"
+    fi
+    # The encoder shares code with the formats that stay on: UASTC, UASTC_HDR and XUASTC.
+    off=
+    for format in ASTC ATC BC7_MODE5 DXT1 DXT5A ETC2_EAC_A8 ETC2_EAC_RG11 FXT1 KTX2 KTX2_ZSTD PVRTC1 PVRTC2; do off="$off -DBASISD_SUPPORT_$format=0"; done
+    for file in "$src/transcoder/basisu_transcoder.cpp" bc7.cpp; do
+        c++ -std=c++17 -O3 $cpu -DNDEBUG -fPIC -fno-rtti -w $off "-I$src/transcoder" -c "$file" -o "$tmp/$(basename "$file" .cpp).o"
+    done
+    ar rcs "$tmp/$lib" "$tmp"/*.o
+    mv "$tmp/$lib" "$lib"
 
 # Run the @(test) procs in src/app (game logic: world, entities, app).
 test: prepare

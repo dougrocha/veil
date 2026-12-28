@@ -2,12 +2,16 @@ package main
 
 import "core:fmt"
 import "core:math/linalg"
+import "core:mem"
+import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
 import gfx "veil:graphics"
 import "veil:graphics/backend"
 import "veil:handles"
+import "shared:basisu"
 
 main :: proc() {
 	check_shared_layout()
@@ -36,11 +40,13 @@ main :: proc() {
 	check_shadow_atlas_growth()
 	check_gpu_cull_compare()
 	check_image_decode()
+	check_image_compress()
+	check_compressed_image_cache()
 	check_image_cancel()
 	check_texture_stand_ins()
 	check_buffer_growth()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, texture stand-ins, shadow atlas growth, buffer growth",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image compress, compressed image cache, image cancel, texture stand-ins, shadow atlas growth, buffer growth",
 	)
 }
 
@@ -1364,6 +1370,130 @@ check_image_decode :: proc() {
 			gfx.decode_stop(&queue)
 		}
 	}
+}
+
+check_image_compress :: proc() {
+	BLACK, WHITE :: [4]u8{0, 0, 0, 0}, [4]u8{255, 255, 255, 255}
+	half: [2][4]u8
+	stripes := [][4]u8{BLACK, WHITE, BLACK, WHITE, BLACK, WHITE, BLACK, WHITE}
+	gfx.mip_halve(half[:], stripes, 4, 2, false)
+	assert(half == {{128, 128, 128, 128}, {128, 128, 128, 128}})
+	gfx.mip_halve(half[:], stripes, 4, 2, true)
+	assert(half == {{188, 188, 188, 128}, {188, 188, 188, 128}}, "colors must be averaged as light, alpha as it is")
+	gfx.mip_halve(half[:1], {BLACK, {9, 9, 9, 9}, WHITE}, 3, 1, false)
+	assert(half[0] == {9, 9, 9, 9})
+
+	WIDTH, HEIGHT :: 13, 6
+	assert(gfx.mip_level_count(WIDTH, HEIGHT) == 4 && gfx.mip_level_count(1, 1) == 1)
+	assert(gfx.bc7_chain_bytes(WIDTH, HEIGHT) == (4 * 2 + 2 + 1 + 1) * gfx.BC7_BLOCK_SIZE)
+	pixels: [WIDTH * HEIGHT][4]u8
+	for &pixel, i in pixels do pixel = {u8(i % WIDTH * 10), u8(i / WIDTH * 20), 90, 255}
+	blocks := gfx.bc7_compress_chain(pixels[:], WIDTH, HEIGHT, true)
+	defer delete(blocks)
+	assert(len(blocks) == gfx.bc7_chain_bytes(WIDTH, HEIGHT))
+	for y in 0 ..< HEIGHT do for x in 0 ..< WIDTH {
+		block: [16]u8
+		texels: [16][4]u8
+		copy(block[:], blocks[(y / 4 * 4 + x / 4) * gfx.BC7_BLOCK_SIZE:])
+		assert(basisu.bc7_unpack(&block, &texels))
+		for channel, c in texels[y % 4 * 4 + x % 4] {
+			assert(abs(int(channel) - int(pixels[y * WIDTH + x][c])) <= 8)
+		}
+	}
+}
+
+check_compressed_image_cache :: proc() {
+	root, root_err := os.make_directory_temp("", "veil-textures", context.temp_allocator)
+	assert(root_err == nil)
+	defer os.remove_all(root)
+	dir := fmt.tprintf("%s/textures", root)
+	image := transmute([]byte)string("P6 2 1 255\nabcxyz")
+
+	load :: proc(image: []byte, srgb: bool, dir: string) -> gfx.DecodedImage {
+		img := gfx.decode_compressed(nil, image, srgb, dir)
+		assert(img.failure == nil && img.pixels == nil && img.width == 2 && img.height == 1 && !img.transparent)
+		assert(len(img.blocks) == gfx.bc7_chain_bytes(2, 1))
+		return img
+	}
+	entries :: proc(dir: string) -> []os.File_Info {
+		files, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+		assert(err == nil)
+		return files
+	}
+
+	first := load(image, false, dir)
+	defer delete(first.blocks)
+	assert(first.cache_error == nil && len(entries(dir)) == 1)
+	saved := entries(dir)[0]
+	assert(len(saved.name) == 64 + len(".bc7"))
+	good, read_err := os.read_entire_file(saved.fullpath, context.temp_allocator)
+	assert(read_err == nil)
+
+	again := load(image, false, dir)
+	defer delete(again.blocks)
+	assert(slice.equal(again.blocks, first.blocks))
+	assert(entries(dir)[0].modification_time == saved.modification_time, "a hit must not write the entry again")
+
+	for damage in 0 ..< 4 {
+		bad := slice.clone(good, context.temp_allocator)
+		switch damage {
+		case 0:
+			bad[len(bad) - 1] ~= 1
+		case 1:
+			bad[8] ~= 1
+		case 2:
+			bad = bad[:len(bad) - gfx.BC7_BLOCK_SIZE]
+		case 3:
+			bad = nil
+		}
+		assert(os.write_entire_file(saved.fullpath, bad) == nil)
+		repaired := load(image, false, dir)
+		defer delete(repaired.blocks)
+		assert(slice.equal(repaired.blocks, first.blocks))
+		now, err := os.read_entire_file(saved.fullpath, context.temp_allocator)
+		assert(err == nil && slice.equal(now, good), "a damaged entry must be replaced")
+	}
+
+	color := load(image, true, dir)
+	defer delete(color.blocks)
+	assert(len(entries(dir)) == 2, "colors and data average differently, so they need their own entries")
+
+	uncached := load(image, false, "")
+	defer delete(uncached.blocks)
+	unwritable := load(image, false, saved.fullpath)
+	defer delete(unwritable.blocks)
+	assert(unwritable.cache_error != nil && slice.equal(unwritable.blocks, first.blocks))
+
+	broken := gfx.decode_compressed(nil, transmute([]byte)string("not an image"), false, dir)
+	missing := gfx.decode_compressed("no/such/image.png", nil, false, dir)
+	assert(broken.failure != nil && broken.blocks == nil && missing.failure != nil && missing.blocks == nil)
+	assert(len(entries(dir)) == 2)
+
+	// The app frees with its own allocator what a worker allocated with the default one.
+	tracking: mem.Tracking_Allocator
+	mem.tracking_allocator_init(&tracking, context.allocator)
+	defer mem.tracking_allocator_destroy(&tracking)
+	context.allocator = mem.tracking_allocator(&tracking)
+
+	queue := gfx.DecodeQueue {
+		max_bytes = 8,
+		cache_dir = dir,
+	}
+	images: [10]gfx.ImageDecode
+	for &decode in images {
+		decode = {
+			data     = image,
+			bytes    = 8,
+			compress = true,
+		}
+		gfx.decode_add(&queue, &decode, 4)
+	}
+	for &decode in images {
+		gfx.decode_wait(&queue, &decode)
+		assert(slice.equal(decode.image.blocks, first.blocks))
+		gfx.decode_release(&queue, &decode)
+	}
+	gfx.decode_stop(&queue)
 }
 
 check_image_cancel :: proc() {

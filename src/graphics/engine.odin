@@ -42,9 +42,10 @@ PresentMode :: backend.PresentMode
 Msaa :: backend.Msaa
 
 EngineConfig :: struct {
-	present_mode: PresentMode,
-	msaa:         Msaa,
-	app_textures: u32, // FramePacket.app_draw needs at least one
+	present_mode:          PresentMode,
+	msaa:                  Msaa,
+	app_textures:          u32, // FramePacket.app_draw needs at least one
+	uncompressed_textures: bool,
 }
 
 @(shader_shared)
