@@ -162,16 +162,6 @@ mesh_geometry_upload :: proc(
 	return
 }
 
-model_register :: proc(
-	engine: ^Engine,
-	name: string,
-	vertices: []MeshVertex,
-	indices: []u32,
-	material: MaterialHandle = INVALID_MATERIAL,
-) -> ModelHandle {
-	return model_add(engine, model_make(engine, name, vertices, indices, material))
-}
-
 model_make :: proc(
 	engine: ^Engine,
 	name: string,

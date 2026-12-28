@@ -72,10 +72,6 @@ pipeline_build :: proc(engine: ^Engine, kind: PipelineKind) -> backend.Pipeline 
 	unreachable()
 }
 
-pipeline_get :: #force_inline proc(engine: ^Engine, kind: PipelineKind) -> backend.Pipeline {
-	return engine.pipeline_registry.pipelines[kind]
-}
-
 pipelines_rebuild_for_shader :: proc(engine: ^Engine, shader: backend.Shader) -> (shadow_rebuilt: bool) {
 	reg := &engine.pipeline_registry
 	for kind in PipelineKind {

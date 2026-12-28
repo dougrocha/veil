@@ -51,22 +51,6 @@ Field_Action :: enum u8 {
 	Select_All,
 }
 
-Field_Action_Info :: struct {
-	title: string,
-	combo: input.Key_Combo,
-}
-
-@(rodata)
-FIELD_ACTIONS := [Field_Action]Field_Action_Info {
-	.Undo       = {"Undo", {.Z, {.Ctrl}}},
-	.Redo       = {"Redo", {.Y, {.Ctrl}}},
-	.Cut        = {"Cut", {.X, {.Ctrl}}},
-	.Copy       = {"Copy", {.C, {.Ctrl}}},
-	.Paste      = {"Paste", {.V, {.Ctrl}}},
-	.Delete     = {"Delete", {.Delete, {}}},
-	.Select_All = {"Select All", {.A, {.Ctrl}}},
-}
-
 Rename_Signal :: struct {
 	using field: Field_Signal,
 	started:     bool,

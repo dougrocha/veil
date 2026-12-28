@@ -6,9 +6,6 @@ import "veil:draw"
 import "veil:ui"
 
 @(private = "file")
-GLYPH_PICTURE :: "\uE8B9"
-
-@(private = "file")
 GLYPH_GRID :: "\uE80A"
 
 @(private = "file")

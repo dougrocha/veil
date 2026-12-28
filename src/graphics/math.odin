@@ -9,9 +9,6 @@ Vec4 :: [4]f32
 Quat :: quaternion128
 
 Mat4x4 :: matrix[4, 4]f32
-Mat4x3 :: matrix[4, 3]f32
-
-vec3_splat :: proc(v: f32) -> Vec3 {return {v, v, v}}
 
 Transform :: struct {
 	translation: Vec3,
@@ -19,18 +16,12 @@ Transform :: struct {
 	scale:       Vec3,
 }
 
-Matrix4 :: matrix[4, 4]f32
-
 transform_create :: proc(
 	translation: Vec3 = {0.0, 0.0, 0.0},
 	rotation: Quat = linalg.QUATERNIONF32_IDENTITY,
 	scale: Vec3 = {1.0, 1.0, 1.0},
 ) -> Transform {
 	return Transform{translation = translation, rotation = rotation, scale = scale}
-}
-
-transform_point :: proc(transform: Transform, p: Vec3) -> Vec3 {
-	return transform.translation + linalg.quaternion_mul_vector3(transform.rotation, p * transform.scale)
 }
 
 transform_to_matrix :: proc(transform: Transform) -> Mat4x4 {
@@ -62,19 +53,6 @@ transform_from_matrix :: proc(m: Mat4x4) -> Transform {
 		rotation = linalg.quaternion_from_matrix3(rotation),
 		scale = scale,
 	}
-}
-
-transform_translate_around :: proc(transform: ^Transform, point: Vec3, rotation: Quat) {
-	transform.translation = point + linalg.quaternion_mul_vector3(rotation, transform.translation - point)
-}
-
-transform_rotate_around :: proc(transform: ^Transform, point: Vec3, rotation: Quat) {
-	transform_translate_around(transform, point, rotation)
-	transform.rotation = rotation * transform.rotation
-}
-
-transform_global_scale :: proc(transform: Transform) -> Vec3 {
-	return transform.scale
 }
 
 transform_right :: proc(transform: Transform) -> Vec3 {

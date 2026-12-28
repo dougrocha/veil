@@ -29,8 +29,6 @@ MWMO_INPUTAVAILABLE :: 0x0004
 @(private)
 WAIT_TIMEOUT :: 258
 @(private)
-INFINITE :: 0xFFFF_FFFF
-@(private)
 IACE_DEFAULT :: 0x0010
 @(private)
 GCS_COMPSTR :: 0x0008

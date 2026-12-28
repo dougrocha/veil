@@ -280,10 +280,6 @@ window_set_dark :: proc(w: ^Window, dark: bool) {
 	)
 }
 
-window_set_title :: proc(w: ^Window, title: string) {
-	win.SetWindowTextW(win.HWND(w.hwnd), win.utf8_to_wstring(title, context.temp_allocator))
-}
-
 window_set_cursor :: proc(w: ^Window, cursor: input.Cursor) {
 	if w.cursor == cursor do return
 	w.cursor = cursor

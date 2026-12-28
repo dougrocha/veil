@@ -23,9 +23,6 @@ TextureRepeat :: backend.TextureRepeat
 TextureFormat :: backend.Format
 
 DEFAULT_TEXTURE_NAME :: "default"
-DEFAULT_METALLIC_ROUGHNESS_TEXTURE_NAME :: "default_roughness"
-DEFAULT_NORMAL_TEXTURE_NAME :: "default_normal"
-DEFAULT_OCCLUSION_TEXTURE_NAME :: "default_occlusion"
 
 MAX_TEXTURES :: 1024
 TEXTURE_UPLOAD_BUDGET :: 4 * time.Millisecond

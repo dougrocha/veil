@@ -129,10 +129,6 @@ layout :: proc(s: ^System, str: string, p: Params, spans: []Span = nil) -> ^Layo
 	return &entry.layout
 }
 
-measure :: proc(s: ^System, str: string, p: Params) -> Vec2 {
-	return layout(s, str, p).size
-}
-
 @(private = "file")
 layouts_trim :: proc(s: ^System, target: int) {
 	idle := make([dynamic]Idle_Layout, context.temp_allocator)

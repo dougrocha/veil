@@ -224,10 +224,6 @@ focus :: proc(c: ^Context, id: Id, ring := false) {
 	c.rebuild = true
 }
 
-focus_within :: proc(c: ^Context, id: Id) -> bool {
-	return c.focus != 0 && is_within(c, c.focus, id)
-}
-
 focus_move :: proc(c: ^Context, within: Id, step: int, wrap := true) -> Id {
 	inside := make([dynamic]Id, c.allocator)
 	at := -1
