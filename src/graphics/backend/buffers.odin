@@ -145,6 +145,24 @@ buffer_create :: proc(
 	return Buffer(T){handle = handles.pool_alloc(&ctx.buffers, slot)}
 }
 
+buffer_capacity :: proc(ctx: ^Context, buf: Buffer($T)) -> int {
+	return buffer_desc(ctx, buf).size / size_of(T)
+}
+
+buffer_grown_capacity :: proc(have, need: int) -> int {
+	return have if need <= have else max(need, have * 2)
+}
+
+buffer_grow :: proc(ctx: ^Context, buf: ^Buffer($T), need: int) {
+	have := buffer_capacity(ctx, buf^)
+	if need <= have do return
+
+	desc := buffer_desc(ctx, buf^)
+	grown := buffer_create(T, ctx, buffer_grown_capacity(have, need), desc.usage, desc.memory)
+	buffer_destroy(ctx, buf^)
+	buf^ = grown
+}
+
 buffer_destroy :: proc(ctx: ^Context, buf: Buffer($T)) {
 	release_deferred(ctx, buffer_slot(ctx, buf)^)
 	handles.pool_free(&ctx.buffers, buf.handle)

@@ -32,7 +32,8 @@ DrawIndexedIndirectCommand :: struct #max_field_align(16) {
 #assert(MAX_DRAWS <= 1 << INSTANCE_DRAW_ID_BITS)
 #assert(MAX_MATERIALS < 1 << INSTANCE_MATERIAL_BITS)
 
-MAX_INSTANCE_IDS :: MAX_DRAWS * (1 + MAX_SHADOW_2D_SLOTS + MAX_POINT_SHADOW_LIGHTS * 6)
+INSTANCE_IDS_START :: 16 * 1024
+MAX_INSTANCE_IDS :: 16 * 1024 * 1024
 MAX_INDIRECT_COMMANDS_PER_FRAME :: 64 * 1024
 GPU_CULL_BATCH_CANDIDATES :: 1024
 // The test dispatch uses one workgroup row per batch, so a frame's batches must fit maxComputeWorkGroupCount[1].

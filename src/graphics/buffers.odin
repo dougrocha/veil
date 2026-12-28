@@ -75,7 +75,7 @@ frame_data_create :: proc(engine: ^Engine) {
 		engine.frame_data[i].instance_ids_buffer = backend.buffer_create(
 			u32,
 			&engine.vk_ctx,
-			MAX_INSTANCE_IDS,
+			INSTANCE_IDS_START,
 			{.Storage},
 			.Shared,
 		)
@@ -94,7 +94,7 @@ frame_data_create :: proc(engine: ^Engine) {
 		engine.frame_data[i].cull_candidates = backend.buffer_create(
 			u32,
 			&engine.vk_ctx,
-			MAX_INSTANCE_IDS,
+			INSTANCE_IDS_START,
 			{.Storage},
 			.Shared,
 		)
@@ -108,7 +108,7 @@ frame_data_create :: proc(engine: ^Engine) {
 		engine.frame_data[i].cull_output_ids = backend.buffer_create(
 			u32,
 			&engine.vk_ctx,
-			MAX_INSTANCE_IDS,
+			INSTANCE_IDS_START,
 			{.Storage, .Transfer_Src},
 			.Gpu,
 		)
@@ -130,7 +130,7 @@ frame_data_create :: proc(engine: ^Engine) {
 			engine.frame_data[i].cull_readback_ids = backend.buffer_create(
 				u32,
 				&engine.vk_ctx,
-				MAX_INSTANCE_IDS,
+				INSTANCE_IDS_START,
 				{.Transfer_Dst},
 				.Readback,
 			)
@@ -144,6 +144,16 @@ frame_data_create :: proc(engine: ^Engine) {
 		)
 	}
 	cluster_buffers_create(engine)
+}
+
+// Only for the slot of the frame being built: the GPU may still read the other one.
+instance_buffers_grow :: proc(ctx: ^backend.Context, frame: ^FrameData, layout: ^FrameLayout, passes: []Pass) {
+	backend.buffer_grow(ctx, &frame.instance_ids_buffer, len(layout.instance_ids))
+	cull, ok := pass_find(passes, CullPass)
+	if !ok do return
+	backend.buffer_grow(ctx, &frame.cull_candidates, len(cull.upload.candidates))
+	backend.buffer_grow(ctx, &frame.cull_output_ids, int(cull.outputs))
+	if cull.readback do backend.buffer_grow(ctx, &frame.cull_readback_ids, int(cull.main_candidates))
 }
 
 frame_data_destroy :: proc(engine: ^Engine) {
