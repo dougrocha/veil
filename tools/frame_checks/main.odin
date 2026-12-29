@@ -6,6 +6,7 @@ import "core:strings"
 import "core:sync"
 import "core:thread"
 import gfx "veil:graphics"
+import "veil:graphics/backend"
 import "veil:handles"
 
 main :: proc() {
@@ -37,8 +38,9 @@ main :: proc() {
 	check_image_decode()
 	check_image_cancel()
 	check_texture_stand_ins()
+	check_buffer_growth()
 	fmt.println(
-		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, texture stand-ins, shadow atlas growth",
+		"PASS: shared layout, ID overflow, GPU batches/fallback, cull pass ranges, dirty-slot commit, overlay clipping/budgets, packet settings/resize, shadow overflow commit, post levels, pass uses, main pass CPU/GPU choice, overlay counters, pool nil slot, history sync, shadow casters sync, pick ray, GPU cull compare, front-to-back runs, opaque runs sync, cascade cache, image decode, image cancel, texture stand-ins, shadow atlas growth, buffer growth",
 	)
 }
 
@@ -507,6 +509,7 @@ check_cull_pass :: proc() {
 		}
 	}
 	for c in claimed do assert(c)
+	for taken, i in used do assert(taken == (i < int(cull.outputs)), "the pass must report every output id it writes")
 	assert(view_index == 11 && shadow_candidates == 30)
 	assert(built.counters.shadow_views == 10 && built.counters.indirect_calls == 11 && built.counters.draw_calls == 11)
 	assert(built.counters.candidate_instances == cull.main_candidates)
@@ -1077,6 +1080,12 @@ check_shadow_atlas_growth :: proc() {
 	assert(!cache.cascade[0].valid && !cache.spot[0].valid && cache.point[0].valid, "only the grown atlas loses its maps")
 	gfx.shadow_cache_invalidate_atlas(&cache, .Cube)
 	assert(!cache.point[0].valid)
+}
+
+check_buffer_growth :: proc() {
+	assert(backend.buffer_grown_capacity(8, 0) == 8 && backend.buffer_grown_capacity(8, 8) == 8, "a buffer never shrinks")
+	assert(backend.buffer_grown_capacity(8, 9) == 16, "one more element must at least double it")
+	assert(backend.buffer_grown_capacity(8, 100) == 100)
 }
 
 check_pool_nil :: proc() {

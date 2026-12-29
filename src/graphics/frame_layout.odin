@@ -236,6 +236,7 @@ CullUpload :: struct {
 CullPass :: struct {
 	upload:                        CullUpload,
 	main_batches, main_candidates: u32,
+	outputs:                       u32,
 	readback:                      bool,
 }
 

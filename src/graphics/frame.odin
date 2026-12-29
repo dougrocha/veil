@@ -119,6 +119,7 @@ frame_build_passes :: proc(
 			upload          = cull_builder_finish(cull),
 			main_batches    = draws.batch_count,
 			main_candidates = draws.candidate_count,
+			outputs         = cull.outputs,
 			readback        = input.cull_readback,
 		}
 		inject_at(&list, cull_at, Pass(pass))

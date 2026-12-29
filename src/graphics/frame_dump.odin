@@ -43,6 +43,19 @@ debug_env_init :: proc(engine: ^Engine) {
 		}
 		log.infof("present mode requested via VEIL_PRESENT_MODE: %v", engine.config.present_mode)
 	}
+
+	if value, found := os.lookup_env("VEIL_MSAA", context.temp_allocator); found {
+		switch strings.trim_space(value) {
+		case "2":
+			engine.config.msaa = .X2
+		case "4":
+			engine.config.msaa = .X4
+		case "8":
+			engine.config.msaa = .X8
+		case:
+			log.warnf("VEIL_MSAA: unknown sample count %q (2, 4, 8), using %v", value, engine.config.msaa)
+		}
+	}
 }
 
 render_settings_from_env :: proc(settings: ^RenderSettings) {
