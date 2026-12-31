@@ -193,10 +193,12 @@ entry_load :: proc(path: string) -> (img: DecodedImage, ok: bool) {
 
 	header: EntryHeader
 	size, size_err := os.file_size(file)
-	if size_err != nil || size <= size_of(header) do return
+	if size_err != nil do return
 	if _, err := os.read_full(file, mem.ptr_to_bytes(&header)); err != nil do return
+	bytes := bc7_chain_bytes(int(header.width), int(header.height))
+	if int(size) != size_of(header) + bytes do return
 
-	blocks := bc7_blocks_make(int(size) - size_of(header))
+	blocks := bc7_blocks_make(bytes)
 	defer if !ok do image_data_free(blocks)
 	if _, err := os.read_full(file, ([]byte)(blocks)); err != nil do return
 	if header.checksum != entry_checksum(header, blocks) do return
