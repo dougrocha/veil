@@ -7,6 +7,8 @@ import "core:slice"
 import "core:strconv"
 import "core:strings"
 
+import "backend"
+
 BENCH_WARMUP_FRAMES :: 120
 
 BenchScope :: struct {
@@ -28,6 +30,12 @@ Bench :: struct {
 	cpu_max:   f64,
 	views:     u64,
 	cached:    u64,
+}
+
+BenchMemory :: struct {
+	vram_used:    u64,
+	extent:       backend.Extent2D,
+	msaa_samples: u32,
 }
 
 bench_init :: proc(engine: ^Engine) {
@@ -79,7 +87,7 @@ bench_add_frame :: proc(b: ^Bench, t: CpuTimings, counters: FrameCounters) -> (d
 	return b.seen == BENCH_WARMUP_FRAMES + b.frames
 }
 
-bench_report :: proc(b: ^Bench, allocator := context.allocator) -> string {
+bench_report :: proc(b: ^Bench, memory: BenchMemory, allocator := context.allocator) -> string {
 	sb := strings.builder_make(allocator)
 	n := f64(b.frames)
 	fmt.sbprintfln(&sb, "bench: %d frames", b.frames)
@@ -101,5 +109,13 @@ bench_report :: proc(b: ^Bench, allocator := context.allocator) -> string {
 		avg := s.sum / f64(max(s.samples, 1))
 		fmt.sbprintfln(&sb, "  gpu  %-10s %7.3f ms  min %7.3f  max %7.3f  (%d)", s.name, avg, s.min, s.max, s.samples)
 	}
+	fmt.sbprintfln(
+		&sb,
+		"  vram %.1f MiB at %dx%d, %dx MSAA",
+		f64(memory.vram_used) / (1 << 20),
+		memory.extent.width,
+		memory.extent.height,
+		memory.msaa_samples,
+	)
 	return strings.to_string(sb)
 }

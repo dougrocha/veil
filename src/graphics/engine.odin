@@ -224,7 +224,9 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	}
 	if frame_ms > 0 do stats_add_timings(engine, timings)
 	if bench_add_frame(&engine.bench, timings, counters) {
-		log.info(bench_report(&engine.bench, context.temp_allocator))
+		vram_used, _ := backend.memory_budget(&engine.vk_ctx)
+		memory := BenchMemory{vram_used, engine.swapchain.extent, backend.limits(&engine.vk_ctx).msaa_samples}
+		log.info(bench_report(&engine.bench, memory, context.temp_allocator))
 		quit := sdl.Event {
 			type = .QUIT,
 		}
