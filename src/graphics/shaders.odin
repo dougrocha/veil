@@ -8,6 +8,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
+import "../diskcache"
 import "../shaderc"
 import "../watcher"
 import "backend"
@@ -59,7 +60,7 @@ shader_system_create :: proc(self: ^Engine, bindless_texture_count: u32) -> bool
 @(private = "file")
 shader_cache_open :: proc(ss: ^ShaderSystem) {
 	allocator := virtual.arena_allocator(&ss.arena)
-	dir, ok := shaderc.cache_user_dir(allocator)
+	dir, ok := diskcache.user_dir("shaders", allocator)
 	if !ok do return
 
 	options := shader_options(ss)

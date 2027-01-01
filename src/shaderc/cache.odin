@@ -6,9 +6,10 @@ import "core:fmt"
 import "core:log"
 import "core:mem"
 import "core:os"
-import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+
+import "../diskcache"
 
 Digest :: [sha2.DIGEST_SIZE_256]byte
 
@@ -24,13 +25,6 @@ Sources :: struct {
 	// The times of the files and their folder. Not part of an entry's hash. They show an edit that was undone while
 	// the compiler ran.
 	times:  Digest,
-}
-
-cache_user_dir :: proc(allocator := context.allocator) -> (dir: string, ok: bool) {
-	base, err := os.user_cache_dir(context.temp_allocator)
-	if err != nil || base == "" do return "", false
-	joined, join_err := filepath.join({base, "veil", "shaders"}, allocator)
-	return joined, join_err == nil
 }
 
 // `settings` must hold everything but the files in `source_dir` that changes the compiler's output.
@@ -73,25 +67,9 @@ cache_store :: proc(c: ^Cache, module: string, entry_points: []string, code: []b
 	if sources, ok := read_sources(c.source_dir); !ok || sources != c.sources do return
 
 	digest := entry_digest(c, module, entry_points, code)
-	if err := write(entry_path(c, module), digest[:], code); err != nil {
+	if err := diskcache.write(entry_path(c, module), digest[:], code); err != nil {
 		log.debugf("Could not save the compiled shader %s: %v", module, err)
 	}
-}
-
-// Another process may read or write the same entry, so a file only gets its name when it is complete.
-@(private)
-write :: proc(path: string, digest, code: []byte) -> os.Error {
-	dir, name := filepath.dir(path), filepath.base(path)
-	if err := os.make_directory_all(dir); err != nil && err != .Exist do return err
-
-	file := os.create_temp_file(dir, fmt.tprintf("%s.*.tmp", name)) or_return
-	temp_path := strings.clone(os.name(file), context.temp_allocator)
-	_, err := os.write(file, digest)
-	if err == nil do _, err = os.write(file, code)
-	if close_err := os.close(file); err == nil do err = close_err
-	if err == nil do err = os.rename(temp_path, path)
-	if err != nil do os.remove(temp_path)
-	return err
 }
 
 @(private)

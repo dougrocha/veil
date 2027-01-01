@@ -117,6 +117,7 @@ Limits :: struct {
 	msaa_samples:                    u32,
 	max_draw_indirect_count:         u32,
 	dual_source_blend:               bool,
+	bc7:                             bool,
 }
 
 Context :: struct {
@@ -137,6 +138,7 @@ Context :: struct {
 	upload_pool:                     vk.CommandPool,
 	max_bindless_textures_per_stage: u32,
 	dual_source_blend:               bool,
+	bc7:                             bool,
 	timeline_semaphore:              vk.Semaphore,
 	frame_sync:                      [MAX_FRAMES_IN_FLIGHT]FrameSync,
 	frame_index:                     u64,

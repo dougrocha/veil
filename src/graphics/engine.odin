@@ -42,9 +42,10 @@ PresentMode :: backend.PresentMode
 Msaa :: backend.Msaa
 
 EngineConfig :: struct {
-	present_mode: PresentMode,
-	msaa:         Msaa,
-	app_textures: u32, // FramePacket.app_draw needs at least one
+	present_mode:          PresentMode,
+	msaa:                  Msaa,
+	app_textures:          u32, // FramePacket.app_draw needs at least one
+	uncompressed_textures: bool,
 }
 
 @(shader_shared)
@@ -199,7 +200,7 @@ engine_render :: proc(engine: ^Engine, packet: ^FramePacket, width, height: u32)
 	}
 	build_ms := tick_ms(build_start)
 	upload_start := time.tick_now()
-	instance_buffers_grow(&engine.vk_ctx, current_frame_data(engine), &uploads.layout, passes)
+	instance_buffers_grow(engine, &uploads.layout, passes)
 	recorder := recorder_make(engine, cmd)
 	frame_upload(&recorder, &uploads, passes, &engine.line_renderer, &engine.ui_renderer)
 	upload_ms := tick_ms(upload_start)

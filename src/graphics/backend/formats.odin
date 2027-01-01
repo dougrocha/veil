@@ -25,6 +25,8 @@ Format :: enum {
 	R8_Unorm,
 	Bgra8_Unorm,
 	Bgra8_Unorm_Srgb,
+	Bc7_Unorm,
+	Bc7_Unorm_Srgb,
 }
 
 texture_repeat_to_backend :: proc(repeat: TextureRepeat) -> vk.SamplerAddressMode {
@@ -61,6 +63,10 @@ format_to_vk :: proc(format: Format) -> vk.Format {
 		return .B8G8R8A8_UNORM
 	case .Bgra8_Unorm_Srgb:
 		return .B8G8R8A8_SRGB
+	case .Bc7_Unorm:
+		return .BC7_UNORM_BLOCK
+	case .Bc7_Unorm_Srgb:
+		return .BC7_SRGB_BLOCK
 	case:
 		log.warn("cannot convert %v, default: R8G8B8A8_SRGB", format)
 	}

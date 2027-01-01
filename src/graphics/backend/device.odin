@@ -58,10 +58,11 @@ instance_init :: proc(ctx: ^Context, desc: InstanceDesc) -> bool {
 }
 
 device_init :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
-	physical_device, family, dual_source_blend := physical_device_pick(ctx, desc) or_return
+	physical_device, family, dual_source_blend, bc7 := physical_device_pick(ctx, desc) or_return
 	ctx.physical_device = physical_device
 	ctx.gfx_queue_fam_idx = family
 	ctx.dual_source_blend = dual_source_blend
+	ctx.bc7 = bc7
 
 	logical_device_create(ctx, desc) or_return
 	vma_init(ctx, desc.profile)
@@ -97,6 +98,7 @@ limits :: proc(ctx: ^Context) -> Limits {
 		msaa_samples = ctx.msaa_samples,
 		max_draw_indirect_count = ctx.max_draw_indirect_count,
 		dual_source_blend = ctx.dual_source_blend,
+		bc7 = ctx.bc7,
 	}
 }
 
@@ -311,6 +313,7 @@ physical_device_pick :: proc(
 	physical_device: vk.PhysicalDevice,
 	family: u32,
 	dual_source_blend: bool,
+	bc7: bool,
 	ok: bool,
 ) {
 	device_count: u32 = 0
@@ -345,7 +348,8 @@ physical_device_pick :: proc(
 			log.warnf("%s: missing features the %v profile requires", physical_device_name(candidate), desc.profile)
 			continue
 		}
-		return candidate, candidate_family, bool(features.core.features.dualSrcBlend), true
+		supported := features.core.features
+		return candidate, candidate_family, bool(supported.dualSrcBlend), bool(supported.textureCompressionBC), true
 	}
 
 	log.errorf("No Vulkan device meets the %v profile's requirements", desc.profile)
@@ -402,7 +406,7 @@ logical_device_create :: proc(ctx: ^Context, desc: DeviceDesc) -> bool {
 	enabled_features := vk.PhysicalDeviceFeatures2 {
 		sType = .PHYSICAL_DEVICE_FEATURES_2,
 		pNext = &enabled_features_11,
-		features = {dualSrcBlend = b32(ctx.dual_source_blend)},
+		features = {dualSrcBlend = b32(ctx.dual_source_blend), textureCompressionBC = b32(ctx.bc7)},
 	}
 
 	device_extensions := make([dynamic]cstring, context.temp_allocator)

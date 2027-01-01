@@ -146,8 +146,8 @@ frame_data_create :: proc(engine: ^Engine) {
 	cluster_buffers_create(engine)
 }
 
-// Only for the slot of the frame being built: the GPU may still read the other one.
-instance_buffers_grow :: proc(ctx: ^backend.Context, frame: ^FrameData, layout: ^FrameLayout, passes: []Pass) {
+instance_buffers_grow :: proc(engine: ^Engine, layout: ^FrameLayout, passes: []Pass) {
+	ctx, frame := &engine.vk_ctx, current_frame_data(engine)
 	backend.buffer_grow(ctx, &frame.instance_ids_buffer, len(layout.instance_ids))
 	cull, ok := pass_find(passes, CullPass)
 	if !ok do return

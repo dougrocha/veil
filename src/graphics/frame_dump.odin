@@ -56,6 +56,10 @@ debug_env_init :: proc(engine: ^Engine) {
 			log.warnf("VEIL_MSAA: unknown sample count %q (2, 4, 8), using %v", value, engine.config.msaa)
 		}
 	}
+
+	if value, found := os.lookup_env("VEIL_BC7", context.temp_allocator); found {
+		engine.config.uncompressed_textures = value == "0"
+	}
 }
 
 render_settings_from_env :: proc(settings: ^RenderSettings) {

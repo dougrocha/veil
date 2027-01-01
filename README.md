@@ -28,7 +28,7 @@ just run
 - `just debug` builds with address sanitizer and runs it.
 - `just release` builds with `-o:speed` and validation layers off.
 
-On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `libslang-glslang` into `shared/odin-slang/slang/lib`.
+On the first build, `just` compiles VMA into `shared/odin-vma`, compiles the BC7 encoder into `shared/basisu` and downloads `libslang-glslang` into `shared/odin-slang/slang/lib`.
 
 ## Layout
 
@@ -37,7 +37,7 @@ On the first build, `just` compiles VMA into `shared/odin-vma` and downloads `li
 - `src/graphics/` - renderer: passes, lights, shadows, materials, meshes
 - `shaders/` - Slang shaders
 - `tools/gpu_types_gen/` - generates `shaders/types.slang` from `@(shader_shared)` Odin declarations
-- `shared/` - vendored Odin bindings (Slang, VMA), the Wayland scanner and one protocol file
+- `shared/` - vendored Odin bindings (Slang, VMA, basis_universal), the Wayland scanner and one protocol file
 
 ## License
 
@@ -47,6 +47,7 @@ The code is under the [MIT License](LICENSE). Third-party code and assets keep t
 
 - [odin-slang](https://github.com/DragosPopse/odin-slang) - Slang bindings (git submodule)
 - [odin-vma](shared/odin-vma) - Vulkan Memory Allocator bindings, MIT (see `shared/odin-vma/LICENSE`)
+- [basis_universal](https://github.com/BinomialLLC/basis_universal) - BC7 texture encoder, Apache 2.0, downloaded by the first build
 - [odin-wayland](https://github.com/yasinkaraaslan/odin-wayland) - Wayland scanner, MIT (see `shared/odin-wayland/README.md`)
 - [wlr-protocols](https://gitlab.freedesktop.org/wlroots/wlr-protocols) - the layer-shell protocol file, under the licence inside it
 

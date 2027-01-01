@@ -50,7 +50,7 @@ tags:
     odin-tags --output-path tags "$(odin root)/core" "$(odin root)/vendor" src shared
 
 [private]
-prepare: gpu-types vma slang-glslang vendor-libs-check
+prepare: gpu-types vma basisu slang-glslang vendor-libs-check
     @mkdir -p build
 
 # Every check of the renderer, side by side. gpu-types-check comes first: prepare rewrites stale GPU types, which
@@ -71,12 +71,12 @@ gpu-types-check: gpu-types-tool
     ./build/gpu_types_gen --check
 
 # Bake the offline shaders (shader_bake's table) to the committed SPIR-V beside their packages.
-shaders: gpu-types slang-glslang vma
+shaders: gpu-types slang-glslang vma basisu
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake
 
 # Fails when the committed SPIR-V is stale, or a shader the app compiles at startup doesn't compile.
-shaders-check: gpu-types-check slang-glslang vma
+shaders-check: gpu-types-check slang-glslang vma basisu
     odin build tools/shader_bake {{build_flags}} -out:build/shader_bake
     ./build/shader_bake --check
 
@@ -154,6 +154,46 @@ vma:
     printf '#define VMA_VULKAN_VERSION 1004000\n#define VMA_STATIC_VULKAN_FUNCTIONS 0\n#define VMA_DYNAMIC_VULKAN_FUNCTIONS 0\n#define VMA_IMPLEMENTATION\n#include "vk_mem_alloc.h"\n' >build/vk_mem_alloc.cpp
     c++ -std=c++17 -O2 -DNDEBUG -fPIC -fno-rtti -w -Ibuild/deps/vma/include -Ibuild/deps/vulkan_headers/include -c build/vk_mem_alloc.cpp -o build/vk_mem_alloc.o
     ar rcs "$lib" build/vk_mem_alloc.o
+
+[doc('Build the BC7 encoder of basis_universal, as the static library shared/basisu links.')]
+basisu:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd shared/basisu
+    case $(uname -s) in Darwin) os=macosx ;; MINGW* | MSYS*) os=windows ;; *) os=linux ;; esac
+    case $(uname -m) in arm64 | aarch64) arch=ARM64 cpu= ;; *) arch=x86_64 cpu=-march=x86-64-v2 ;; esac
+    if [ $os = windows ]; then lib=basisu_windows_x86_64.lib; else lib=libbasisu_${os}_${arch}.a; fi
+    [ "$lib" -nt bc7.cpp ] && [ "$lib" -nt basisu.odin ] && exit 0
+    tag=$(sed -n 's/^BASIS_UNIVERSAL_TAG :: "\(.*\)"$/\1/p' basisu.odin)
+    src=build/$tag
+    mkdir -p build
+    tmp=$(mktemp -d build/tmp.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    if [ ! -d "$src" ]; then
+        git -c advice.detachedHead=false clone -q --depth 1 --filter=blob:none --sparse -b "$tag" https://github.com/BinomialLLC/basis_universal.git "$tmp/src"
+        git -C "$tmp/src" sparse-checkout set transcoder
+        mv "$tmp/src" "$src"
+    fi
+    # The encoder shares code with the formats that stay on: UASTC, UASTC_HDR and XUASTC.
+    off=
+    for format in ASTC ATC BC7_MODE5 DXT1 DXT5A ETC2_EAC_A8 ETC2_EAC_RG11 FXT1 KTX2 KTX2_ZSTD PVRTC1 PVRTC2; do off="$off -DBASISD_SUPPORT_$format=0"; done
+    if [ $os = windows ]; then
+        vswhere="$(cygpath "$PROGRAMFILES (x86)")/Microsoft Visual Studio/Installer/vswhere.exe"
+        vs=$("$vswhere" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | tr -d '\r')
+        [ -n "$vs" ] || { echo "install the Visual Studio C++ build tools" >&2; exit 1; }
+        # /MD, as VMA's library: a program can't mix the C runtimes.
+        printf '%s\r\n' '@echo off' "call \"$vs\\Common7\\Tools\\vsdevcmd.bat\" -arch=x64 -host_arch=x64 -no_logo || exit /b 1" \
+            "cl /nologo /c /std:c++17 /O2 /MD /EHsc /GR- /w /DNDEBUG ${off//-D//D} /I\"$(cygpath -w "$src/transcoder")\" /Fo\"$(cygpath -w "$tmp")\\\\\" \"$(cygpath -w "$src/transcoder/basisu_transcoder.cpp")\" bc7.cpp || exit /b 1" \
+            "lib /nologo /out:\"$(cygpath -w "$tmp/$lib")\" \"$(cygpath -w "$tmp")\\*.obj\" || exit /b 1" >"$tmp/build.bat"
+        MSYS2_ARG_CONV_EXCL='*' cmd.exe /d /c "$(cygpath -w "$tmp/build.bat")"
+        mv "$tmp/$lib" "$lib"
+        exit
+    fi
+    for file in "$src/transcoder/basisu_transcoder.cpp" bc7.cpp; do
+        c++ -std=c++17 -O3 $cpu -DNDEBUG -fPIC -fno-rtti -w $off "-I$src/transcoder" -c "$file" -o "$tmp/$(basename "$file" .cpp).o"
+    done
+    ar rcs "$tmp/$lib" "$tmp"/*.o
+    mv "$tmp/$lib" "$lib"
 
 # Run the @(test) procs in src/app (game logic: world, entities, app).
 test: prepare
