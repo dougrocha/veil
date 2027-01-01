@@ -4,6 +4,7 @@ BASIS_UNIVERSAL_TAG :: "v2_50_final_snapshot"
 SOURCE :: #load("bc7.cpp", string)
 
 when ODIN_OS == .Windows {
+	@(extra_linker_flags = "/NODEFAULTLIB:libcmt /NODEFAULTLIB:libucrt")
 	foreign import lib "basisu_windows_x86_64.lib"
 } else when ODIN_OS == .Darwin {
 	when ODIN_ARCH == .arm64 {
