@@ -267,6 +267,8 @@ escape_closes_after_a_finished_drag :: proc(t: ^testing.T) {
 	frame(&r, move_to(ok), press_at(ok), move_to(ok + {40, 0}))
 	testing.expect_value(t, r.sig["ok"].dragging, true)
 	frame(&r, release_at(ok + {40, 0}))
+	testing.expect_value(t, press_id(&r.c), Id(0))
+	testing.expect_value(t, press_dragging(&r.c), false)
 	frame(&r, key(.Escape))
 	testing.expect_value(t, r.flags["open"], false)
 }

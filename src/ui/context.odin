@@ -246,7 +246,9 @@ end :: proc(c: ^Context) -> (out: Frame_Out) {
 	key_context_menu(c)
 	queue_settle(c)
 	focus_settle(c)
-	if s, found := c.states[c.press.id]; c.press.id != 0 && (!found || s.built != c.build) do c.press = {}
+	if id := press_id(c); id != 0 {
+		if s, found := c.states[id]; !found || s.built != c.build do c.press = {}
+	}
 	if hover_update(c) do c.rebuild = true
 	evict(c)
 
@@ -311,7 +313,7 @@ measure_layout :: proc(data: rawptr, str: string, p: txt.Params, spans: []txt.Sp
 @(private = "file")
 cursor_wanted :: proc(c: ^Context) -> input.Cursor {
 	if cursor, set := c.cursor_override.?; set do return cursor
-	if s, found := c.states[c.press.id]; found {
+	if s, found := c.states[press_id(c)]; found {
 		if cursor, set := s.cursor.?; set do return cursor
 	}
 	for id in c.chain {
