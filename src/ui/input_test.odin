@@ -283,8 +283,6 @@ splitter_view :: proc(r: ^Rig) {
 press_kind :: proc(press: Press) -> string {
 	if press == nil do return "idle"
 	switch state in press {
-	case Press_Idle:
-		return "idle"
 	case Press_Held:
 		return "pressed"
 	case Press_Dragging:
@@ -293,36 +291,51 @@ press_kind :: proc(press: Press) -> string {
 	return "unknown"
 }
 
+@(private = "file")
+expect_press_idle :: proc(t: ^testing.T, r: ^Rig) {
+	testing.expect_value(t, r.c.press, Press{})
+	testing.expect_value(t, press_kind(r.c.press), "idle")
+	testing.expect_value(t, press_id(&r.c), Id(0))
+	testing.expect_value(t, press_dragging(&r.c), false)
+}
+
+@(private = "file")
+start_bar_drag :: proc(r: ^Rig) -> Vec2 {
+	grab := middle(r, "bar")
+	frame(r, press_at(grab), move_to(grab + {10, 0}))
+	return grab
+}
+
 @(test)
 press_state_follows_idle_pressed_and_dragging :: proc(t: ^testing.T) {
 	idle: Press
 	testing.expect_value(t, press_kind(idle), "idle")
-	testing.expect_value(t, press_target_id(idle), Id(0))
 	testing.expect_value(t, idle, Press{})
+	data, held := press_data(idle)
+	testing.expect(t, !held && data.id == 0)
 
-	held := press_start(7, .Left, {10, 20}, 4)
-	testing.expect_value(t, press_kind(held), "pressed")
-	testing.expect_value(t, press_target_id(held), Id(7))
-	testing.expect_value(t, press_origin(held), Vec2{10, 20})
+	held_press := press_start(7, .Left, {10, 20}, 4)
+	testing.expect_value(t, press_kind(held_press), "pressed")
+	data, held = press_data(held_press)
+	testing.expect(t, held && data.id == 7 && data.at == Vec2{10, 20})
 
-	still, started := press_moved(held, {13, 20})
+	still, started := press_moved(held_press, {13, 20})
 	testing.expect_value(t, started, false)
 	testing.expect_value(t, press_kind(still), "pressed")
 
-	dragging, began := press_moved(held, {14, 20})
+	dragging, began := press_moved(held_press, {14, 20})
 	testing.expect_value(t, began, true)
 	testing.expect_value(t, press_kind(dragging), "dragging")
-	testing.expect_value(t, press_target_id(dragging), Id(7))
-	testing.expect_value(t, press_origin(dragging), Vec2{10, 20})
+	data, held = press_data(dragging)
+	testing.expect(t, held && data.id == 7 && data.at == Vec2{10, 20})
 
 	moved, again := press_moved(dragging, {40, 20})
 	testing.expect_value(t, again, false)
 	testing.expect_value(t, press_kind(moved), "dragging")
 
-	released := press_released(dragging)
+	released: Press
 	testing.expect_value(t, press_kind(released), "idle")
-	testing.expect_value(t, press_target_id(released), Id(0))
-	testing.expect_value(t, press_origin(released), Vec2{10, 20})
+	testing.expect_value(t, released, Press{})
 	_, still_dragging := released.(Press_Dragging)
 	testing.expect(t, !still_dragging, "a released press cannot stay dragging")
 
@@ -344,13 +357,77 @@ releasing_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
 	testing.expect_value(t, press_kind(r.c.press), "dragging")
 	testing.expect_value(t, press_dragging(&r.c), true)
 	frame(&r, release_at(grab + {10, 0}))
-	testing.expect_value(t, press_kind(r.c.press), "idle")
-	testing.expect_value(t, press_id(&r.c), Id(0))
-	testing.expect_value(t, press_dragging(&r.c), false)
+	expect_press_idle(t, &r)
 	testing.expect_value(t, r.sig["bar"].drag_ended, true)
 	testing.expect_value(t, r.sig["bar"].press_at, grab)
 	frame(&r, key(.Escape))
-	testing.expect_value(t, press_kind(r.c.press), "idle")
+	expect_press_idle(t, &r)
+}
+
+@(test)
+escape_during_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	start_bar_drag(&r)
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	frame(&r, key(.Escape))
+	expect_press_idle(t, &r)
+	testing.expect_value(t, r.sig["bar"].drag_ended, true)
+	testing.expect_value(t, r.sig["bar"].dragging, false)
+}
+
+@(test)
+mouse_leave_during_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	start_bar_drag(&r)
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	frame(&r, input.Mouse_Leave{})
+	expect_press_idle(t, &r)
+	testing.expect_value(t, r.sig["bar"].drag_ended, true)
+	testing.expect_value(t, r.sig["bar"].dragging, false)
+}
+
+@(test)
+window_blur_during_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	start_bar_drag(&r)
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	r.active = false
+	frame(&r, input.Focus_Event{focused = false})
+	expect_press_idle(t, &r)
+	testing.expect_value(t, r.sig["bar"].drag_ended, true)
+	testing.expect_value(t, r.sig["bar"].dragging, false)
+}
+
+@(test)
+release_outside_the_window_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	grab := start_bar_drag(&r)
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	frame(&r, release_at({-20, grab.y}))
+	expect_press_idle(t, &r)
+	testing.expect_value(t, r.sig["bar"].drag_ended, true)
+	testing.expect_value(t, r.sig["bar"].dragging, false)
+	testing.expect_value(t, r.sig["bar"].press_at, grab)
+}
+
+@(test)
+a_second_button_during_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	grab := start_bar_drag(&r)
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	frame(&r, press_at(grab + {10, 0}, 1, .Right))
+	expect_press_idle(t, &r)
+	testing.expect_value(t, r.sig["bar"].dragging, false)
 }
 
 @(test)

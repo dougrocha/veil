@@ -853,7 +853,8 @@ split_begin :: proc(c: ^Context, id: Id, size: ^f32, style: Split_Style = {}) ->
 			d.before = size^
 		}
 		s.result.dragging = press_id(c) == s.divider
-		moved := c.mouse[i] - press_origin(c.press)[i]
+		origin := press_origin(c.press) if s.result.dragging else p.press_at
+		moved := c.mouse[i] - origin[i]
 		if (s.result.dragging || p.released) && (moved != 0 || shown != d.start) {
 			shown = clamp(d.start + moved, low, high)
 			size^ = to_dip(c, shown)
