@@ -279,6 +279,80 @@ splitter_view :: proc(r: ^Rig) {
 	}
 }
 
+@(private = "file")
+press_kind :: proc(press: Press) -> string {
+	if press == nil do return "idle"
+	switch state in press {
+	case Press_Idle:
+		return "idle"
+	case Press_Held:
+		return "pressed"
+	case Press_Dragging:
+		return "dragging"
+	}
+	return "unknown"
+}
+
+@(test)
+press_state_follows_idle_pressed_and_dragging :: proc(t: ^testing.T) {
+	idle: Press
+	testing.expect_value(t, press_kind(idle), "idle")
+	testing.expect_value(t, press_target_id(idle), Id(0))
+	testing.expect_value(t, idle, Press{})
+
+	held := press_start(7, .Left, {10, 20}, 4)
+	testing.expect_value(t, press_kind(held), "pressed")
+	testing.expect_value(t, press_target_id(held), Id(7))
+	testing.expect_value(t, press_origin(held), Vec2{10, 20})
+
+	still, started := press_moved(held, {13, 20})
+	testing.expect_value(t, started, false)
+	testing.expect_value(t, press_kind(still), "pressed")
+
+	dragging, began := press_moved(held, {14, 20})
+	testing.expect_value(t, began, true)
+	testing.expect_value(t, press_kind(dragging), "dragging")
+	testing.expect_value(t, press_target_id(dragging), Id(7))
+	testing.expect_value(t, press_origin(dragging), Vec2{10, 20})
+
+	moved, again := press_moved(dragging, {40, 20})
+	testing.expect_value(t, again, false)
+	testing.expect_value(t, press_kind(moved), "dragging")
+
+	released := press_released(dragging)
+	testing.expect_value(t, press_kind(released), "idle")
+	testing.expect_value(t, press_target_id(released), Id(0))
+	testing.expect_value(t, press_origin(released), Vec2{10, 20})
+	_, still_dragging := released.(Press_Dragging)
+	testing.expect(t, !still_dragging, "a released press cannot stay dragging")
+
+	after_idle, from_idle := press_moved(released, {40, 20})
+	testing.expect_value(t, from_idle, false)
+	testing.expect_value(t, press_kind(after_idle), "idle")
+}
+
+@(test)
+releasing_a_drag_leaves_the_press_idle :: proc(t: ^testing.T) {
+	r: Rig
+	defer rig_destroy(&r)
+	rig_init(&r, splitter_view)
+	grab := middle(&r, "bar")
+	frame(&r, press_at(grab))
+	testing.expect_value(t, press_kind(r.c.press), "pressed")
+	testing.expect_value(t, press_id(&r.c), id_root("bar"))
+	frame(&r, move_to(grab + {10, 0}))
+	testing.expect_value(t, press_kind(r.c.press), "dragging")
+	testing.expect_value(t, press_dragging(&r.c), true)
+	frame(&r, release_at(grab + {10, 0}))
+	testing.expect_value(t, press_kind(r.c.press), "idle")
+	testing.expect_value(t, press_id(&r.c), Id(0))
+	testing.expect_value(t, press_dragging(&r.c), false)
+	testing.expect_value(t, r.sig["bar"].drag_ended, true)
+	testing.expect_value(t, r.sig["bar"].press_at, grab)
+	frame(&r, key(.Escape))
+	testing.expect_value(t, press_kind(r.c.press), "idle")
+}
+
 @(test)
 drag_moves_a_splitter :: proc(t: ^testing.T) {
 	r: Rig

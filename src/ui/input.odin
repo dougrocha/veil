@@ -133,13 +133,100 @@ Tab_Stop :: struct {
 	tab:   bool,
 }
 
+// Idle keeps the last press origin so the release frame can still report it.
+// A union's zero value is nil, which is also idle.
 @(private)
-Press :: struct {
+Press_Idle :: struct {
+	at: Vec2,
+}
+
+@(private)
+Press_Held :: struct {
 	id:        Id,
 	button:    input.Mouse_Button,
 	at:        Vec2,
-	dragging:  bool,
 	threshold: f32,
+}
+
+@(private)
+Press_Dragging :: struct {
+	id:     Id,
+	button: input.Mouse_Button,
+	at:     Vec2,
+}
+
+@(private)
+Press :: union {
+	Press_Idle,
+	Press_Held,
+	Press_Dragging,
+}
+
+press_id :: proc(c: ^Context) -> Id {
+	return press_target_id(c.press)
+}
+
+press_dragging :: proc(c: ^Context) -> bool {
+	_, dragging := c.press.(Press_Dragging)
+	return dragging
+}
+
+@(private)
+press_target_id :: proc(press: Press) -> Id {
+	switch p in press {
+	case Press_Held:
+		return p.id
+	case Press_Dragging:
+		return p.id
+	case Press_Idle:
+		return 0
+	}
+	return 0
+}
+
+@(private)
+press_origin :: proc(press: Press) -> Vec2 {
+	switch p in press {
+	case Press_Idle:
+		return p.at
+	case Press_Held:
+		return p.at
+	case Press_Dragging:
+		return p.at
+	}
+	return {}
+}
+
+@(private)
+press_button :: proc(press: Press) -> input.Mouse_Button {
+	switch p in press {
+	case Press_Held:
+		return p.button
+	case Press_Dragging:
+		return p.button
+	case Press_Idle:
+		return .Left
+	}
+	return .Left
+}
+
+@(private)
+press_start :: proc(id: Id, button: input.Mouse_Button, at: Vec2, threshold: f32) -> Press {
+	return Press_Held{id = id, button = button, at = at, threshold = threshold}
+}
+
+@(private)
+press_moved :: proc(press: Press, pos: Vec2) -> (next: Press, started: bool) {
+	held, ok := press.(Press_Held)
+	if !ok do return press, false
+	moved := pos - held.at
+	if moved.x * moved.x + moved.y * moved.y < held.threshold * held.threshold do return press, false
+	return Press_Dragging{id = held.id, button = held.button, at = held.at}, true
+}
+
+@(private)
+press_released :: proc(press: Press) -> Press {
+	return Press_Idle{at = press_origin(press)}
 }
 
 signal :: proc(c: ^Context, b: ^Box) -> (s: Signal) {
@@ -181,18 +268,18 @@ signal :: proc(c: ^Context, b: ^Box) -> (s: Signal) {
 	s.dropped = p.dropped
 	s.drop_over = c.drop_active && c.drop_target == b.id
 	if s.drop_over || s.dropped do s.drop_formats = c.drop_formats
-	held := c.press.id == b.id
+	held := press_id(c) == b.id
 	s.down = (held && s.hovered) || c.key_press == b.id
 	if held {
-		s.dragging = c.press.dragging
-		s.press_at = c.press.at
+		s.dragging = press_dragging(c)
+		s.press_at = press_origin(c.press)
 		s.drag_delta = c.mouse - c.drag_from
-		s.drag_total = c.mouse - c.press.at
+		s.drag_total = c.mouse - s.press_at
 	} else if p.pressed || p.released {
-		s.press_at = c.press.at
-		s.drag_total = c.mouse - c.press.at
+		s.press_at = press_origin(c.press)
+		s.drag_total = c.mouse - s.press_at
 	}
-	hot := s.hovered || (held && c.press.button == .Left)
+	hot := s.hovered || (held && press_button(c.press) == .Left)
 	s.hot_t = track_step(c, &st.hot, 1 if hot else 0, HOVER_IN if hot else HOVER_OUT)
 	s.down_t = track_step(c, &st.down, 1 if s.down else 0, HOVER_IN if s.down else HOVER_OUT)
 	return
@@ -311,7 +398,7 @@ caret_visible :: proc(c: ^Context) -> bool {
 
 tooltip_due :: proc(c: ^Context, b: ^Box) -> bool {
 	s := b.state
-	if s == nil || s.tip_muted || c.press.id != 0 do return false
+	if s == nil || s.tip_muted || press_id(c) != 0 do return false
 	since: f64
 	switch {
 	case box_hovered(c, b.id):
@@ -336,9 +423,11 @@ cursor_override :: proc(c: ^Context, cursor: input.Cursor) {
 }
 
 press_cancel :: proc(c: ^Context) {
-	if s, found := c.states[c.press.id]; found && c.press.dragging {
-		if c.routing do s.now.drag_ended = true
-		else do s.next.drag_ended = true
+	if dragging, ok := c.press.(Press_Dragging); ok {
+		if s, found := c.states[dragging.id]; found {
+			if c.routing do s.now.drag_ended = true
+			else do s.next.drag_ended = true
+		}
 	}
 	c.press = {}
 	c.context_press = 0
@@ -532,7 +621,8 @@ key_use :: proc(c: ^Context, index: int) {
 
 @(private)
 box_hovered :: proc(c: ^Context, id: Id) -> bool {
-	return chain_has(c, id) && (c.press.id == 0 || chain_has(c, c.press.id))
+	held := press_id(c)
+	return chain_has(c, id) && (held == 0 || chain_has(c, held))
 }
 
 @(private = "file")
@@ -587,14 +677,13 @@ mouse_moved :: proc(c: ^Context, pos: Vec2) {
 	c.mouse = pos
 	c.mouse_inside = true
 	hover_update(c)
-	if c.press.id == 0 || c.press.dragging do return
-	moved := pos - c.press.at
-	if moved.x * moved.x + moved.y * moved.y < c.press.threshold * c.press.threshold do return
-	s, found := c.states[c.press.id]
+	next, started := press_moved(c.press, pos)
+	if !started do return
+	s, found := c.states[press_target_id(next)]
 	if !found do return
-	c.press.dragging = true
+	c.press = next
 	s.now.drag_started = true
-	if .Drag_Source in s.flags do c.drag_begin = c.press.id
+	if .Drag_Source in s.flags do c.drag_begin = press_target_id(next)
 }
 
 @(private = "file")
@@ -617,12 +706,7 @@ mouse_down :: proc(c: ^Context, e: input.Mouse_Event) {
 		if !found || target.disabled do return
 		if e.clicks <= 1 || c.last_press != c.hot do c.clicks_before = max(e.clicks, 1) - 1
 		c.last_press = c.hot
-		c.press = {
-			id        = c.hot,
-			button    = e.button,
-			at        = e.pos,
-			threshold = px(c, c.theme.metrics.drag_threshold),
-		}
+		c.press = press_start(c.hot, e.button, e.pos, px(c, c.theme.metrics.drag_threshold))
 		c.drag_from = e.pos
 		clicks := max(e.clicks, 1) - c.clicks_before
 		target.now.pressed = true
@@ -644,16 +728,17 @@ mouse_up :: proc(c: ^Context, e: input.Mouse_Event) {
 		c.middle_press = 0
 		if s, found := c.states[pressed]; found && c.hot == pressed do s.now.middle_clicked = true
 	case .Left:
-		press := c.press
-		if press.id == 0 do return
-		over := box_hovered(c, press.id)
-		c.press.id = 0
-		s, found := c.states[press.id]
+		id := press_id(c)
+		if id == 0 do return
+		over := box_hovered(c, id)
+		dragging := press_dragging(c)
+		c.press = press_released(c.press)
+		s, found := c.states[id]
 		if !found do return
 		s.now.released = true
 		s.now.mods = e.mods
-		s.now.drag_ended = press.dragging
-		carried := press.dragging && .Drag_Source in s.flags
+		s.now.drag_ended = dragging
+		carried := dragging && .Drag_Source in s.flags
 		if over && !carried && .Clickable in s.flags do s.now.clicked = true
 	}
 }
@@ -685,7 +770,7 @@ key_route :: proc(c: ^Context, e: input.Key_Event) {
 		return
 	}
 	if !e.down do return
-	if e.key == .Escape && (c.press.id != 0 && c.press.dragging || c.key_press != 0) {
+	if e.key == .Escape && (press_dragging(c) || c.key_press != 0) {
 		press_cancel(c)
 		c.key_press = 0
 		c.queue[index].used = true

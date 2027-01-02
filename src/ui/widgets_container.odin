@@ -190,7 +190,7 @@ scrollbar :: proc(c: ^Context, region: Id, axis := 1, show := Bar_Show.Auto, cor
 
 @(private = "file")
 scrollbar_track :: proc(c: ^Context, b: ^Box, sig: Signal, region: Id, axis: int, corner: bool) -> (held: bool) {
-	held = c.press.id == b.id
+	held = press_id(c) == b.id
 	if !held && !sig.pressed do return
 	bar := data(c, b.id, Bar_Data)
 	s := scroll_state(c, region)
@@ -852,8 +852,8 @@ split_begin :: proc(c: ^Context, id: Id, size: ^f32, style: Split_Style = {}) ->
 			d.start = shown
 			d.before = size^
 		}
-		s.result.dragging = c.press.id == s.divider
-		moved := c.mouse[i] - c.press.at[i]
+		s.result.dragging = press_id(c) == s.divider
+		moved := c.mouse[i] - press_origin(c.press)[i]
 		if (s.result.dragging || p.released) && (moved != 0 || shown != d.start) {
 			shown = clamp(d.start + moved, low, high)
 			size^ = to_dip(c, shown)
